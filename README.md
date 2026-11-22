@@ -85,7 +85,7 @@ powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machin
 | File | What |
 | --- | --- |
 | `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level, state, problems, hardware, sessions, sign-in and runners (no secrets) |
-| `%USERPROFILE%\.local\state\machines-widget\widget.log` | one line per refresh (changes in full, otherwise "unchanged"); rotates to `widget.log.1` at 512 KB |
+| `%USERPROFILE%\.local\state\machines-widget\widget.log` | one line per refresh (changes in full, otherwise "unchanged"), plus a "slow round" line with each part's start and duration when a round takes over 15 s; rotates to `widget.log.1` at 512 KB |
 | `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position |
 | `%USERPROFILE%\.local\state\machines-widget\closed.txt` | written by "Close until the next sign-in" |
 
