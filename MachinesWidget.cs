@@ -1,0 +1,1866 @@
+// Machines widget: a narrow two-line pill above the Windows taskbar on Zeus that shows the owner's 5 computers (Zeus,
+// Hades, Poseidon, Helios, Ares) as coloured dots: green = online and idle; blue = busy (an active Claude Code session
+// or a busy CI runner); amber = needs attention (gh or Claude signed out, heartbeat 5-15 min old, ssh failing, disk or
+// memory at 90 % or more, battery under 30 % off AC); red = offline (heartbeat over 15 min old and ssh fails);
+// gray = not known yet. Hover or left-click shows a card with each machine's state, hardware, Claude Code sessions with
+// their current task step, gh and Claude sign-in, Docker and CI runners; right-click opens the menu; drag moves it.
+// Data, collected on a background thread every 60 s: Olympus machine heartbeats (the olympus_machines MCP tool, with
+// the Bearer token Claude Code already keeps in ~/.claude.json; never logged), one read-only ssh probe per remote
+// machine (Windows OpenSSH, no console window), this PC's own ~/.claude/projects, and the GitHub runner lists via gh.
+// The last result goes to ~/.local/state/machines-widget/status.json, with a small rotating widget.log next to it.
+// Built by install.ps1 with Windows' own C# 5 compiler, so it uses no newer C# features.
+// Test modes (no window): --test-plan <transcript.jsonl> <out> writes the session parse; --test-levels <cases> <out>
+// writes "name => level" per case; --render <dir> collects once and writes status.json and pill/card PNGs.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace MachinesWidget
+{
+    internal static class Native
+    {
+        public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr ctx);
+        [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+        [DllImport("user32.dll")] public static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT dst, ref SIZE size, IntPtr hdcSrc, ref POINT src, int key, ref BLENDFUNCTION blend, int flags);
+        [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+        [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+        [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
+        [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr dc);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int cmd);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern int GetWindowLongW(IntPtr hwnd, int index);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr hwnd, StringBuilder sb, int max);
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+        [DllImport("user32.dll")] public static extern bool GetMonitorInfoW(IntPtr mon, ref MONITORINFO mi);
+        [DllImport("shell32.dll")] public static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA data);
+        [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+        [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+        [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageNameW(IntPtr h, int flags, StringBuilder sb, ref int size);
+        [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+
+        public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, GW_HWNDPREV = 3;
+        public const int GWL_EXSTYLE = -20, WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x8000000;
+
+        [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; public int Width { get { return Right - Left; } } public int Height { get { return Bottom - Top; } } }
+        [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; public POINT(int x, int y) { X = x; Y = y; } }
+        [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int CX, CY; public SIZE(int cx, int cy) { CX = cx; CY = cy; } }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)] public struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+        [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public int dwFlags; }
+        [StructLayout(LayoutKind.Sequential)] public struct APPBARDATA { public int cbSize; public IntPtr hWnd; public uint uCallbackMessage, uEdge; public RECT rc; public IntPtr lParam; }
+
+        public static string ClassOf(IntPtr h) { StringBuilder sb = new StringBuilder(256); GetClassNameW(h, sb, sb.Capacity); return sb.ToString(); }
+        public static MONITORINFO Monitor(IntPtr h)
+        {
+            MONITORINFO mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+            GetMonitorInfoW(MonitorFromWindow(h, 2), ref mi);
+            return mi;
+        }
+
+        // The full path of a process's exe, or null when Windows does not tell (PROCESS_QUERY_LIMITED_INFORMATION).
+        public static string ImagePath(int pid)
+        {
+            IntPtr h = OpenProcess(0x1000, false, pid);
+            if (h == IntPtr.Zero) return null;
+            try
+            {
+                StringBuilder sb = new StringBuilder(1024); int size = sb.Capacity;
+                return QueryFullProcessImageNameW(h, 0, sb, ref size) ? sb.ToString(0, size) : null;
+            }
+            finally { CloseHandle(h); }
+        }
+    }
+
+    // ------------------------------------------------------------------ JSON (Windows' own serializer, no packages)
+    internal static class J
+    {
+        static JavaScriptSerializer Make() { JavaScriptSerializer s = new JavaScriptSerializer(); s.MaxJsonLength = int.MaxValue; s.RecursionLimit = 512; return s; }
+        public static object Parse(string text) { try { return Make().DeserializeObject(text); } catch { return null; } }
+        public static string Write(object o) { return Make().Serialize(o); }
+        public static object Get(object o, string key)
+        {
+            IDictionary<string, object> d = o as IDictionary<string, object>; object v;
+            return d != null && d.TryGetValue(key, out v) ? v : null;
+        }
+        public static object At(object o, params string[] keys) { foreach (string k in keys) { o = Get(o, k); if (o == null) return null; } return o; }
+        public static string Str(object o) { return o as string; }
+        public static double? Num(object o)
+        {
+            if (o == null || o is string || o is bool) return null;
+            try { return Convert.ToDouble(o, CultureInfo.InvariantCulture); } catch { return null; }
+        }
+        public static bool? Bool(object o) { return o is bool ? (bool?)(bool)o : null; }
+        public static object[] Arr(object o)
+        {
+            object[] a = o as object[]; if (a != null) return a;
+            System.Collections.ArrayList l = o as System.Collections.ArrayList;
+            return l != null ? l.ToArray() : new object[0];
+        }
+        // The JSON string literal whose opening quote is text[start], decoded; null when there is none.
+        public static string StringAt(string text, int start)
+        {
+            if (start < 0 || start >= text.Length || text[start] != '"') return null;
+            int i = start + 1;
+            while (i < text.Length && text[i] != '"') i += text[i] == '\\' ? 2 : 1;
+            if (i >= text.Length) return null;
+            try { return Make().Deserialize<string>(text.Substring(start, i - start + 1)); } catch { return null; }
+        }
+    }
+
+    // ------------------------------------------------------------------ a session's task list, replayed from its tool calls
+    internal sealed class Plan
+    {
+        public readonly List<string> Steps = new List<string>();
+        public readonly List<string> Status = new List<string>();   // pending | in_progress | completed
+        public bool Seen, FromTodo;
+
+        public int Done { get { int n = 0; foreach (string s in Status) if (s == "completed") n++; return n; } }
+        public int Total { get { return Steps.Count; } }
+        public string Current { get { int i = Status.IndexOf("in_progress"); return i >= 0 ? Steps[i] : ""; } }
+        public string Next { get { int i = Status.IndexOf("pending"); return i >= 0 ? Steps[i] : ""; } }
+
+        // update_plan: "items" replaces the list; "done" (1-based) completes steps; "start" n makes step n the one in
+        // progress; "advance" completes the step in progress and starts the next pending one. wrap_up completes all.
+        // TodoWrite (Claude Code CLI) replaces the list with its "todos".
+        public void Apply(string tool, object input)
+        {
+            if (tool == "TodoWrite") { Replace(J.Arr(J.Get(input, "todos"))); FromTodo = true; return; }
+            if (tool == "mcp__ccd_turn__wrap_up") { for (int i = 0; i < Status.Count; i++) Status[i] = "completed"; Seen = true; return; }
+            if (tool != "mcp__ccd_turn__update_plan") return;
+            object items = J.Get(input, "items");
+            if (items != null) { Replace(J.Arr(items)); FromTodo = false; }
+            foreach (object d in J.Arr(J.Get(input, "done")))
+            {
+                double? n = J.Num(d);
+                if (n.HasValue) Set((int)n.Value - 1, "completed");
+            }
+            double? start = J.Num(J.Get(input, "start"));
+            if (start.HasValue)
+            {
+                int s = (int)start.Value - 1;
+                if (s >= 0 && s < Status.Count)
+                {
+                    for (int i = 0; i < Status.Count; i++) if (i != s && Status[i] == "in_progress") Status[i] = "pending";
+                    Status[s] = "in_progress";
+                }
+            }
+            if (J.Bool(J.Get(input, "advance")) == true) Advance();
+            Seen = true;
+        }
+
+        void Replace(object[] items)
+        {
+            Steps.Clear(); Status.Clear();
+            foreach (object it in items)
+            {
+                string st = J.Str(J.Get(it, "status")) ?? "pending";
+                if (st != "in_progress" && st != "completed") st = "pending";
+                Steps.Add((J.Str(J.Get(it, "content")) ?? "").Trim());
+                Status.Add(st);
+            }
+            Seen = true;
+        }
+
+        void Set(int i, string st) { if (i >= 0 && i < Status.Count) Status[i] = st; }
+
+        void Advance()
+        {
+            int cur = Status.IndexOf("in_progress");
+            if (cur >= 0) Status[cur] = "completed";
+            for (int i = cur + 1; i < Status.Count; i++) if (Status[i] == "pending") { Status[i] = "in_progress"; return; }
+            for (int i = 0; i < Status.Count; i++) if (Status[i] == "pending") { Status[i] = "in_progress"; return; }
+        }
+    }
+
+    // ------------------------------------------------------------------ reads one Claude Code transcript, line by line
+    internal sealed class SessionParser
+    {
+        public string CustomTitle, OtherTitle, Cwd, Entry;
+        public bool HasAssistant;
+        public readonly Plan Plan = new Plan();
+        readonly HashSet<string> seen = new HashSet<string>();
+        static readonly string[] Tools = { "\"name\":\"mcp__ccd_turn__update_plan\",\"input\"", "\"name\":\"mcp__ccd_turn__wrap_up\",\"input\"", "\"name\":\"TodoWrite\",\"input\"" };
+
+        public string Title { get { return !string.IsNullOrEmpty(CustomTitle) ? CustomTitle : (OtherTitle ?? ""); } }
+
+        public void Feed(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return;
+            // Request copies repeat earlier messages (and their tool calls) out of order: skip them.
+            if (line.StartsWith("{\"type\":\"api-request", StringComparison.Ordinal)) return;
+            if (line.StartsWith("{\"type\":\"custom-title\"", StringComparison.Ordinal)) { string t = Field(line, "\"customTitle\":"); if (!string.IsNullOrEmpty(t)) CustomTitle = t.Trim(); return; }
+            if (line.StartsWith("{\"type\":\"ai-title\"", StringComparison.Ordinal) || line.StartsWith("{\"type\":\"summary\"", StringComparison.Ordinal))
+            {
+                string t = Field(line, "\"aiTitle\":") ?? Field(line, "\"title\":") ?? Field(line, "\"summary\":");
+                if (!string.IsNullOrEmpty(t)) OtherTitle = t.Trim();
+                return;
+            }
+            int ci = line.LastIndexOf("\"cwd\":\"", StringComparison.Ordinal);
+            if (ci >= 0) { string c = J.StringAt(line, ci + 6); if (!string.IsNullOrEmpty(c)) Cwd = c; }
+            if (Entry == null) { int ei = line.IndexOf("\"entrypoint\":\"", StringComparison.Ordinal); if (ei >= 0) Entry = J.StringAt(line, ei + 13); }
+            if (line.IndexOf("\"type\":\"assistant\"", StringComparison.Ordinal) < 0) return;
+            HasAssistant = true;
+            if (line.Length > 400000) return;
+            bool tool = false;
+            foreach (string t in Tools) if (line.IndexOf(t, StringComparison.Ordinal) >= 0) { tool = true; break; }
+            if (!tool) return;
+            object o = J.Parse(line);
+            if (J.Str(J.Get(o, "type")) != "assistant" || J.Bool(J.Get(o, "isSidechain")) == true) return;
+            foreach (object b in J.Arr(J.At(o, "message", "content")))
+            {
+                if (J.Str(J.Get(b, "type")) != "tool_use") continue;
+                string id = J.Str(J.Get(b, "id")) ?? "";
+                if (id.Length > 0 && !seen.Add(id)) continue;
+                Plan.Apply(J.Str(J.Get(b, "name")) ?? "", J.Get(b, "input"));
+            }
+        }
+
+        static string Field(string line, string key)
+        {
+            int i = line.IndexOf(key, StringComparison.Ordinal);
+            return i < 0 ? null : J.StringAt(line, i + key.Length);
+        }
+    }
+
+    internal sealed class SessionInfo
+    {
+        public string Project = "", Title = "", Entry = "", Step = "", File = "";
+        public int Done, Total, Agents;
+        public double AgeMinutes;
+        public bool HasPlan;
+
+        public static SessionInfo From(SessionParser p, string file, double ageMinutes, int agents)
+        {
+            SessionInfo s = new SessionInfo();
+            s.File = file; s.AgeMinutes = Math.Max(0, ageMinutes); s.Agents = agents;
+            s.Project = ProjectName(p.Cwd, file); s.Title = p.Title; s.Entry = p.Entry ?? "";
+            s.HasPlan = p.Plan.Seen && p.Plan.Total > 0;
+            s.Done = p.Plan.Done; s.Total = p.Plan.Total;
+            string cur = p.Plan.Current;
+            if (!s.HasPlan) s.Step = "";
+            else if (cur.Length > 0) s.Step = cur;
+            else if (s.Done >= s.Total) s.Step = "all steps done";
+            else s.Step = "next: " + p.Plan.Next;
+            return s;
+        }
+
+        // The project folder's name from the session's working folder; a worktree shows its repo; a home folder "home".
+        public static string ProjectName(string cwd, string file)
+        {
+            if (!string.IsNullOrEmpty(cwd))
+            {
+                string c = cwd.Replace('\\', '/').TrimEnd('/');
+                if (c.Length == 0) return "/";
+                int wt = c.IndexOf("/.claude/worktrees/", StringComparison.OrdinalIgnoreCase);
+                if (wt >= 0) return Last(c.Substring(0, wt)) + " (worktree)";
+                if (Regex.IsMatch(c, "^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:/Users/[^/]+)$", RegexOptions.IgnoreCase)) return "home";
+                return Last(c);
+            }
+            string dir = file.Split('/')[0];
+            int p = dir.LastIndexOf("-Projects-", StringComparison.OrdinalIgnoreCase);
+            return p >= 0 ? dir.Substring(p + 10) : dir;
+        }
+
+        static string Last(string path) { int i = path.LastIndexOf('/'); return i >= 0 ? path.Substring(i + 1) : path; }
+    }
+
+    // ------------------------------------------------------------------ one machine: what it is and what was found
+    internal sealed class Machine
+    {
+        public string Name = "", Code = "", Alias, Kind = "", Os = "";   // Kind: local | win | unix
+        public string[] Runners = new string[0];                         // runner name prefixes (GitHub and Docker)
+        // Olympus heartbeat
+        public bool HbKnown, Hb;
+        public DateTimeOffset? LastSeen;
+        public double? Cpu, MemUsed, MemTotal, Battery, Uptime, CpuCount;
+        public bool? OnAc;
+        public List<double[]> Disks = new List<double[]>();
+        public string DockerState = "";
+        public int? Containers;
+        public int DockerRunners, DockerRunnersUp;
+        // ssh probe (or the local scan on this PC)
+        public bool? ProbeOk;
+        public string ProbeError = "";
+        public int? ClaudeProcs;
+        public double? MacMemFree;
+        public List<SessionInfo> Sessions = new List<SessionInfo>();
+        // sign-in (checked every 10 minutes); GhExit -1 = gh not installed
+        public int? GhExit;
+        public bool? ClaudeIn;
+        public DateTimeOffset? AuthAt;
+        // GitHub runners
+        public bool CiKnown;
+        public int CiTotal, CiOnline, CiBusy;
+        public List<string> CiBusyNames = new List<string>();
+        // result
+        public string Level = "gray", State = "not checked yet";
+        public List<string> Problems = new List<string>();
+
+        static Machine Make(string name, string code, string alias, string kind, string os, params string[] runners)
+        {
+            Machine m = new Machine(); m.Name = name; m.Code = code; m.Alias = alias; m.Kind = kind; m.Os = os; m.Runners = runners;
+            return m;
+        }
+
+        // Runner prefixes: GitHub names (checked 2026-11-22) and the Docker container names the heartbeats report.
+        public static List<Machine> All()
+        {
+            List<Machine> l = new List<Machine>();
+            l.Add(Make("Zeus", "ZE", null, "local", "Windows 11 Home", "solarity-pc-", "olympus-pc-", "solarity-runner-", "olympus-runner-"));
+            l.Add(Make("Hades", "HA", "hades", "unix", "Ubuntu 22.04", "hades-"));
+            l.Add(Make("Poseidon", "PO", "poseidon", "win", "Windows 11 Pro", "desktop-4hom2jq-", "mm-runner-"));
+            l.Add(Make("Helios", "HE", "helios", "unix", "macOS (M4)", "mac-ata-"));
+            l.Add(Make("Ares", "AR", "ares", "win", "Windows 10 Pro"));
+            return l;
+        }
+
+        public bool IsMac { get { return Os.StartsWith("macOS", StringComparison.Ordinal); } }
+    }
+
+    // ------------------------------------------------------------------ the colour rules
+    internal static class Rules
+    {
+        // The collectors send a heartbeat every 5 minutes (cron */5), so a heartbeat up to 5 min old is normal; the extra
+        // minute keeps a beat that is a few seconds late from flashing the dot amber.
+        public const double StaleMinutes = 6, OfflineMinutes = 15, FullPercent = 90, LowBattery = 30;
+
+        public static string Ago(double minutes)
+        {
+            if (double.IsInfinity(minutes)) return "never";
+            if (minutes < 1) return "just now";
+            if (minutes < 60) return ((int)minutes).ToString(CultureInfo.InvariantCulture) + " min ago";
+            if (minutes < 48 * 60) return ((int)(minutes / 60)).ToString(CultureInfo.InvariantCulture) + " h ago";
+            return ((int)(minutes / 1440)).ToString(CultureInfo.InvariantCulture) + " d ago";
+        }
+
+        // macOS counts its file cache as used memory, so for a Mac the probe's free percentage (kern.memorystatus_level)
+        // decides, and with no probe there is no memory rule.
+        public static double? MemPercent(Machine m)
+        {
+            if (m.IsMac) return m.MacMemFree.HasValue ? 100 - m.MacMemFree.Value : (double?)null;
+            if (m.MemTotal.HasValue && m.MemTotal.Value > 0 && m.MemUsed.HasValue) return m.MemUsed.Value / m.MemTotal.Value * 100;
+            return null;
+        }
+
+        public static void Classify(Machine m, DateTimeOffset now)
+        {
+            m.Problems = new List<string>();
+            bool local = m.Kind == "local";
+            double? hbAge = null;   // minutes since the last heartbeat; infinity when Olympus answered without this machine
+            if (m.HbKnown) hbAge = m.LastSeen.HasValue ? Math.Max(0, (now - m.LastSeen.Value).TotalMinutes) : double.PositiveInfinity;
+            bool reach = local || m.ProbeOk == true, unreach = !local && m.ProbeOk == false;
+            string seen = hbAge.HasValue ? (double.IsInfinity(hbAge.Value) ? "no heartbeat on record" : "seen " + Ago(hbAge.Value)) : "Olympus not reached";
+
+            if (unreach && hbAge.HasValue && hbAge.Value > OfflineMinutes)
+            {
+                m.Level = "red"; m.State = "offline · " + seen;
+                m.Problems.Add("Offline: " + (double.IsInfinity(hbAge.Value) ? "no heartbeat on record" : "last heartbeat " + Ago(hbAge.Value)) + " and ssh failed (" + m.ProbeError + ")");
+                return;
+            }
+            if (!hbAge.HasValue && !reach)
+            {
+                m.Level = "gray"; m.State = "unknown";
+                if (unreach) m.Problems.Add("ssh failed (" + m.ProbeError + ") and Olympus did not answer");
+                return;
+            }
+
+            if (hbAge.HasValue && hbAge.Value > StaleMinutes && hbAge.Value <= OfflineMinutes)
+                m.Problems.Add("Heartbeat is " + ((int)hbAge.Value).ToString(CultureInfo.InvariantCulture) + " min old");
+            else if (hbAge.HasValue && hbAge.Value > OfflineMinutes)
+                m.Problems.Add((double.IsInfinity(hbAge.Value) ? "Olympus has no heartbeat from it" : "No heartbeat for " + Ago(hbAge.Value).Replace(" ago", ""))
+                    + (local ? ", although this PC is up" : ", although ssh works"));
+            if (unreach) m.Problems.Add("ssh failed: " + m.ProbeError);
+            if (m.GhExit.HasValue && m.GhExit.Value > 0) m.Problems.Add("GitHub CLI (gh) is signed out");
+            if (m.ClaudeIn == false) m.Problems.Add("Claude Code is signed out");
+            for (int i = 0; i < m.Disks.Count; i++)
+            {
+                double[] d = m.Disks[i];
+                if (d[1] > 0 && d[0] / d[1] * 100 >= FullPercent)
+                    m.Problems.Add("Disk " + (m.Disks.Count > 1 ? (i + 1).ToString(CultureInfo.InvariantCulture) + " " : "") + "is " + Pct(d[0] / d[1] * 100) + " full");
+            }
+            double? mem = MemPercent(m);
+            if (mem.HasValue && mem.Value >= FullPercent) m.Problems.Add("Memory is " + Pct(mem.Value) + " used");
+            if (m.OnAc == false && m.Battery.HasValue && m.Battery.Value < LowBattery) m.Problems.Add("On battery at " + Pct(m.Battery.Value));
+
+            bool busy = m.Sessions.Count > 0 || m.CiBusy > 0;
+            m.Level = m.Problems.Count > 0 ? "amber" : busy ? "blue" : "green";
+            string head = hbAge.HasValue && hbAge.Value <= OfflineMinutes ? "online" : (local ? "up" : "reachable");
+            m.State = head + " · " + seen;
+        }
+
+        public static string Pct(double v) { return Math.Round(v).ToString(CultureInfo.InvariantCulture) + " %"; }
+    }
+
+    // ------------------------------------------------------------------ child processes, never with a console window
+    internal sealed class ProcResult { public int Exit = -1; public string Out = "", Err = ""; public bool TimedOut, Failed; }
+
+    internal static class Proc
+    {
+        public static ProcResult Run(string exe, string args, string stdin, int timeoutMs)
+        {
+            ProcResult r = new ProcResult();
+            if (string.IsNullOrEmpty(exe)) { r.Failed = true; r.Err = "not installed"; return r; }
+            ProcessStartInfo psi = new ProcessStartInfo(exe, args);
+            psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.WindowStyle = ProcessWindowStyle.Hidden;
+            psi.RedirectStandardInput = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
+            psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8;
+            Process p;
+            try { p = Process.Start(psi); }
+            catch (Exception e) { r.Failed = true; r.Err = e.Message; return r; }
+            using (p)
+            {
+                Task<string> o = p.StandardOutput.ReadToEndAsync(), e = p.StandardError.ReadToEndAsync();
+                try
+                {
+                    // Raw ASCII bytes, no byte order mark, so sh and PowerShell read the script as written.
+                    if (stdin != null) { byte[] b = Encoding.UTF8.GetBytes(stdin); p.StandardInput.BaseStream.Write(b, 0, b.Length); p.StandardInput.BaseStream.Flush(); }
+                    p.StandardInput.Close();
+                }
+                catch { }
+                if (!p.WaitForExit(timeoutMs))
+                {
+                    r.TimedOut = true;
+                    try { p.Kill(); } catch { }
+                    try { p.WaitForExit(2000); } catch { }
+                }
+                else p.WaitForExit();
+                try { if (o.Wait(3000)) r.Out = o.Result; } catch { }
+                try { if (e.Wait(3000)) r.Err = e.Result; } catch { }
+                try { if (!r.TimedOut) r.Exit = p.ExitCode; } catch { }
+            }
+            return r;
+        }
+
+        public static string Find(string name, params string[] fallbacks)
+        {
+            foreach (string f in fallbacks) if (!string.IsNullOrEmpty(f) && File.Exists(f)) return f;
+            foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+            {
+                try { string p = Path.Combine(dir.Trim().Trim('"'), name); if (File.Exists(p)) return p; } catch { }
+            }
+            return null;
+        }
+
+        public static string FirstLine(string s)
+        {
+            foreach (string l in (s ?? "").Split('\n')) { string t = l.Trim(); if (t.Length > 0) return t.Length > 140 ? t.Substring(0, 137) + "..." : t; }
+            return "";
+        }
+    }
+
+    // ------------------------------------------------------------------ the read-only probes run on the remote machines
+    internal static class Probes
+    {
+        // POSIX sh (Hades: bash, Helios: zsh as login shell), read from stdin: `ssh host sh -s [-- auth]`.
+        public const string Unix = @"PATH=""$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH""; export PATH
+if [ ""$(uname)"" = Darwin ]; then
+  n=$(ps -axo comm= | grep -cE '(^|/)claude$|/claude/versions/[^/]+$')
+  echo ""@@MEMFREE $(sysctl -n kern.memorystatus_level 2>/dev/null)""
+else
+  n=$(ps -eo args= | awk '{print $1}' | grep -cE '(^|/)claude$')
+fi
+echo ""@@PROCS $n""
+D=""$HOME/.claude/projects""
+if [ -d ""$D"" ]; then
+now=$(date +%s)
+{ find ""$D"" -mindepth 2 -maxdepth 2 -name '*.jsonl' -mmin -15; find ""$D"" -mindepth 4 -maxdepth 4 -path '*/subagents/*.jsonl' -mmin -15 | sed 's#/subagents/[^/]*$#.jsonl#'; } 2>/dev/null | sort -u | while IFS= read -r f; do
+[ -f ""$f"" ] || continue
+m=$(stat -c %Y ""$f"" 2>/dev/null || stat -f %m ""$f"" 2>/dev/null); [ -n ""$m"" ] || m=$now
+s=""${f%.jsonl}/subagents""; a=0
+if [ -d ""$s"" ]; then
+  a=$(find ""$s"" -name '*.jsonl' -mmin -15 | wc -l | tr -d ' ')
+  m2=$(find ""$s"" -name '*.jsonl' -mmin -15 -exec sh -c 'stat -c %Y ""$1"" 2>/dev/null || stat -f %m ""$1""' _ {} \; | sort -n | tail -n 1)
+  [ -n ""$m2"" ] && [ ""$m2"" -gt ""$m"" ] && m=$m2
+fi
+h=0; grep -q '""type"":""assistant""' ""$f"" && h=1
+e=$(head -c 400000 ""$f"" | grep -o -m 1 '""entrypoint"":""[^""]*""' | head -n 1)
+echo ""@@FILE $((now-m)) $a ${f#$D/}""
+echo ""@@META $h $e""
+grep '^{""type"":""custom-title""' ""$f"" | tail -n 1 | cut -c1-4000
+grep -E '^\{""type"":""(ai-title|summary)""' ""$f"" | tail -n 1 | cut -c1-4000
+tail -c 400000 ""$f"" | grep -o '""cwd"":""[^""]*""' | tail -n 1
+grep -E '""name"":""(mcp__ccd_turn__update_plan|mcp__ccd_turn__wrap_up|TodoWrite)"",""input""' ""$f"" | grep -v '^{""type"":""api-request' | grep -F '""type"":""assistant""' | awk 'length($0)<60000' | awk '(/update_plan"",""input""/ && /""items"":\[/) || /""name"":""TodoWrite"",""input""/ {n=0} {b[n++]=$0} END {for(i=0;i<n;i++) print b[i]}'
+done
+fi
+if [ ""$1"" = auth ]; then
+gh auth status -h github.com >/dev/null 2>&1; g=$?
+command -v gh >/dev/null 2>&1 || g=missing
+c=$(claude auth status 2>/dev/null | grep -oE '""loggedIn"": *(true|false)' | grep -oE '(true|false)$')
+echo ""@@AUTH gh=$g claude=${c:-unknown}""
+fi
+echo ""@@END""
+";
+
+        // Windows PowerShell 5.1, read from stdin by the short encoded bootstrap below (so cmd.exe quoting and its
+        // 8191-character command line limit never apply). "$auth = $true" is prepended when sign-in is checked.
+        public const string Win = @"$ErrorActionPreference = 'SilentlyContinue'
+$n = @(Get-Process claude | Where-Object { $_.Path -and $_.Path -notlike '*\WindowsApps\*' }).Count
+""@@PROCS $n""
+$d = Join-Path $env:USERPROFILE '.claude\projects'
+$now = Get-Date; $cut = $now.AddMinutes(-15)
+$rx = [regex]'""cwd"":""(?:[^""\\]|\\.)*""'
+if (Test-Path $d) {
+  $live = @{}
+  foreach ($x in @(Get-ChildItem $d -Recurse -Depth 3 -Filter *.jsonl -File | Where-Object { $_.LastWriteTime -gt $cut })) {
+    if ($x.Directory.Name -eq 'subagents') { $k = $x.Directory.Parent.FullName + '.jsonl'; $ag = 1 }
+    elseif ($x.Directory.Parent.FullName -eq $d) { $k = $x.FullName; $ag = 0 } else { continue }
+    if (-not $live.ContainsKey($k)) { $live[$k] = @{ t = [datetime]::MinValue; a = 0 } }
+    if ($x.LastWriteTime -gt $live[$k].t) { $live[$k].t = $x.LastWriteTime }
+    $live[$k].a += $ag
+  }
+  foreach ($k in @($live.Keys)) {
+    if (-not (Test-Path -LiteralPath $k)) { continue }
+    $f = Get-Item -LiteralPath $k
+    $title = $null; $other = $null; $cwd = $null; $ep = ''; $asst = 0; $buf = New-Object System.Collections.Generic.List[string]
+    $fs = New-Object IO.FileStream($k, 'Open', 'Read', 'ReadWrite')
+    $r = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)
+    while ($null -ne ($l = $r.ReadLine())) {
+      if ($l.StartsWith('{""type"":""api-request')) { continue }
+      if ($l.StartsWith('{""type"":""custom-title""')) { $title = $l; continue }
+      if ($l.StartsWith('{""type"":""ai-title""') -or $l.StartsWith('{""type"":""summary""')) { $other = $l; continue }
+      $ci = $l.LastIndexOf('""cwd"":""'); if ($ci -ge 0) { $m = $rx.Match($l, $ci); if ($m.Success) { $cwd = $m.Value } }
+      if (-not $ep -and $l.Contains('""entrypoint"":""')) { $ep = [regex]::Match($l, '""entrypoint"":""[^""]*""').Value }
+      if ($l.Contains('""type"":""assistant""')) {
+        $asst = 1
+        if ($l.Length -lt 60000 -and ($l.Contains('update_plan"",""input""') -or $l.Contains('wrap_up"",""input""') -or $l.Contains('""name"":""TodoWrite"",""input""'))) {
+          if (($l.Contains('update_plan"",""input""') -and $l.Contains('""items"":[')) -or $l.Contains('""name"":""TodoWrite"",""input""')) { $buf.Clear() }
+          $buf.Add($l)
+        }
+      }
+    }
+    $r.Close()
+    '@@FILE ' + [int]($now - $live[$k].t).TotalSeconds + ' ' + $live[$k].a + ' ' + $f.Directory.Name + '/' + $f.Name
+    ""@@META $asst $ep""
+    if ($title) { $title }
+    if ($other) { $other }
+    if ($cwd) { $cwd }
+    $buf
+  }
+}
+if ($auth) {
+  $g = 'missing'; if (Get-Command gh) { & gh auth status -h github.com *> $null; $g = $LASTEXITCODE }
+  $c = (& claude auth status 2>$null | Out-String)
+  $ci = 'unknown'; if ($c -match '""loggedIn"":\s*true') { $ci = 'true' } elseif ($c -match '""loggedIn"":\s*false') { $ci = 'false' }
+  ""@@AUTH gh=$g claude=$ci""
+}
+'@@END'
+";
+
+        const string WinBootText = "$ProgressPreference='SilentlyContinue';[Console]::InputEncoding=[Text.Encoding]::UTF8;[Console]::OutputEncoding=[Text.Encoding]::UTF8;$s=[Console]::In.ReadToEnd();Invoke-Expression $s";
+        public static readonly string WinBoot = Convert.ToBase64String(Encoding.Unicode.GetBytes(WinBootText));
+    }
+
+    // ------------------------------------------------------------------ the log (small, rotating) and paths
+    internal static class Log
+    {
+        static readonly object Gate = new object();
+        public static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local\\state\\machines-widget"); } }
+        public static string FilePath { get { return Path.Combine(Dir, "widget.log"); } }
+        public static void Write(string line)
+        {
+            lock (Gate)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Dir);
+                    FileInfo fi = new FileInfo(FilePath);
+                    if (fi.Exists && fi.Length > 512 * 1024) { File.Copy(FilePath, FilePath + ".1", true); File.WriteAllText(FilePath, ""); }
+                    File.AppendAllText(FilePath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  " + line + "\r\n");
+                }
+                catch { }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ one collection round's result
+    internal sealed class Snapshot
+    {
+        public List<Machine> Machines = new List<Machine>();
+        public DateTimeOffset At;
+        public double Seconds;
+        public bool OlympusOk, CiOk;
+        public string OlympusError = "";
+    }
+
+    internal sealed class LocalFile
+    {
+        public long Offset;
+        public SessionParser Parser = new SessionParser();
+        public byte[] Rest = new byte[0];
+    }
+
+    // ------------------------------------------------------------------ the collector (background thread)
+    internal sealed class Collector
+    {
+        static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        const string OlympusUrl = "https://olympus-pantheon.up.railway.app/api/mcp";
+        static readonly string[] RunnerApis = {
+            "orgs/Solarity-AI/actions/runners?per_page=100",
+            "repos/Solarity-AI/Marketing-Max-Engineering/actions/runners?per_page=100",
+            "repos/ataturhan21/olympus-console/actions/runners?per_page=100" };
+
+        volatile Snapshot latest;
+        readonly AutoResetEvent wake = new AutoResetEvent(false);
+        volatile bool authNow;
+        readonly Dictionary<string, LocalFile> local = new Dictionary<string, LocalFile>(StringComparer.OrdinalIgnoreCase);
+        string tokenKey = "", tokenUrl = OlympusUrl, tokenHeader = "";
+        string lastSummary = "";
+
+        public Snapshot Latest { get { return latest; } }
+        public static string StatusPath { get { return Path.Combine(Log.Dir, "status.json"); } }
+        static string Ssh { get { return Proc.Find("ssh.exe", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32\\OpenSSH\\ssh.exe"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Sysnative\\OpenSSH\\ssh.exe")); } }
+        static string Gh { get { return Proc.Find("gh.exe", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "GitHub CLI\\gh.exe")); } }
+        static string Claude { get { return Proc.Find("claude.exe", Path.Combine(Home, ".local\\bin\\claude.exe")); } }
+
+        public void Start()
+        {
+            Thread t = new Thread(Loop); t.IsBackground = true; t.Name = "collector"; t.Start();
+        }
+
+        public void RefreshNow() { authNow = true; wake.Set(); }
+
+        void Loop()
+        {
+            while (true)
+            {
+                try { Snapshot s = Collect(latest); latest = s; Save(s, StatusPath); }
+                catch (Exception e) { Log.Write("collect failed: " + e.GetType().Name + ": " + e.Message); }
+                wake.WaitOne(60000);
+            }
+        }
+
+        public Snapshot Collect(Snapshot prev)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            DateTimeOffset now = DateTimeOffset.Now;
+            bool force = authNow; authNow = false;
+            Snapshot snap = new Snapshot();
+            snap.Machines = Machine.All();
+            // Sign-in state carries over between rounds; each machine is checked again after 10 minutes.
+            foreach (Machine m in snap.Machines)
+            {
+                Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return x.Name == m.Name; });
+                if (old != null) { m.GhExit = old.GhExit; m.ClaudeIn = old.ClaudeIn; m.AuthAt = old.AuthAt; }
+            }
+            object hb = null; string hbErr = "";
+            object[] runners = null;
+            List<Task> tasks = new List<Task>();
+            tasks.Add(Task.Run(delegate { try { hb = Olympus(); } catch (Exception e) { hbErr = Short(e); } }));
+            tasks.Add(Task.Run(delegate { try { runners = Runners(); } catch { } }));
+            foreach (Machine m in snap.Machines)
+            {
+                Machine mm = m;
+                bool auth = force || !mm.AuthAt.HasValue || now - mm.AuthAt.Value >= TimeSpan.FromMinutes(10);
+                tasks.Add(Task.Run(delegate
+                {
+                    try { if (mm.Kind == "local") Local(mm, auth); else Remote(mm, auth); }
+                    catch (Exception e) { mm.ProbeOk = false; mm.ProbeError = Short(e); }
+                }));
+            }
+            try { Task.WaitAll(tasks.ToArray(), 45000); } catch { }
+
+            snap.OlympusOk = hb != null; snap.OlympusError = hbErr;
+            if (hb != null) MergeHeartbeats(snap.Machines, hb);
+            snap.CiOk = runners != null;
+            if (runners != null) MergeRunners(snap.Machines, runners);
+            snap.At = DateTimeOffset.Now;
+            foreach (Machine m in snap.Machines) Rules.Classify(m, snap.At);
+            snap.Seconds = sw.Elapsed.TotalSeconds;
+
+            StringBuilder sb = new StringBuilder();
+            foreach (Machine m in snap.Machines) sb.Append(" · " + m.Code + " " + m.Level + (m.Problems.Count > 0 ? " (" + string.Join("; ", m.Problems.ToArray()) + ")" : ""));
+            string summary = sb.ToString() + (snap.OlympusOk ? "" : " · Olympus: " + hbErr) + (snap.CiOk ? "" : " · runner list unavailable");
+            Log.Write("refresh " + snap.Seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s" + (summary == lastSummary ? " · unchanged" : summary));
+            lastSummary = summary;
+            return snap;
+        }
+
+        static string Short(Exception e) { string m = e.Message.Replace("\r", " ").Replace("\n", " "); return m.Length > 140 ? m.Substring(0, 137) + "..." : m; }
+
+        // ------------------------------------------------ Olympus heartbeats
+        // The address and Bearer header of the Olympus MCP server Claude Code already has (~/.claude.json), as
+        // ~/.claude/hooks/session-context.js finds it. Kept in memory only; never logged or written anywhere.
+        void LoadToken()
+        {
+            string path = Path.Combine(Home, ".claude.json");
+            FileInfo fi = new FileInfo(path);
+            if (!fi.Exists) { tokenHeader = ""; return; }
+            string key = fi.LastWriteTimeUtc.Ticks + ":" + fi.Length;
+            if (key == tokenKey && tokenHeader.Length > 0) return;
+            string text;
+            using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (StreamReader r = new StreamReader(fs, Encoding.UTF8)) text = r.ReadToEnd();
+            IDictionary<string, object> servers = J.Get(J.Parse(text), "mcpServers") as IDictionary<string, object>;
+            tokenKey = key; tokenHeader = "";
+            if (servers == null) return;
+            List<object> order = new List<object>();
+            object first; if (servers.TryGetValue("olympus", out first)) order.Add(first);
+            foreach (KeyValuePair<string, object> kv in servers) if (kv.Key != "olympus") order.Add(kv.Value);
+            foreach (object s in order)
+            {
+                string url = J.Str(J.Get(s, "url")) ?? "";
+                object headers = J.Get(s, "headers");
+                string auth = (J.Str(J.Get(headers, "Authorization")) ?? J.Str(J.Get(headers, "authorization")) ?? "").Trim();
+                if (Regex.IsMatch(auth, "^Bearer\\s+omcp_\\S+$") && Regex.IsMatch(url, "^https://[^/]+/api/mcp$"))
+                {
+                    tokenHeader = auth; tokenUrl = url; return;
+                }
+            }
+        }
+
+        object Olympus()
+        {
+            LoadToken();
+            if (tokenHeader.Length == 0) throw new Exception("no Olympus token in ~/.claude.json");
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;   // TLS 1.2
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(tokenUrl);
+            req.Method = "POST"; req.ContentType = "application/json"; req.Accept = "application/json, text/event-stream";
+            req.Headers["Authorization"] = tokenHeader;
+            req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "machines-widget";
+            byte[] body = Encoding.UTF8.GetBytes("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"olympus_machines\",\"arguments\":{\"crossDomain\":true}}}");
+            req.ContentLength = body.Length;
+            using (Stream s = req.GetRequestStream()) s.Write(body, 0, body.Length);
+            string text, type;
+            try
+            {
+                using (HttpWebResponse res = (HttpWebResponse)req.GetResponse())
+                using (StreamReader r = new StreamReader(res.GetResponseStream(), Encoding.UTF8)) { type = res.ContentType ?? ""; text = r.ReadToEnd(); }
+            }
+            catch (WebException we)
+            {
+                HttpWebResponse er = we.Response as HttpWebResponse;
+                throw new Exception(er != null ? "HTTP " + (int)er.StatusCode : we.Status.ToString());
+            }
+            if (type.IndexOf("event-stream", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                string data = "";
+                foreach (string l in text.Split('\n')) if (l.StartsWith("data:", StringComparison.Ordinal)) data = l.Substring(5).Trim();
+                text = data;
+            }
+            object result = J.Get(J.Parse(text), "result");
+            if (result == null) throw new Exception("no result in the answer");
+            if (J.Bool(J.Get(result, "isError")) == true) throw new Exception("the tool answered with an error");
+            object sc = J.Get(result, "structuredContent");
+            if (sc == null)
+            {
+                object[] content = J.Arr(J.Get(result, "content"));
+                if (content.Length > 0) sc = J.Parse(J.Str(J.Get(content[0], "text")) ?? "");
+            }
+            if (J.Get(sc, "machines") == null) throw new Exception("no machines in the answer");
+            return sc;
+        }
+
+        static void MergeHeartbeats(List<Machine> ms, object data)
+        {
+            foreach (Machine m in ms) m.HbKnown = true;
+            foreach (object o in J.Arr(J.Get(data, "machines")))
+            {
+                string name = J.Str(J.Get(o, "name")) ?? "";
+                Machine m = ms.Find(delegate(Machine x) { return string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase); });
+                if (m == null) continue;
+                DateTimeOffset t;
+                if (DateTimeOffset.TryParse(J.Str(J.Get(o, "lastSeenAt")) ?? "", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)) m.LastSeen = t;
+                object l = J.Get(o, "latest");
+                if (l == null) continue;
+                m.Hb = true;
+                m.Cpu = J.Num(J.Get(l, "cpuPercent")); m.CpuCount = J.Num(J.Get(l, "cpuCount"));
+                m.MemUsed = J.Num(J.Get(l, "memUsedBytes")); m.MemTotal = J.Num(J.Get(l, "memTotalBytes"));
+                m.Uptime = J.Num(J.Get(l, "uptimeSeconds"));
+                foreach (object d in J.Arr(J.Get(l, "disks")))
+                {
+                    double? u = J.Num(J.Get(d, "usedBytes")), tt = J.Num(J.Get(d, "totalBytes"));
+                    if (u.HasValue && tt.HasValue && tt.Value > 0) m.Disks.Add(new double[] { u.Value, tt.Value });
+                }
+                m.OnAc = J.Bool(J.At(l, "power", "onAc")); m.Battery = J.Num(J.At(l, "power", "batteryPercent"));
+                object dk = J.Get(l, "docker");
+                m.DockerState = J.Str(J.Get(dk, "state")) ?? "";
+                double? c = J.Num(J.Get(dk, "containersRunning")); m.Containers = c.HasValue ? (int?)(int)c.Value : null;
+                foreach (object r in J.Arr(J.Get(dk, "runners"))) { m.DockerRunners++; if (J.Str(J.Get(r, "state")) == "running") m.DockerRunnersUp++; }
+            }
+        }
+
+        // ------------------------------------------------ GitHub runners (gh on this PC; skipped silently on failure)
+        static object[] Runners()
+        {
+            string gh = Gh;
+            if (gh == null) return null;
+            List<object> all = new List<object>();
+            HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool any = false;
+            object gate = new object();
+            Parallel.ForEach(RunnerApis, delegate(string api)
+            {
+                ProcResult r = Proc.Run(gh, "api \"" + api + "\"", null, 20000);
+                if (r.TimedOut || r.Exit != 0) return;
+                object[] list = J.Arr(J.Get(J.Parse(r.Out), "runners"));
+                lock (gate) { any = true; foreach (object o in list) if (names.Add(J.Str(J.Get(o, "name")) ?? "")) all.Add(o); }
+            });
+            return any ? all.ToArray() : null;
+        }
+
+        static void MergeRunners(List<Machine> ms, object[] runners)
+        {
+            foreach (Machine m in ms) m.CiKnown = true;
+            foreach (object o in runners)
+            {
+                string name = J.Str(J.Get(o, "name")) ?? "";
+                Machine m = ms.Find(delegate(Machine x) { foreach (string p in x.Runners) if (name.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return true; return false; });
+                if (m == null) continue;
+                m.CiTotal++;
+                if (J.Str(J.Get(o, "status")) == "online") m.CiOnline++;
+                if (J.Bool(J.Get(o, "busy")) == true) { m.CiBusy++; m.CiBusyNames.Add(name); }
+            }
+        }
+
+        // ------------------------------------------------ a remote machine over ssh
+        static void Remote(Machine m, bool auth)
+        {
+            string ssh = Ssh;
+            if (ssh == null) { m.ProbeOk = false; m.ProbeError = "ssh.exe not found"; return; }
+            string args = "-o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR " + m.Alias + " ";
+            string input;
+            if (m.Kind == "win") { args += "\"powershell -NoProfile -NonInteractive -EncodedCommand " + Probes.WinBoot + "\""; input = (auth ? "$auth = $true\n" : "") + Probes.Win; }
+            else { args += "sh -s" + (auth ? " -- auth" : ""); input = Probes.Unix; }
+            int timeout = auth ? 20000 : 10000;
+            ProcResult r = Proc.Run(ssh, args, input.Replace("\r", ""), timeout);
+            if (r.TimedOut) { m.ProbeOk = false; m.ProbeError = "no answer in " + (timeout / 1000) + " s"; return; }
+            if (r.Out.IndexOf("@@END", StringComparison.Ordinal) < 0)
+            {
+                m.ProbeOk = false;
+                string why = Proc.FirstLine(r.Err);
+                m.ProbeError = why.Length > 0 ? why : "exit code " + r.Exit;
+                return;
+            }
+            ParseProbe(m, r.Out, DateTimeOffset.Now);
+        }
+
+        // Reads the probe's lines: @@PROCS n, @@MEMFREE n, @@FILE ageSeconds agents path, @@META hasAssistant
+        // "entrypoint":"x", then that session's raw lines, @@AUTH gh=<exit> claude=<true|false|unknown>, @@END.
+        public static void ParseProbe(Machine m, string output, DateTimeOffset now)
+        {
+            SessionParser cur = null; string file = ""; double age = 0; int agents = 0;
+            bool end = false;
+            List<SessionInfo> sessions = new List<SessionInfo>();
+            Action flush = delegate
+            {
+                if (cur != null && cur.HasAssistant) sessions.Add(SessionInfo.From(cur, file, age / 60.0, agents));
+                cur = null;
+            };
+            foreach (string raw in output.Split('\n'))
+            {
+                string line = raw.TrimEnd('\r');
+                if (!line.StartsWith("@@", StringComparison.Ordinal)) { if (cur != null) cur.Feed(line); continue; }
+                string[] f = line.Split(new char[] { ' ' }, 4);
+                int n; double v;
+                switch (f[0])
+                {
+                    case "@@PROCS": if (f.Length > 1 && int.TryParse(f[1], out n)) m.ClaudeProcs = n; break;
+                    case "@@MEMFREE": if (f.Length > 1 && double.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out v)) m.MacMemFree = v; break;
+                    case "@@FILE":
+                        flush();
+                        cur = new SessionParser();
+                        age = f.Length > 1 && double.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : 0;
+                        agents = f.Length > 2 && int.TryParse(f[2], out n) ? n : 0;
+                        file = f.Length > 3 ? f[3] : "";
+                        break;
+                    case "@@META":
+                        if (cur != null)
+                        {
+                            if (f.Length > 1 && f[1] == "1") cur.HasAssistant = true;
+                            int ei = line.IndexOf("\"entrypoint\":\"", StringComparison.Ordinal);
+                            if (ei >= 0) cur.Entry = J.StringAt(line, ei + 13);
+                        }
+                        break;
+                    case "@@AUTH":
+                        flush();
+                        Match g = Regex.Match(line, "gh=(\\S+)"), c = Regex.Match(line, "claude=(\\S+)");
+                        if (g.Success) m.GhExit = g.Groups[1].Value == "missing" ? -1 : (int.TryParse(g.Groups[1].Value, out n) ? (int?)n : null);
+                        if (c.Success) m.ClaudeIn = c.Groups[1].Value == "true" ? true : c.Groups[1].Value == "false" ? (bool?)false : null;
+                        m.AuthAt = now;
+                        break;
+                    case "@@END": flush(); end = true; break;
+                }
+            }
+            flush();
+            sessions.Sort(delegate(SessionInfo a, SessionInfo b) { return a.AgeMinutes.CompareTo(b.AgeMinutes); });
+            m.Sessions = sessions;
+            m.ProbeOk = end;
+            if (!end) m.ProbeError = "the probe's answer was cut off";
+        }
+
+        // ------------------------------------------------ this PC
+        void Local(Machine m, bool auth)
+        {
+            int procs = 0;
+            foreach (Process p in Process.GetProcessesByName("claude"))
+            {
+                using (p)
+                {
+                    string path = Native.ImagePath(p.Id);
+                    if (path != null && path.IndexOf("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase) < 0) procs++;
+                }
+            }
+            m.ClaudeProcs = procs;
+            m.Sessions = LocalSessions();
+            m.ProbeOk = true;
+            if (!auth) return;
+            int? gh = null; bool? cl = null;
+            Task tg = Task.Run(delegate
+            {
+                string exe = Gh;
+                if (exe == null) { gh = -1; return; }
+                ProcResult r = Proc.Run(exe, "auth status -h github.com", null, 20000);
+                if (!r.TimedOut && !r.Failed) gh = r.Exit;
+            });
+            Task tc = Task.Run(delegate
+            {
+                ProcResult r = Proc.Run(Claude, "auth status", null, 20000);
+                Match x = Regex.Match(r.Out, "\"loggedIn\"\\s*:\\s*(true|false)");
+                if (x.Success) cl = x.Groups[1].Value == "true";
+            });
+            Task.WaitAll(new Task[] { tg, tc }, 25000);
+            if (gh.HasValue) m.GhExit = gh;
+            if (cl.HasValue) m.ClaudeIn = cl;
+            m.AuthAt = DateTimeOffset.Now;
+        }
+
+        List<SessionInfo> LocalSessions()
+        {
+            List<SessionInfo> list = new List<SessionInfo>();
+            string root = Path.Combine(Home, ".claude\\projects");
+            if (!Directory.Exists(root)) return list;
+            DateTime nowUtc = DateTime.UtcNow, cut = nowUtc.AddMinutes(-15);
+            HashSet<string> live = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string dir in SafeDirs(root))
+            {
+                foreach (string f in SafeFiles(dir, "*.jsonl"))
+                {
+                    DateTime mt; int agents = 0;
+                    try { mt = File.GetLastWriteTimeUtc(f); } catch { continue; }
+                    string sub = Path.Combine(Path.ChangeExtension(f, null), "subagents");
+                    if (Directory.Exists(sub))
+                        foreach (string a in SafeFiles(sub, "*.jsonl"))
+                        {
+                            DateTime at; try { at = File.GetLastWriteTimeUtc(a); } catch { continue; }
+                            if (at > cut) { agents++; if (at > mt) mt = at; }
+                        }
+                    if (mt <= cut) continue;
+                    live.Add(f);
+                    LocalFile lf = Read(f);
+                    if (lf == null || !lf.Parser.HasAssistant) continue;
+                    list.Add(SessionInfo.From(lf.Parser, Path.GetFileName(dir) + "/" + Path.GetFileName(f), (nowUtc - mt).TotalMinutes, agents));
+                }
+            }
+            lock (local)
+            {
+                List<string> gone = new List<string>();
+                foreach (string k in local.Keys) if (!live.Contains(k)) gone.Add(k);
+                foreach (string k in gone) local.Remove(k);
+            }
+            list.Sort(delegate(SessionInfo a, SessionInfo b) { return a.AgeMinutes.CompareTo(b.AgeMinutes); });
+            return list;
+        }
+
+        // Reads only what was appended since the last round (the transcripts only grow); starts over if one shrank.
+        LocalFile Read(string path)
+        {
+            LocalFile lf;
+            lock (local) { if (!local.TryGetValue(path, out lf)) { lf = new LocalFile(); local[path] = lf; } }
+            try
+            {
+                using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (fs.Length < lf.Offset) { lf = new LocalFile(); lock (local) local[path] = lf; }
+                    fs.Seek(lf.Offset, SeekOrigin.Begin);
+                    MemoryStream line = new MemoryStream();
+                    line.Write(lf.Rest, 0, lf.Rest.Length);
+                    byte[] buf = new byte[1 << 20];
+                    int n;
+                    while ((n = fs.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        int start = 0;
+                        for (int i = 0; i < n; i++)
+                        {
+                            if (buf[i] != (byte)'\n') continue;
+                            line.Write(buf, start, i - start);
+                            lf.Parser.Feed(Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length).TrimEnd('\r'));
+                            line.SetLength(0);
+                            start = i + 1;
+                        }
+                        line.Write(buf, start, n - start);
+                        lf.Offset += n;
+                    }
+                    lf.Rest = line.ToArray();
+                }
+            }
+            catch { }
+            return lf;
+        }
+
+        public static SessionParser ParseFile(string path)
+        {
+            SessionParser p = new SessionParser();
+            foreach (string l in File.ReadAllLines(path, Encoding.UTF8)) p.Feed(l);
+            return p;
+        }
+
+        static string[] SafeDirs(string dir) { try { return Directory.GetDirectories(dir); } catch { return new string[0]; } }
+        static string[] SafeFiles(string dir, string pattern) { try { return Directory.GetFiles(dir, pattern, SearchOption.TopDirectoryOnly); } catch { return new string[0]; } }
+
+        // ------------------------------------------------ status.json (no token, no secrets: what the card shows)
+        public static void Save(Snapshot s, string path)
+        {
+            try
+            {
+                List<object> ms = new List<object>();
+                foreach (Machine m in s.Machines)
+                {
+                    List<object> ss = new List<object>();
+                    foreach (SessionInfo x in m.Sessions)
+                    {
+                        Dictionary<string, object> d = new Dictionary<string, object>();
+                        d["project"] = x.Project; d["title"] = x.Title; d["step"] = x.Step; d["done"] = x.Done; d["total"] = x.Total;
+                        d["minutesSinceChange"] = Math.Round(x.AgeMinutes, 1); d["subagents"] = x.Agents; d["entrypoint"] = x.Entry; d["file"] = x.File;
+                        ss.Add(d);
+                    }
+                    Dictionary<string, object> o = new Dictionary<string, object>();
+                    o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["state"] = m.State;
+                    o["problems"] = m.Problems;
+                    o["lastSeenAt"] = m.LastSeen.HasValue ? m.LastSeen.Value.ToString("o") : null;
+                    o["cpuPercent"] = m.Cpu; o["memPercent"] = Rules.MemPercent(m);
+                    List<object> disks = new List<object>(); foreach (double[] d in m.Disks) disks.Add(Math.Round(d[0] / d[1] * 100, 1));
+                    o["diskPercent"] = disks; o["onAc"] = m.OnAc; o["batteryPercent"] = m.Battery;
+                    o["probeOk"] = m.ProbeOk; o["probeError"] = m.ProbeError; o["claudeProcesses"] = m.ClaudeProcs;
+                    o["sessions"] = ss;
+                    o["ghSignedIn"] = m.GhExit.HasValue ? (object)(m.GhExit.Value == 0) : null; o["claudeSignedIn"] = m.ClaudeIn;
+                    o["signInCheckedAt"] = m.AuthAt.HasValue ? m.AuthAt.Value.ToString("o") : null;
+                    o["dockerState"] = m.DockerState; o["containersRunning"] = m.Containers; o["dockerRunners"] = m.DockerRunners; o["dockerRunnersRunning"] = m.DockerRunnersUp;
+                    o["ciRunners"] = m.CiTotal; o["ciOnline"] = m.CiOnline; o["ciBusy"] = m.CiBusy; o["ciBusyNames"] = m.CiBusyNames;
+                    ms.Add(o);
+                }
+                Dictionary<string, object> root = new Dictionary<string, object>();
+                root["generatedAt"] = s.At.ToString("o"); root["seconds"] = Math.Round(s.Seconds, 1);
+                root["olympusOk"] = s.OlympusOk; root["olympusError"] = s.OlympusError; root["runnerListOk"] = s.CiOk;
+                root["machines"] = ms;
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllText(path, J.Write(root), new UTF8Encoding(false));
+            }
+            catch (Exception e) { Log.Write("status.json not written: " + e.Message); }
+        }
+    }
+
+    // ------------------------------------------------------------------ colours
+    internal static class Palette
+    {
+        public static Color Dot(string level)
+        {
+            if (level == "green") return Color.FromArgb(34, 197, 94);
+            if (level == "blue") return Color.FromArgb(59, 130, 246);
+            if (level == "amber") return Color.FromArgb(245, 158, 11);
+            if (level == "red") return Color.FromArgb(239, 68, 68);
+            return Color.FromArgb(150, 150, 150);
+        }
+        // The same colours as text, darker on the light theme so they stay readable.
+        public static Color Ink(string level, bool dark)
+        {
+            if (dark) return level == "gray" ? Muted(true) : Dot(level);
+            if (level == "green") return Color.FromArgb(21, 128, 61);
+            if (level == "blue") return Color.FromArgb(29, 78, 216);
+            if (level == "amber") return Color.FromArgb(180, 83, 9);
+            if (level == "red") return Color.FromArgb(185, 28, 28);
+            return Muted(false);
+        }
+        public static Color Edge(bool dark) { return dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(50, 0, 0, 0); }
+        public static Color Text(bool dark) { return dark ? Color.White : Color.FromArgb(26, 26, 26); }
+        public static Color Muted(bool dark) { return dark ? Color.FromArgb(185, 185, 185) : Color.FromArgb(95, 95, 95); }
+    }
+
+    // ------------------------------------------------------------------ a borderless per-pixel-alpha window
+    internal class Layered : Form
+    {
+        public Rectangle Placed { get; set; }
+        public Layered()
+        {
+            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
+            IntPtr h = Handle;   // create the window now, so Present works before it is shown
+        }
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= Native.WS_EX_LAYERED | Native.WS_EX_TOOLWINDOW | Native.WS_EX_TOPMOST | Native.WS_EX_NOACTIVATE;
+                return cp;
+            }
+        }
+        protected override bool ShowWithoutActivation { get { return true; } }
+        // UpdateLayeredWindow alone sizes and places the window; without this WinForms later puts back its default
+        // 300 x 300 bounds, an invisible box that overhangs the neighbouring taskbar pills.
+        protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified) { }
+        public bool Shown2 { get { return Native.IsWindowVisible(Handle); } }
+        public void ShowQuiet()
+        {
+            Native.ShowWindow(Handle, 4);   // SW_SHOWNOACTIVATE
+            Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        }
+        public void HideQuiet() { Native.ShowWindow(Handle, 0); }
+        public void Present(Bitmap b, int x, int y)
+        {
+            IntPtr screen = Native.GetDC(IntPtr.Zero), mem = Native.CreateCompatibleDC(screen);
+            IntPtr hb = b.GetHbitmap(Color.FromArgb(0)), old = Native.SelectObject(mem, hb);
+            try
+            {
+                Native.SIZE size = new Native.SIZE(b.Width, b.Height);
+                Native.POINT src = new Native.POINT(0, 0), dst = new Native.POINT(x, y);
+                Native.BLENDFUNCTION bf = new Native.BLENDFUNCTION(); bf.SourceConstantAlpha = 255; bf.AlphaFormat = 1;
+                Native.UpdateLayeredWindow(Handle, screen, ref dst, ref size, mem, ref src, 0, ref bf, 2);
+                Placed = new Rectangle(x, y, b.Width, b.Height);
+            }
+            finally { Native.SelectObject(mem, old); Native.DeleteObject(hb); Native.DeleteDC(mem); Native.ReleaseDC(IntPtr.Zero, screen); }
+        }
+    }
+
+    // ------------------------------------------------------------------ drawing
+    internal sealed class Row
+    {
+        public string Kind, Left, Right, Sub, Level;   // Kind: title, head, text, sess, step, warn, div, foot
+        public bool Muted;
+        public Row(string kind, string left, string right) { Kind = kind; Left = left ?? ""; Right = right ?? ""; Sub = ""; Level = ""; }
+    }
+
+    internal static class Painter
+    {
+        static GraphicsPath Round(RectangleF r, float rad)
+        {
+            GraphicsPath p = new GraphicsPath(); float d = rad * 2;
+            p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure(); return p;
+        }
+
+        static void Setup(Graphics g)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        }
+
+        static int R(float v) { return (int)Math.Round(v); }
+
+        static void Dot(Graphics g, string level, float cx, float cy, float d, bool halo)
+        {
+            Color c = Palette.Dot(level);
+            if (halo) { float hd = d * 1.9f; using (SolidBrush br = new SolidBrush(Color.FromArgb(60, c))) g.FillEllipse(br, cx - hd / 2, cy - hd / 2, hd, hd); }
+            using (SolidBrush br = new SolidBrush(c)) g.FillEllipse(br, cx - d / 2, cy - d / 2, d, d);
+        }
+
+        public const string PillLabel = "Machines";
+
+        // Two lines, so it stays narrow: a small "Machines" label over one dot and 2-letter code per machine.
+        public static Bitmap Pill(List<Machine> ms, bool dark, float scale, bool hover)
+        {
+            using (Font lf = new Font("Segoe UI", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font cf = new Font("Segoe UI Semibold", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            {
+                SizeF ls; float[] cw = new float[ms.Count]; float ch = 0;
+                using (Bitmap probe = new Bitmap(1, 1)) using (Graphics pg = Graphics.FromImage(probe))
+                {
+                    Setup(pg);
+                    ls = pg.MeasureString(PillLabel, lf, PointF.Empty, StringFormat.GenericTypographic);
+                    for (int i = 0; i < ms.Count; i++) { SizeF s = pg.MeasureString(ms[i].Code, cf, PointF.Empty, StringFormat.GenericTypographic); cw[i] = s.Width; ch = Math.Max(ch, s.Height); }
+                }
+                float dot = 6.5f * scale, dgap = 2 * scale, igap = 4.5f * scale;
+                float row = 0; for (int i = 0; i < ms.Count; i++) row += dot + dgap + cw[i] + (i > 0 ? igap : 0);
+                int h = R(35 * scale), pad = R(8 * scale);
+                int w = pad + (int)Math.Ceiling(Math.Max(ls.Width, row)) + pad;
+                Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (Graphics g = Graphics.FromImage(b))
+                {
+                    Setup(g); g.Clear(Color.Transparent);
+                    RectangleF r = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
+                    using (GraphicsPath p = Round(r, 8 * scale))
+                    {
+                        Color top = dark ? (hover ? Color.FromArgb(255, 66, 66, 70) : Color.FromArgb(255, 50, 50, 54)) : (hover ? Color.FromArgb(255, 240, 242, 246) : Color.FromArgb(255, 255, 255, 255));
+                        Color bottom = dark ? (hover ? Color.FromArgb(255, 52, 52, 56) : Color.FromArgb(255, 36, 36, 40)) : (hover ? Color.FromArgb(255, 228, 231, 236) : Color.FromArgb(255, 241, 243, 246));
+                        using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, w, h + 1), top, bottom, LinearGradientMode.Vertical)) g.FillPath(br, p);
+                        using (Pen pen = new Pen(Palette.Edge(dark), 1f)) g.DrawPath(pen, p);
+                    }
+                    float total = ls.Height + ch - 1 * scale, y = (h - total) / 2f;
+                    using (SolidBrush br = new SolidBrush(Palette.Muted(dark))) g.DrawString(PillLabel, lf, br, pad, y, StringFormat.GenericTypographic);
+                    float ry = y + ls.Height - 1 * scale, x = pad;
+                    using (SolidBrush tb = new SolidBrush(Palette.Text(dark)))
+                        for (int i = 0; i < ms.Count; i++)
+                        {
+                            if (i > 0) x += igap;
+                            Dot(g, ms[i].Level, x + dot / 2, ry + ch / 2f + 0.5f * scale, dot, false);
+                            x += dot + dgap;
+                            g.DrawString(ms[i].Code, cf, tb, x, ry, StringFormat.GenericTypographic);
+                            x += cw[i];
+                        }
+                }
+                return b;
+            }
+        }
+
+        static string Gb(double bytes) { double g = bytes / 1073741824.0; return g >= 1000 ? (g / 1024).ToString("0.0", CultureInfo.InvariantCulture) + " TB" : Math.Round(g).ToString(CultureInfo.InvariantCulture) + " GB"; }
+        static string N(int n, string one, string many) { return n.ToString(CultureInfo.InvariantCulture) + " " + (n == 1 ? one : many); }
+
+        public static string Hardware(Machine m)
+        {
+            if (!m.Hb) return m.HbKnown ? "No heartbeat data from Olympus" : "Hardware unknown (Olympus not reached)";
+            List<string> p = new List<string>();
+            if (m.Cpu.HasValue) p.Add("CPU " + Rules.Pct(m.Cpu.Value));
+            double? mem = Rules.MemPercent(m);
+            if (mem.HasValue) p.Add("RAM " + Rules.Pct(mem.Value) + (m.MemTotal.HasValue ? " of " + Gb(m.MemTotal.Value) : ""));
+            else if (m.MemTotal.HasValue) p.Add("RAM " + Gb(m.MemTotal.Value));
+            if (m.Disks.Count == 1) p.Add("Disk " + Rules.Pct(m.Disks[0][0] / m.Disks[0][1] * 100) + " of " + Gb(m.Disks[0][1]));
+            else if (m.Disks.Count > 1) { List<string> d = new List<string>(); foreach (double[] x in m.Disks) d.Add(Rules.Pct(x[0] / x[1] * 100)); p.Add("Disks " + string.Join(", ", d.ToArray())); }
+            if (m.OnAc == false) p.Add("on battery" + (m.Battery.HasValue ? " " + Rules.Pct(m.Battery.Value) : ""));
+            else if (m.Battery.HasValue && m.Battery.Value < 100) p.Add("AC, battery " + Rules.Pct(m.Battery.Value));
+            else if (m.OnAc == true) p.Add("AC power");
+            if (m.Uptime.HasValue) p.Add("up " + Rules.Ago(m.Uptime.Value / 60).Replace(" ago", ""));
+            return string.Join(" · ", p.ToArray());
+        }
+
+        public static string ClaudeLine(Machine m)
+        {
+            string signed = m.ClaudeIn == true ? "signed in" : m.ClaudeIn == false ? "signed out" : "sign-in not checked yet";
+            string act = m.ProbeOk == true ? (m.Sessions.Count == 0 ? "no active session" : N(m.Sessions.Count, "active session", "active sessions")) : "sessions unknown";
+            string procs = m.ClaudeProcs.HasValue ? " · " + N(m.ClaudeProcs.Value, "process", "processes") : "";
+            return "Claude Code: " + signed + " · " + act + procs;
+        }
+
+        public static string GhLine(Machine m)
+        {
+            string gh = !m.GhExit.HasValue ? "not checked yet" : m.GhExit.Value == 0 ? "signed in" : m.GhExit.Value < 0 ? "not installed" : "signed out";
+            List<string> p = new List<string>();
+            p.Add("gh: " + gh);
+            if (m.Hb && m.DockerState.Length > 0)
+            {
+                if (m.DockerState == "not_installed") p.Add("no Docker");
+                else if (m.DockerState != "running") p.Add("Docker " + m.DockerState.Replace('_', ' '));
+                else p.Add("Docker: " + (m.Containers.HasValue ? N(m.Containers.Value, "container", "containers") + " up" : "running")
+                    + (m.DockerRunners > 0 ? ", runners " + m.DockerRunnersUp + "/" + m.DockerRunners + " up" : ""));
+            }
+            if (m.CiKnown && m.CiTotal > 0) p.Add("CI: " + m.CiOnline + "/" + m.CiTotal + " online, " + m.CiBusy + " busy");
+            return string.Join(" · ", p.ToArray());
+        }
+
+        static string Age(double minutes) { return minutes < 1 ? "now" : Rules.Ago(minutes); }
+
+        public static List<Row> CardRows(Snapshot s, int cap, bool pinned)
+        {
+            List<Row> rows = new List<Row>();
+            int busy = 0, attn = 0, off = 0;
+            foreach (Machine m in s.Machines) { if (m.Level == "blue") busy++; else if (m.Level == "amber") attn++; else if (m.Level == "red") off++; }
+            List<string> sum = new List<string>();
+            if (busy > 0) sum.Add(busy + " busy"); if (attn > 0) sum.Add(attn + " need attention"); if (off > 0) sum.Add(off + " offline");
+            rows.Add(new Row("title", "Machines", sum.Count > 0 ? string.Join(" · ", sum.ToArray()) : "all idle and OK"));
+            for (int mi = 0; mi < s.Machines.Count; mi++)
+            {
+                Machine m = s.Machines[mi];
+                rows.Add(new Row("div", "", ""));
+                Row head = new Row("head", m.Name, m.State); head.Sub = m.Os + (m.Kind == "local" ? " · this PC" : ""); head.Level = m.Level; rows.Add(head);
+                Row hw = new Row("text", Hardware(m), ""); hw.Muted = !m.Hb; rows.Add(hw);
+                rows.Add(new Row("text", ClaudeLine(m), ""));
+                for (int i = 0; i < m.Sessions.Count && i < cap; i++)
+                {
+                    SessionInfo x = m.Sessions[i];
+                    string left = x.Project + (x.Title.Length > 0 ? " · " + x.Title : "") + (x.Entry.StartsWith("sdk", StringComparison.Ordinal) ? " (automated)" : "");
+                    rows.Add(new Row("sess", left, (x.Agents > 0 ? "+" + N(x.Agents, "agent", "agents") + " · " : "") + Age(x.AgeMinutes)));
+                    Row st = new Row("step", x.HasPlan ? x.Step : "no task list", x.HasPlan ? x.Done + "/" + x.Total + " done" : ""); st.Muted = true; rows.Add(st);
+                }
+                if (m.Sessions.Count > cap) { Row more = new Row("sess", "+" + N(m.Sessions.Count - cap, "more session", "more sessions"), ""); more.Muted = true; rows.Add(more); }
+                rows.Add(new Row("text", GhLine(m), ""));
+                if (m.CiBusyNames.Count > 0) { Row ci = new Row("text", "Busy runners: " + string.Join(", ", m.CiBusyNames.ToArray()), ""); ci.Muted = true; rows.Add(ci); }
+                foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = m.Level == "red" ? "red" : m.Level == "gray" ? "gray" : "amber"; rows.Add(w); }
+            }
+            string foot = "Updated " + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) + " · every 60 s · sign-in every 10 min"
+                + (s.OlympusOk ? "" : " · Olympus: " + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer"))
+                + (pinned ? " · pinned" : " · click to pin") + " · right-click for the menu";
+            rows.Add(new Row("div", "", ""));
+            rows.Add(new Row("foot", foot, ""));
+            return rows;
+        }
+
+        static int Height(string kind, float scale)
+        {
+            switch (kind)
+            {
+                case "title": return R(34 * scale);
+                case "head": return R(28 * scale);
+                case "div": return R(11 * scale);
+                case "step": return R(19 * scale);
+                case "foot": return R(24 * scale);
+                default: return R(20 * scale);
+            }
+        }
+
+        public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int maxHeight)
+        {
+            int w = R(640 * scale), pad = R(18 * scale), ind = R(17 * scale);
+            List<Row> rows = null; int h = 0;
+            foreach (int cap in new int[] { 4, 3, 2, 1, 0 })
+            {
+                rows = CardRows(s, cap, pinned);
+                h = pad * 2; foreach (Row r in rows) h += Height(r.Kind, scale);
+                if (h <= maxHeight) break;
+            }
+            string accentLevel = "green";
+            foreach (Machine m in s.Machines) if (m.Level == "red") accentLevel = "red";
+            if (accentLevel != "red") foreach (Machine m in s.Machines) if (m.Level == "amber") accentLevel = "amber";
+            if (accentLevel == "green") foreach (Machine m in s.Machines) if (m.Level == "blue") accentLevel = "blue";
+            Color text = Palette.Text(dark), muted = Palette.Muted(dark), accent = Palette.Dot(accentLevel);
+            Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (Font tf = new Font("Segoe UI Semibold", 16f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font nf = new Font("Segoe UI Semibold", 14.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font f = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font sf = new Font("Segoe UI", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Graphics g = Graphics.FromImage(b))
+            using (SolidBrush tb = new SolidBrush(text)) using (SolidBrush mb = new SolidBrush(muted))
+            using (StringFormat one = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter, LineAlignment = StringAlignment.Center })
+            using (StringFormat far = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
+            {
+                Setup(g); g.Clear(Color.Transparent);
+                using (GraphicsPath p = Round(new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 10 * scale))
+                {
+                    using (SolidBrush br = new SolidBrush(dark ? Color.FromArgb(255, 30, 30, 33) : Color.FromArgb(255, 252, 252, 253))) g.FillPath(br, p);
+                    g.SetClip(p);
+                    using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, w, R(70 * scale)), Color.FromArgb(dark ? 46 : 30, accent), Color.FromArgb(0, accent), LinearGradientMode.Vertical))
+                        g.FillRectangle(br, 0, 0, w, R(70 * scale));
+                    using (SolidBrush br = new SolidBrush(accent)) g.FillRectangle(br, 0, 0, w, R(3 * scale));
+                    g.ResetClip();
+                    using (Pen pen = new Pen(Palette.Edge(dark), 1f)) g.DrawPath(pen, p);
+                }
+                float y = pad, inner = w - pad * 2;
+                foreach (Row r in rows)
+                {
+                    int rh = Height(r.Kind, scale);
+                    RectangleF full = new RectangleF(pad, y, inner, rh);
+                    switch (r.Kind)
+                    {
+                        case "title":
+                            g.DrawString(r.Left, tf, tb, new RectangleF(pad, y, inner * 0.4f, rh), one);
+                            using (SolidBrush ab = new SolidBrush(accentLevel == "green" ? muted : Palette.Ink(accentLevel, dark))) g.DrawString(r.Right, f, ab, new RectangleF(pad + inner * 0.4f, y, inner * 0.6f, rh), far);
+                            break;
+                        case "div":
+                            using (Pen div = new Pen(Palette.Edge(dark), 1f)) g.DrawLine(div, pad, y + rh / 2f, w - pad, y + rh / 2f);
+                            break;
+                        case "head":
+                        {
+                            Dot(g, r.Level, pad + 5 * scale, y + rh / 2f, 9 * scale, true);
+                            // Measured with the same (padded) format they are drawn with, so neither gets cut short.
+                            float nw = g.MeasureString(r.Left, nf).Width + 2;
+                            g.DrawString(r.Left, nf, tb, new RectangleF(pad + ind, y, nw, rh), one);
+                            float rw = Math.Min(inner * 0.5f, g.MeasureString(r.Right, f).Width + 4 * scale);
+                            float sx = pad + ind + nw + 4 * scale;
+                            g.DrawString(r.Sub, sf, mb, new RectangleF(sx, y + 1 * scale, Math.Max(0, w - pad - rw - sx), rh), one);
+                            using (SolidBrush ab = new SolidBrush(r.Level == "green" ? muted : Palette.Ink(r.Level, dark))) g.DrawString(r.Right, f, ab, new RectangleF(w - pad - rw, y, rw, rh), far);
+                            break;
+                        }
+                        case "warn":
+                        {
+                            Dot(g, r.Level, pad + ind + 3 * scale, y + rh / 2f, 6 * scale, false);
+                            using (SolidBrush wb = new SolidBrush(Palette.Ink(r.Level, dark))) g.DrawString(r.Left, f, wb, new RectangleF(pad + ind + 11 * scale, y, inner - ind - 11 * scale, rh), one);
+                            break;
+                        }
+                        case "foot":
+                            g.DrawString(r.Left, sf, mb, full, one);
+                            break;
+                        default:
+                        {
+                            float x = pad + (r.Kind == "sess" ? ind + 10 * scale : r.Kind == "step" ? ind + 24 * scale : ind);
+                            Font font = r.Kind == "step" ? sf : f;
+                            float rw = r.Right.Length > 0 ? Math.Min(inner * 0.3f, g.MeasureString(r.Right, sf).Width + 4 * scale) : 0;
+                            if (r.Kind == "sess") Dot(g, "blue", x - 7 * scale, y + rh / 2f, 5 * scale, false);
+                            string left = r.Kind == "step" && r.Right.Length > 0 ? "→ " + r.Left : r.Left;
+                            g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y, w - pad - rw - x, rh), one);
+                            if (rw > 0) g.DrawString(r.Right, sf, mb, new RectangleF(w - pad - rw, y, rw, rh), far);
+                            break;
+                        }
+                    }
+                    y += rh;
+                }
+            }
+            return b;
+        }
+    }
+
+    // ------------------------------------------------------------------ settings (just the dragged position)
+    internal sealed class Settings
+    {
+        public int OffsetFromRight = -1;   // DIP from the taskbar's right edge; -1 = automatic (left of the other pills)
+        static string FilePath { get { return Path.Combine(Log.Dir, "settings.txt"); } }
+        public static Settings Load()
+        {
+            Settings s = new Settings();
+            try
+            {
+                foreach (string l in File.ReadAllLines(FilePath))
+                {
+                    int n; string[] kv = l.Split('=');
+                    if (kv.Length == 2 && kv[0].Trim() == "offset" && int.TryParse(kv[1].Trim(), out n)) s.OffsetFromRight = n;
+                }
+            }
+            catch { }
+            return s;
+        }
+        public void Save()
+        {
+            try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(FilePath, "offset=" + OffsetFromRight.ToString(CultureInfo.InvariantCulture) + "\r\n"); } catch { }
+        }
+    }
+
+    // ------------------------------------------------------------------ the widget
+    internal sealed class Widget : ApplicationContext
+    {
+        const string OlympusMachines = "https://olympus-pantheon.up.railway.app/#machines";
+
+        readonly Layered pill = new Layered(), card = new Layered();
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        readonly Settings cfg = Settings.Load();
+        readonly uint myPid = (uint)Process.GetCurrentProcess().Id;
+        readonly Collector collector = new Collector();
+        Snapshot shown;
+        Native.RECT tb, mon, work;
+        int trayLeft, ticks, hoverTicks, leaveTicks, dragStartX, dragOrigX;
+        float scale = 1f;
+        bool dark = true, hidden, hover, pinned, mouseDown, dragging;
+        Point pos;
+        string drawn = "";
+
+        public Widget()
+        {
+            dark = ReadDark();
+            pill.MouseDown += PillMouseDown; pill.MouseMove += PillMouseMove; pill.MouseUp += PillMouseUp;
+            card.MouseUp += CardMouseUp;
+            shown = Placeholder();
+            collector.Start();
+            Housekeep();
+            timer.Interval = 500; timer.Tick += OnTick; timer.Start();
+        }
+
+        static Snapshot Placeholder()
+        {
+            Snapshot s = new Snapshot(); s.Machines = Machine.All(); s.At = DateTimeOffset.Now; s.OlympusOk = true;
+            return s;
+        }
+
+        string Levels() { StringBuilder sb = new StringBuilder(); foreach (Machine m in shown.Machines) sb.Append(m.Level[0]); return sb.ToString(); }
+
+        string Speech()
+        {
+            List<string> p = new List<string>();
+            foreach (Machine m in shown.Machines)
+                p.Add(m.Name + " " + (m.Level == "blue" ? "busy" : m.Level == "amber" ? "needs attention" : m.Level == "red" ? "offline" : m.Level == "green" ? "idle" : "unknown"));
+            return "Machines: " + string.Join(", ", p.ToArray());
+        }
+
+        // ------------------------------------------------ drawing
+        void Redraw()
+        {
+            if (hidden) return;
+            // Show before painting: showing a layered window resets it to the form's default size, which a paint undoes.
+            if (!pill.Shown2) { pill.ShowQuiet(); drawn = ""; }
+            string key = Levels() + "|" + dark + "|" + scale + "|" + hover + "|" + pos;
+            if (key != drawn)
+            {
+                using (Bitmap b = Painter.Pill(shown.Machines, dark, scale, hover || dragging)) pill.Present(b, pos.X, pos.Y);
+                pill.Text = Speech();
+                drawn = key;
+            }
+        }
+
+        void ShowCard()
+        {
+            if (hidden) return;
+            int gap = (int)Math.Round(6 * scale);
+            using (Bitmap b = Painter.Card(shown, pinned, dark, scale, work.Height - gap * 2))
+            {
+                int x = pill.Placed.X + pill.Placed.Width / 2 - b.Width / 2;
+                x = Math.Max(work.Left + gap, Math.Min(work.Right - b.Width - gap, x));
+                bool bottomBar = tb.Top > mon.Top + (mon.Bottom - mon.Top) / 2;
+                int y;
+                if (tb.Height > tb.Width) y = pill.Placed.Y - b.Height - gap;
+                else y = bottomBar ? tb.Top - b.Height - gap : tb.Bottom + gap;
+                y = Math.Max(work.Top + gap, Math.Min(work.Bottom - b.Height - gap, y));   // a short screen never cuts the card off
+                card.Present(b, x, y);   // size and place it first, so it never flashes at the form's default 300 x 300 box
+                if (!card.Shown2) card.ShowQuiet();
+            }
+        }
+
+        // ------------------------------------------------ placement
+        void OnTick(object sender, EventArgs e)
+        {
+            ticks++;
+            Snapshot s = collector.Latest;
+            if (s != null && s != shown) { shown = s; Redraw(); if (card.Shown2) ShowCard(); }
+            if (ticks % 4 == 0) Housekeep(); else KeepAboveTaskbar();
+            HoverLogic();
+        }
+
+        static bool ReadDark()
+        {
+            try
+            {
+                object v = Registry.GetValue("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "SystemUsesLightTheme", 0);
+                return !(v is int) || (int)v == 0;
+            }
+            catch { return true; }
+        }
+
+        void Housekeep()
+        {
+            if (ticks % 16 == 0) { bool d = ReadDark(); if (d != dark) { dark = d; drawn = ""; if (card.Shown2) ShowCard(); } }
+            IntPtr tray = Native.FindWindowW("Shell_TrayWnd", null);
+            bool hide = tray == IntPtr.Zero || !Native.GetWindowRect(tray, out tb);
+            if (!hide)
+            {
+                Native.MONITORINFO mi = Native.Monitor(tray); mon = mi.rcMonitor; work = mi.rcWork;
+                uint dpi = 0; try { dpi = Native.GetDpiForWindow(tray); } catch { }
+                scale = dpi > 0 ? dpi / 96f : 1f;
+                hide = TaskbarAutoHidden() || ForegroundIsFullscreen(tray);
+                if (!hide && !mouseDown)
+                {
+                    Size sz;
+                    using (Bitmap b = Painter.Pill(shown.Machines, dark, scale, false)) sz = b.Size;
+                    pos = Target(tray, sz);
+                }
+            }
+            if (hide != hidden)
+            {
+                hidden = hide;
+                if (hide) { pill.HideQuiet(); card.HideQuiet(); pinned = false; }
+            }
+            if (!hide)
+            {
+                if (pos != pill.Placed.Location || !pill.Shown2) { drawn = ""; Redraw(); }
+                else { Redraw(); Native.SetWindowPos(pill.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE); }
+            }
+        }
+
+        // Puts the pill back above the taskbar when a taskbar click has raised the taskbar over it.
+        void KeepAboveTaskbar()
+        {
+            if (hidden || !pill.Shown2) return;
+            Native.RECT me;
+            if (!Native.GetWindowRect(pill.Handle, out me)) return;
+            int seen = 0;
+            for (IntPtr h = Native.GetWindow(pill.Handle, Native.GW_HWNDPREV); h != IntPtr.Zero && ++seen < 512; h = Native.GetWindow(h, Native.GW_HWNDPREV))
+            {
+                if (!Native.IsWindowVisible(h)) continue;
+                string cls = Native.ClassOf(h);
+                if (cls != "Shell_TrayWnd" && cls != "Shell_SecondaryTrayWnd") continue;
+                Native.RECT r;
+                if (Native.GetWindowRect(h, out r) && r.Left < me.Right && r.Right > me.Left && r.Top < me.Bottom && r.Bottom > me.Top)
+                {
+                    Native.SetWindowPos(pill.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+                    return;
+                }
+            }
+        }
+
+        bool TaskbarAutoHidden()
+        {
+            Native.APPBARDATA ab = new Native.APPBARDATA(); ab.cbSize = Marshal.SizeOf(typeof(Native.APPBARDATA));
+            long st = Native.SHAppBarMessage(4, ref ab).ToInt64();
+            if ((st & 1) == 0) return false;
+            return tb.Top < mon.Top - 1 || tb.Bottom > mon.Bottom + 1 || tb.Left < mon.Left - 1 || tb.Right > mon.Right + 1;
+        }
+
+        bool ForegroundIsFullscreen(IntPtr tray)
+        {
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg == IntPtr.Zero || fg == tray || fg == pill.Handle || fg == card.Handle) return false;
+            string cls = Native.ClassOf(fg);
+            if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return false;
+            Native.RECT r;
+            if (!Native.GetWindowRect(fg, out r)) return false;
+            Native.MONITORINFO fm = Native.Monitor(fg);
+            if (fm.rcMonitor.Left != mon.Left || fm.rcMonitor.Top != mon.Top) return false;
+            if (Native.IsZoomed(fg)) return false;   // maximized, not full screen
+            return r.Left <= mon.Left && r.Top <= mon.Top && r.Right >= mon.Right && r.Bottom >= mon.Bottom;
+        }
+
+        // Automatic: just left of the leftmost other taskbar pill (Claude and Codex usage, HW widget, AI Sync), with
+        // 2 px more gap than theirs so their own step-left logic never sees it as an overlap. Dragged: the saved
+        // offset, stepped left past any pill it would overlap.
+        Point Target(IntPtr tray, Size sz)
+        {
+            int w = sz.Width, h = sz.Height, gap = (int)Math.Round(6 * scale) + 2;
+            if (tb.Height > tb.Width)   // vertical taskbar: float in the work area's bottom-right corner
+                return new Point(work.Right - w - gap * 2, work.Bottom - h - gap * 2);
+            IntPtr notify = Native.FindWindowExW(tray, IntPtr.Zero, "TrayNotifyWnd", null);
+            Native.RECT nr;
+            trayLeft = notify != IntPtr.Zero && Native.GetWindowRect(notify, out nr) && nr.Left > tb.Left ? nr.Left : tb.Right - (int)(300 * scale);
+            int y = tb.Top + (tb.Height - h) / 2;
+            int maxX = trayLeft - gap - w, minX = tb.Left + gap;
+            List<Native.RECT> obs = Obstacles(tray);
+            int x;
+            if (cfg.OffsetFromRight >= 0) x = Math.Max(minX, Math.Min(maxX, tb.Right - (int)Math.Round(cfg.OffsetFromRight * scale)));
+            else
+            {
+                x = maxX;
+                foreach (Native.RECT o in obs) if (o.Left - gap - w < x) x = o.Left - gap - w;
+            }
+            for (int iter = 0; iter < 12; iter++)
+            {
+                bool moved = false;
+                foreach (Native.RECT o in obs)
+                    if (x < o.Right + gap && x + w > o.Left - gap) { x = o.Left - gap - w; moved = true; }
+                if (!moved) break;
+            }
+            return new Point(Math.Max(minX, x), y);
+        }
+
+        List<Native.RECT> Obstacles(IntPtr tray)
+        {
+            List<Native.RECT> list = new List<Native.RECT>();
+            uint explorerPid; Native.GetWindowThreadProcessId(tray, out explorerPid);
+            Native.EnumWindowsProc cb = delegate(IntPtr h, IntPtr l)
+            {
+                if (!Native.IsWindowVisible(h)) return true;
+                uint pid; Native.GetWindowThreadProcessId(h, out pid);
+                if (pid == myPid || pid == explorerPid) return true;
+                if ((Native.GetWindowLongW(h, Native.GWL_EXSTYLE) & Native.WS_EX_TOPMOST) == 0) return true;
+                int cloaked; if (Native.DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+                Native.RECT r;
+                if (!Native.GetWindowRect(h, out r) || r.Width <= 0 || r.Height <= 0) return true;
+                if (r.Width > 700 * scale || r.Height > tb.Height + 2) return true;
+                if (r.Top < tb.Top - 2 || r.Bottom > tb.Bottom + 2 || r.Right <= tb.Left || r.Left >= tb.Right) return true;
+                list.Add(r);
+                return true;
+            };
+            Native.EnumWindows(cb, IntPtr.Zero);
+            GC.KeepAlive(cb);
+            return list;
+        }
+
+        // ------------------------------------------------ hover card, pinning, dragging
+        void HoverLogic()
+        {
+            if (hidden || mouseDown) return;
+            Point c = Cursor.Position;
+            bool inPill = pill.Shown2 && pill.Placed.Contains(c);
+            bool inCard = card.Shown2 && card.Placed.Contains(c);
+            if (inPill != hover) { hover = inPill; Redraw(); }
+            if (inPill || inCard)
+            {
+                leaveTicks = 0;
+                if (inPill && ++hoverTicks >= 2 && !card.Shown2) ShowCard();
+            }
+            else
+            {
+                hoverTicks = 0;
+                if (card.Shown2 && !pinned && ++leaveTicks >= 2) card.HideQuiet();
+            }
+        }
+
+        void PillMouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            mouseDown = true; dragging = false;
+            dragStartX = Cursor.Position.X; dragOrigX = pill.Placed.X;
+        }
+
+        void PillMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!mouseDown) return;
+            int dx = Cursor.Position.X - dragStartX;
+            if (!dragging && Math.Abs(dx) > 4 * scale) { dragging = true; card.HideQuiet(); pinned = false; }
+            if (!dragging || tb.Height > tb.Width) return;
+            int gap = (int)Math.Round(6 * scale);
+            int x = Math.Max(tb.Left + gap, Math.Min(trayLeft - gap - pill.Placed.Width, dragOrigX + dx));
+            pos = new Point(x, pill.Placed.Y);
+            Native.SetWindowPos(pill.Handle, Native.HWND_TOPMOST, x, pill.Placed.Y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            pill.Placed = new Rectangle(x, pill.Placed.Y, pill.Placed.Width, pill.Placed.Height);
+        }
+
+        void PillMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Right) { ShowMenu(); return; }
+            if (e.Button != MouseButtons.Left || !mouseDown) return;
+            mouseDown = false;
+            if (dragging)
+            {
+                dragging = false;
+                cfg.OffsetFromRight = (int)Math.Round((tb.Right - pill.Placed.X) / scale);
+                cfg.Save();
+                drawn = ""; Redraw();
+                return;
+            }
+            pinned = !pinned;
+            if (pinned) ShowCard(); else card.HideQuiet();
+        }
+
+        void CardMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Right) { ShowMenu(); return; }
+            if (e.Button != MouseButtons.Left) return;
+            pinned = !pinned; ShowCard();
+        }
+
+        // ------------------------------------------------ menu (plain items, no shortcuts)
+        void ShowMenu()
+        {
+            ContextMenuStrip menu = new ContextMenuStrip();
+            menu.ShowImageMargin = false;
+            menu.Items.Add("Refresh now", null, delegate { collector.RefreshNow(); });
+            menu.Items.Add("Open Olympus Machines", null, delegate { try { Process.Start(OlympusMachines); } catch { } });
+            menu.Items.Add("Open the log", null, delegate { Open(File.Exists(Log.FilePath) ? Log.FilePath : Log.Dir); });
+            menu.Items.Add("Reset position", null, delegate { cfg.OffsetFromRight = -1; cfg.Save(); Housekeep(); });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Close until the next sign-in", null, delegate { Quit(); });
+            menu.Closed += delegate { menu.Dispose(); };
+            menu.Show(Cursor.Position);
+        }
+
+        static void Open(string target)
+        {
+            try { if (!string.IsNullOrEmpty(target) && (File.Exists(target) || Directory.Exists(target))) Process.Start(target); } catch { }
+        }
+
+        void Quit()
+        {
+            // The scheduled task restarts the widget every 5 minutes; a marker for this sign-in keeps it closed.
+            try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(Path.Combine(Log.Dir, "closed.txt"), Program.SessionKey()); } catch { }
+            Log.Write("closed until the next sign-in");
+            timer.Stop(); pill.HideQuiet(); card.HideQuiet();
+            ExitThread();
+        }
+    }
+
+    internal static class Program
+    {
+        // Identifies this sign-in: the session id and when its taskbar (explorer) started, so "Close until the next
+        // sign-in" lasts until a sign-out, a restart or an explorer restart.
+        public static string SessionKey()
+        {
+            uint pid = 0; IntPtr tray = Native.FindWindowW("Shell_TrayWnd", null);
+            if (tray != IntPtr.Zero) Native.GetWindowThreadProcessId(tray, out pid);
+            string explorerStart = "";
+            try { if (pid != 0) explorerStart = Process.GetProcessById((int)pid).StartTime.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture); } catch { }
+            return Process.GetCurrentProcess().SessionId.ToString(CultureInfo.InvariantCulture) + "|" + explorerStart;
+        }
+
+        // --test-levels: one case per line, "name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|-; gh 0|1|-1|-;
+        // claude true|false|-; disk %; mem %; macfree %|-; battery %|-; onAc true|false|-; sessions; busy runners
+        // => expected". Writes "name => level" per case.
+        static int TestLevels(string casesPath, string outPath)
+        {
+            StringBuilder sb = new StringBuilder();
+            DateTimeOffset now = new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
+            foreach (string raw in File.ReadAllLines(casesPath, Encoding.UTF8))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                string[] lr = line.Split(new string[] { "=>" }, StringSplitOptions.None);
+                string[] f = lr[0].Split(';');
+                for (int i = 0; i < f.Length; i++) f[i] = f[i].Trim();
+                Machine m = new Machine(); m.Name = f[0]; m.Kind = f[1]; m.Os = f[2];
+                if (f[3] == "none") { m.HbKnown = true; }
+                else if (f[3] != "unknown") { m.HbKnown = true; m.Hb = true; m.LastSeen = now.AddMinutes(-double.Parse(f[3], CultureInfo.InvariantCulture)); }
+                m.ProbeOk = f[4] == "ok" ? true : f[4] == "fail" ? (bool?)false : null;
+                if (f[4] == "fail") m.ProbeError = "Connection timed out";
+                if (f[5] != "-") m.GhExit = int.Parse(f[5], CultureInfo.InvariantCulture);
+                if (f[6] != "-") m.ClaudeIn = f[6] == "true";
+                m.Disks.Add(new double[] { double.Parse(f[7], CultureInfo.InvariantCulture), 100 });
+                m.MemTotal = 100; m.MemUsed = double.Parse(f[8], CultureInfo.InvariantCulture);
+                if (f[9] != "-") m.MacMemFree = double.Parse(f[9], CultureInfo.InvariantCulture);
+                if (f[10] != "-") m.Battery = double.Parse(f[10], CultureInfo.InvariantCulture);
+                if (f[11] != "-") m.OnAc = f[11] == "true";
+                int sessions = int.Parse(f[12], CultureInfo.InvariantCulture);
+                for (int i = 0; i < sessions; i++) m.Sessions.Add(new SessionInfo());
+                m.CiBusy = int.Parse(f[13], CultureInfo.InvariantCulture);
+                Rules.Classify(m, now);
+                sb.Append(m.Name + " => " + m.Level + "\n");
+            }
+            File.WriteAllText(outPath, sb.ToString(), new UTF8Encoding(false));
+            return 0;
+        }
+
+        static int TestPlan(string path, string outPath)
+        {
+            SessionParser p = Collector.ParseFile(path);
+            SessionInfo s = SessionInfo.From(p, "C--Users-x-Desktop-Projects-Demo/s.jsonl", 0, 0);
+            StringBuilder sb = new StringBuilder();
+            sb.Append("title=" + s.Title + "\n");
+            sb.Append("project=" + s.Project + "\n");
+            sb.Append("assistant=" + (p.HasAssistant ? "yes" : "no") + "\n");
+            sb.Append("step=" + s.Step + "\n");
+            sb.Append("done=" + s.Done + "/" + s.Total + "\n");
+            for (int i = 0; i < p.Plan.Total; i++) sb.Append(p.Plan.Status[i] + " " + p.Plan.Steps[i] + "\n");
+            File.WriteAllText(outPath, sb.ToString(), new UTF8Encoding(false));
+            return 0;
+        }
+
+        static int Render(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            Snapshot s = new Collector().Collect(null);
+            Collector.Save(s, Path.Combine(dir, "status.json"));
+            foreach (bool dark in new bool[] { true, false })
+            {
+                string t = dark ? "dark" : "light";
+                using (Bitmap b = Painter.Pill(s.Machines, dark, 1.25f, false)) b.Save(Path.Combine(dir, "pill-" + t + ".png"));
+                using (Bitmap b = Painter.Card(s, false, dark, 1.25f, 1140)) b.Save(Path.Combine(dir, "card-" + t + ".png"));
+            }
+            return 0;
+        }
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            if (args.Length == 3 && args[0] == "--test-levels") return TestLevels(args[1], args[2]);
+            if (args.Length == 3 && args[0] == "--test-plan") return TestPlan(args[1], args[2]);
+            if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
+
+            try
+            {
+                string closed = Path.Combine(Log.Dir, "closed.txt");
+                if (File.Exists(closed) && File.ReadAllText(closed) == SessionKey()) return 0;
+            }
+            catch { }
+
+            bool created;
+            using (Mutex mutex = new Mutex(true, "Local\\SolarityMachinesWidget", out created))
+            {
+                if (!created) return 0;
+                try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { try { Native.SetProcessDPIAware(); } catch { } }
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(Path.Combine(Log.Dir, "running.txt"), "running " + DateTime.Now.ToString("o") + "\n"); } catch { }
+                Log.Write("started (pid " + Process.GetCurrentProcess().Id + ")");
+                Application.Run(new Widget());
+            }
+            return 0;
+        }
+    }
+}

@@ -1,0 +1,61 @@
+# Builds the Machines widget with Windows' built-in C# compiler (nothing is downloaded), installs it to
+# ~\.local\state\machines-widget, and starts it now, at every sign-in and again within 5 minutes whenever it is not
+# running (a scheduled task; the widget's mutex makes an extra start a no-op).
+# Run:  powershell -ExecutionPolicy Bypass -File install.ps1
+$ErrorActionPreference = 'Stop'
+
+function Write-Step([string]$mark, [string]$text, [string]$color) { Write-Host ''; Write-Host "$mark $text" -ForegroundColor $color }
+
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path $csc)) { throw "C# compiler not found at $csc" }
+
+$src = Join-Path $PSScriptRoot 'MachinesWidget.cs'
+# Not under AppData: run from inside the Claude desktop app (an MSIX package), writes to AppData land in the package's
+# private copy, so Task Scheduler would find no exe there.
+$dir = Join-Path $env:USERPROFILE '.local\state\machines-widget'
+$exe = Join-Path $dir 'MachinesWidget.exe'
+New-Item -ItemType Directory -Force $dir | Out-Null
+
+# Stop a running copy so the exe can be replaced; a reinstall also ends "Close until the next sign-in".
+# Wait until it has exited: Windows keeps the exe locked for a moment after the kill.
+Get-Process MachinesWidget -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process MachinesWidget -ErrorAction SilentlyContinue | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 500
+Remove-Item (Join-Path $dir 'closed.txt'), (Join-Path $dir 'running.txt') -ErrorAction SilentlyContinue
+
+for ($try = 1; $try -le 3; $try++) {
+    & $csc /nologo /codepage:65001 /optimize+ /target:winexe "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll $src
+    if ($LASTEXITCODE -eq 0) { break }
+    # The scheduled task may have started the old exe again in the meantime: stop it and try once more.
+    Get-Process MachinesWidget -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Seconds 2
+}
+if ($LASTEXITCODE -ne 0) { Write-Step 'X' 'Build failed' 'Red'; throw 'Build failed' }
+Write-Step 'OK' "Built $exe" 'Green'
+
+$task = 'Machines Widget'
+$user = "$env:USERDOMAIN\$env:USERNAME"
+$logon = New-ScheduledTaskTrigger -AtLogOn -User $user
+$every = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
+$logon.Repetition = $every.Repetition
+$action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $dir
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+  -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
+Register-ScheduledTask -TaskName $task -Action $action -Trigger @($logon, $every) -Principal $principal -Settings $settings `
+  -Description 'Taskbar pill: the state of the 5 machines (Zeus, Hades, Poseidon, Helios, Ares). Restarts the widget if it is not running.' -Force | Out-Null
+Write-Step 'OK' "Scheduled task '$task' (at sign-in and every 5 minutes)" 'Green'
+
+Start-ScheduledTask -TaskName $task
+Start-Sleep -Seconds 2
+# Right after the old copy is stopped, Task Scheduler may still count it as running and ignore the start (IgnoreNew);
+# start the exe itself then (its mutex keeps it to one copy).
+if (-not (Get-Process MachinesWidget -ErrorAction SilentlyContinue)) {
+    Start-Process -FilePath $exe -WorkingDirectory $dir
+    Start-Sleep -Seconds 2
+}
+if (-not (Get-Process MachinesWidget -ErrorAction SilentlyContinue)) { Write-Step 'X' 'Installed, but the widget is not running' 'Red'; throw 'Installed, but the widget is not running' }
+if (-not (Test-Path (Join-Path $dir 'running.txt'))) { Write-Step 'X' 'Running, but the widget did not report in (no running.txt)' 'Red'; throw 'Running, but the widget did not report in (no running.txt)' }
+Write-Step 'OK' 'The widget is running; its first check takes up to 30 seconds' 'Green'
+Write-Host "   State: $(Join-Path $dir 'status.json')"
+Write-Host "   Log:   $(Join-Path $dir 'widget.log')"

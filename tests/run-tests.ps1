@@ -1,0 +1,49 @@
+# Local test for the plan replay and the colour rules: builds the widget into tests\out (ignored by git) with
+# Windows' own C# compiler, runs its two test modes on the synthetic fixtures, and compares with the expected results.
+# Run:  powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$fx = Join-Path $PSScriptRoot 'fixtures'
+$out = Join-Path $PSScriptRoot 'out'
+New-Item -ItemType Directory -Force $out | Out-Null
+
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$exe = Join-Path $out 'MachinesWidget-test.exe'
+& $csc /nologo /codepage:65001 /optimize+ /target:winexe "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll (Join-Path $root 'MachinesWidget.cs')
+if ($LASTEXITCODE -ne 0) { Write-Host 'X build failed' -ForegroundColor Red; exit 1 }
+
+$fail = 0
+function Write-Result([bool]$ok, [string]$name, [string]$detail) {
+    if ($ok) { Write-Host "  OK    $name" -ForegroundColor Green }
+    else { Write-Host "  FAIL  $name  $detail" -ForegroundColor Red; $script:fail++ }
+}
+
+Write-Host ''
+Write-Host 'Plan replay' -ForegroundColor Cyan
+foreach ($f in Get-ChildItem $fx -Filter 'plan-*.jsonl') {
+    $res = Join-Path $out ($f.BaseName + '.txt')
+    $p = Start-Process -FilePath $exe -ArgumentList @('--test-plan', "`"$($f.FullName)`"", "`"$res`"") -Wait -PassThru -WindowStyle Hidden
+    $want = (Get-Content (Join-Path $fx ($f.BaseName + '.expected')) -Encoding UTF8) -join "`n"
+    $got = if (Test-Path $res) { (Get-Content $res -Encoding UTF8) -join "`n" } else { '(no output)' }
+    Write-Result ($p.ExitCode -eq 0 -and $got -eq $want) $f.BaseName ("`n    want: " + ($want -replace "`n", ' | ') + "`n    got:  " + ($got -replace "`n", ' | '))
+}
+
+Write-Host ''
+Write-Host 'Colour rules' -ForegroundColor Cyan
+$cases = Join-Path $fx 'levels.txt'
+$res = Join-Path $out 'levels.txt'
+$p = Start-Process -FilePath $exe -ArgumentList @('--test-levels', "`"$cases`"", "`"$res`"") -Wait -PassThru -WindowStyle Hidden
+$got = @{}
+if (Test-Path $res) { foreach ($l in Get-Content $res -Encoding UTF8) { $kv = $l -split ' => '; if ($kv.Count -eq 2) { $got[$kv[0].Trim()] = $kv[1].Trim() } } }
+foreach ($l in Get-Content $cases -Encoding UTF8) {
+    $t = $l.Trim()
+    if ($t -eq '' -or $t.StartsWith('#')) { continue }
+    $name = ($t -split ';')[0].Trim()
+    $want = ($t -split '=>')[1].Trim()
+    Write-Result ($got[$name] -eq $want) "$name => $want" "(got $($got[$name]))"
+}
+
+Write-Host ''
+if ($fail -eq 0) { Write-Host 'All tests passed' -ForegroundColor Green; exit 0 }
+Write-Host "$fail test(s) failed" -ForegroundColor Red
+exit 1

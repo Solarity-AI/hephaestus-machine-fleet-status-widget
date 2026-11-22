@@ -1,0 +1,3 @@
+{"type":"ai-title","aiTitle":"Fix the parser","sessionId":"s3"}
+{"parentUuid":null,"isSidechain":false,"cwd":"/Users/x/.claude/worktrees/x","entrypoint":"cli","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"d1","name":"TodoWrite","input":{"todos":[{"content":"Old step","status":"in_progress","activeForm":"x"}]}}]}}
+{"parentUuid":"a","isSidechain":false,"cwd":"/Users/x/Projects/Parser","entrypoint":"cli","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"d2","name":"TodoWrite","input":{"todos":[{"content":"Find the bug","status":"completed","activeForm":"x"},{"content":"Fix the bug","status":"in_progress","activeForm":"x"},{"content":"Add a test","status":"pending","activeForm":"x"}]}}]}}

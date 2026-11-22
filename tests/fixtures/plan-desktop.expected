@@ -1,0 +1,9 @@
+title=Demo build v2
+project=Demo App
+assistant=yes
+step=Ship it
+done=2/4
+completed Read the code
+completed Write the fix
+pending Run the tests
+in_progress Ship it

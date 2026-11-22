@@ -1,0 +1,8 @@
+title=Fix the parser
+project=Parser
+assistant=yes
+step=Fix the bug
+done=1/3
+completed Find the bug
+in_progress Fix the bug
+pending Add a test
