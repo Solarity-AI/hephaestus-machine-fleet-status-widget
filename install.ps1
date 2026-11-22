@@ -18,16 +18,20 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 
 # Stop a running copy so the exe can be replaced; a reinstall also ends "Close until the next sign-in".
 # Wait until it has exited: Windows keeps the exe locked for a moment after the kill.
-Get-Process MachinesWidget -ErrorAction SilentlyContinue | Stop-Process -Force
-Get-Process MachinesWidget -ErrorAction SilentlyContinue | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 500
+function Stop-Widget {
+    Get-Process MachinesWidget -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    # Ending can take many seconds while its probes run; the exe stays locked until it has.
+    Get-Process MachinesWidget -ErrorAction SilentlyContinue | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+}
+Stop-Widget
 Remove-Item (Join-Path $dir 'closed.txt'), (Join-Path $dir 'running.txt') -ErrorAction SilentlyContinue
 
-for ($try = 1; $try -le 3; $try++) {
+for ($try = 1; $try -le 5; $try++) {
     & $csc /nologo /codepage:65001 /optimize+ /target:winexe "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll $src
     if ($LASTEXITCODE -eq 0) { break }
     # The scheduled task may have started the old exe again in the meantime: stop it and try once more.
-    Get-Process MachinesWidget -ErrorAction SilentlyContinue | Stop-Process -Force
+    Stop-Widget
     Start-Sleep -Seconds 2
 }
 if ($LASTEXITCODE -ne 0) { Write-Step 'X' 'Build failed' 'Red'; throw 'Build failed' }
@@ -55,7 +59,10 @@ if (-not (Get-Process MachinesWidget -ErrorAction SilentlyContinue)) {
     Start-Sleep -Seconds 2
 }
 if (-not (Get-Process MachinesWidget -ErrorAction SilentlyContinue)) { Write-Step 'X' 'Installed, but the widget is not running' 'Red'; throw 'Installed, but the widget is not running' }
-if (-not (Test-Path (Join-Path $dir 'running.txt'))) { Write-Step 'X' 'Running, but the widget did not report in (no running.txt)' 'Red'; throw 'Running, but the widget did not report in (no running.txt)' }
+# The first start of a freshly built exe can take up to a minute (Windows scans it first).
+$deadline = (Get-Date).AddSeconds(90)
+while (-not (Test-Path (Join-Path $dir 'running.txt')) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+if (-not (Test-Path (Join-Path $dir 'running.txt'))) { Write-Step 'X' 'Running, but the widget did not report in within 90 s (no running.txt)' 'Red'; throw 'Running, but the widget did not report in (no running.txt)' }
 Write-Step 'OK' 'The widget is running; its first check takes up to 30 seconds' 'Green'
 Write-Host "   State: $(Join-Path $dir 'status.json')"
 Write-Host "   Log:   $(Join-Path $dir 'widget.log')"

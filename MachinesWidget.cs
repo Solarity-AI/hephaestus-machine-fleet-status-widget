@@ -436,26 +436,46 @@ namespace MachinesWidget
             catch (Exception e) { r.Failed = true; r.Err = e.Message; return r; }
             using (p)
             {
-                Task<string> o = p.StandardOutput.ReadToEndAsync(), e = p.StandardError.ReadToEndAsync();
-                try
+                // Pipes are read and written on their own threads, never the thread pool: blocking pipe reads there
+                // starve the pool (8 threads on Zeus), so later probes start late, fill their pipes and time out.
+                string outText = null, errText = null;
+                Process pp = p;
+                Thread to = Background(delegate { try { outText = pp.StandardOutput.ReadToEnd(); } catch { } });
+                Thread te = Background(delegate { try { errText = pp.StandardError.ReadToEnd(); } catch { } });
+                Background(delegate
                 {
-                    // Raw ASCII bytes, no byte order mark, so sh and PowerShell read the script as written.
-                    if (stdin != null) { byte[] b = Encoding.UTF8.GetBytes(stdin); p.StandardInput.BaseStream.Write(b, 0, b.Length); p.StandardInput.BaseStream.Flush(); }
-                    p.StandardInput.Close();
-                }
-                catch { }
+                    try
+                    {
+                        // Raw ASCII bytes, no byte order mark, so sh and PowerShell read the script as written.
+                        if (stdin != null) { byte[] b = Encoding.UTF8.GetBytes(stdin); pp.StandardInput.BaseStream.Write(b, 0, b.Length); pp.StandardInput.BaseStream.Flush(); }
+                        pp.StandardInput.Close();
+                    }
+                    catch { }
+                });
                 if (!p.WaitForExit(timeoutMs))
                 {
                     r.TimedOut = true;
                     try { p.Kill(); } catch { }
                     try { p.WaitForExit(2000); } catch { }
                 }
-                else p.WaitForExit();
-                try { if (o.Wait(3000)) r.Out = o.Result; } catch { }
-                try { if (e.Wait(3000)) r.Err = e.Result; } catch { }
+                // A child process that inherited the pipes can keep them open after the exit: wait 3 s at most.
+                if (to.Join(3000)) r.Out = outText ?? "";
+                if (te.Join(1000)) r.Err = errText ?? "";
                 try { if (!r.TimedOut) r.Exit = p.ExitCode; } catch { }
             }
             return r;
+        }
+
+        public static Thread Background(ThreadStart work)
+        {
+            Thread t = new Thread(work); t.IsBackground = true; t.Start();
+            return t;
+        }
+
+        // A task on its own thread (for work that blocks on processes or the network), not on the thread pool.
+        public static Task Spawn(Action work)
+        {
+            return Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
 
         public static string Find(string name, params string[] fallbacks)
@@ -672,13 +692,13 @@ if ($auth) {
             object hb = null; string hbErr = "";
             object[] runners = null;
             List<Task> tasks = new List<Task>();
-            tasks.Add(Task.Run(delegate { try { hb = Olympus(); } catch (Exception e) { hbErr = Short(e); } }));
-            tasks.Add(Task.Run(delegate { try { runners = Runners(); } catch { } }));
+            tasks.Add(Proc.Spawn(delegate { try { hb = Olympus(); } catch (Exception e) { hbErr = Short(e); } }));
+            tasks.Add(Proc.Spawn(delegate { try { runners = Runners(); } catch { } }));
             foreach (Machine m in snap.Machines)
             {
                 Machine mm = m;
                 bool auth = force || !mm.AuthAt.HasValue || now - mm.AuthAt.Value >= TimeSpan.FromMinutes(10);
-                tasks.Add(Task.Run(delegate
+                tasks.Add(Proc.Spawn(delegate
                 {
                     try { if (mm.Kind == "local") Local(mm, auth); else Remote(mm, auth); }
                     catch (Exception e) { mm.ProbeOk = false; mm.ProbeError = Short(e); }
@@ -815,14 +835,20 @@ if ($auth) {
             HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool any = false;
             object gate = new object();
-            Parallel.ForEach(RunnerApis, delegate(string api)
+            List<Task> calls = new List<Task>();
+            foreach (string api in RunnerApis)
             {
-                ProcResult r = Proc.Run(gh, "api \"" + api + "\"", null, 20000);
-                if (r.TimedOut || r.Exit != 0) return;
-                object[] list = J.Arr(J.Get(J.Parse(r.Out), "runners"));
-                lock (gate) { any = true; foreach (object o in list) if (names.Add(J.Str(J.Get(o, "name")) ?? "")) all.Add(o); }
-            });
-            return any ? all.ToArray() : null;
+                string a = api;
+                calls.Add(Proc.Spawn(delegate
+                {
+                    ProcResult r = Proc.Run(gh, "api \"" + a + "\"", null, 20000);
+                    if (r.TimedOut || r.Exit != 0) return;
+                    object[] list = J.Arr(J.Get(J.Parse(r.Out), "runners"));
+                    lock (gate) { any = true; foreach (object o in list) if (names.Add(J.Str(J.Get(o, "name")) ?? "")) all.Add(o); }
+                }));
+            }
+            try { Task.WaitAll(calls.ToArray(), 30000); } catch { }
+            lock (gate) return any ? all.ToArray() : null;
         }
 
         static void MergeRunners(List<Machine> ms, object[] runners)
@@ -932,14 +958,14 @@ if ($auth) {
             m.ProbeOk = true;
             if (!auth) return;
             int? gh = null; bool? cl = null;
-            Task tg = Task.Run(delegate
+            Task tg = Proc.Spawn(delegate
             {
                 string exe = Gh;
                 if (exe == null) { gh = -1; return; }
                 ProcResult r = Proc.Run(exe, "auth status -h github.com", null, 20000);
                 if (!r.TimedOut && !r.Failed) gh = r.Exit;
             });
-            Task tc = Task.Run(delegate
+            Task tc = Proc.Spawn(delegate
             {
                 ProcResult r = Proc.Run(Claude, "auth status", null, 20000);
                 Match x = Regex.Match(r.Out, "\"loggedIn\"\\s*:\\s*(true|false)");
