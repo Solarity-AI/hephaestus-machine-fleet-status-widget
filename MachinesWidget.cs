@@ -433,8 +433,12 @@ namespace MachinesWidget
             psi.RedirectStandardInput = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
             psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8;
             Process p;
+            Stopwatch started = Stopwatch.StartNew();
             try { p = Process.Start(psi); }
             catch (Exception e) { r.Failed = true; r.Err = e.Message; return r; }
+            // Process.Start takes one lock for the whole process, so one slow start holds up every probe: note it.
+            if (started.Elapsed.TotalSeconds > 2)
+                lock (slowStarts) slowStarts.Add(Path.GetFileName(exe) + " " + started.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s");
             using (p)
             {
                 // Pipes are read and written on their own threads, never the thread pool: blocking pipe reads there
@@ -465,6 +469,14 @@ namespace MachinesWidget
                 try { if (!r.TimedOut) r.Exit = p.ExitCode; } catch { }
             }
             return r;
+        }
+
+        static readonly List<string> slowStarts = new List<string>();
+
+        // The process starts that took over 2 s since the last call, e.g. "gh.exe 12.3 s, ssh.exe 11.9 s".
+        public static string TakeSlowStarts()
+        {
+            lock (slowStarts) { string s = string.Join(", ", slowStarts.ToArray()); slowStarts.Clear(); return s; }
         }
 
         public static Thread Background(ThreadStart work)
@@ -705,19 +717,37 @@ if ($auth) {
             object hb = null; string hbErr = "";
             object[] runners = null;
             List<Task> tasks = new List<Task>();
-            tasks.Add(Proc.Spawn(delegate { try { hb = Olympus(); } catch (Exception e) { hbErr = Short(e); } }));
-            tasks.Add(Proc.Spawn(delegate { try { runners = Runners(); } catch { } }));
+            // When each part started and how long it took, for the log when a round is slow.
+            List<string> parts = new List<string>();
+            List<string> pending = new List<string>();
+            Func<string, Action, Task> part = delegate(string name, Action work)
+            {
+                lock (parts) pending.Add(name);
+                return Proc.Spawn(delegate
+                {
+                    double s0 = sw.Elapsed.TotalSeconds;
+                    try { work(); }
+                    finally
+                    {
+                        double s1 = sw.Elapsed.TotalSeconds;
+                        lock (parts) { pending.Remove(name); parts.Add(name + " " + Secs(s0) + "+" + Secs(s1 - s0)); }
+                    }
+                });
+            };
+            tasks.Add(part("Olympus", delegate { try { hb = Olympus(); } catch (Exception e) { hbErr = Short(e); } }));
+            tasks.Add(part("runners", delegate { try { runners = Runners(); } catch { } }));
             foreach (Machine m in snap.Machines)
             {
                 Machine mm = m;
                 bool auth = force || !mm.AuthAt.HasValue || now - mm.AuthAt.Value >= TimeSpan.FromMinutes(10);
-                tasks.Add(Proc.Spawn(delegate
+                tasks.Add(part(mm.Code + (auth ? "+sign-in" : ""), delegate
                 {
                     try { if (mm.Kind == "local") Local(mm, auth); else Remote(mm, auth); }
                     catch (Exception e) { mm.ProbeOk = false; mm.ProbeError = Short(e); }
                 }));
             }
             try { Task.WaitAll(tasks.ToArray(), 45000); } catch { }
+            double waited = sw.Elapsed.TotalSeconds;
 
             snap.OlympusOk = hb != null; snap.OlympusError = hbErr;
             if (hb != null) MergeHeartbeats(snap.Machines, hb);
@@ -732,8 +762,16 @@ if ($auth) {
             string summary = sb.ToString() + (snap.OlympusOk ? "" : " · Olympus: " + hbErr) + (snap.CiOk ? "" : " · runner list unavailable");
             Log.Write("refresh " + snap.Seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s" + (summary == lastSummary ? " · unchanged" : summary));
             lastSummary = summary;
+            string starts = Proc.TakeSlowStarts();
+            if (snap.Seconds > 15 || starts.Length > 0)
+                lock (parts)
+                    Log.Write("slow round: parts (start+seconds) " + string.Join(", ", parts.ToArray()) +
+                        (pending.Count > 0 ? "; still running: " + string.Join(", ", pending.ToArray()) : "") +
+                        "; all parts done at " + Secs(waited) + (starts.Length > 0 ? "; slow process starts: " + starts : ""));
             return snap;
         }
+
+        static string Secs(double s) { return s.ToString("0.0", CultureInfo.InvariantCulture); }
 
         static string Short(Exception e) { string m = e.Message.Replace("\r", " ").Replace("\n", " "); return m.Length > 140 ? m.Substring(0, 137) + "..." : m; }
 
