@@ -316,6 +316,7 @@ namespace MachinesWidget
         public int? GhExit;
         public bool? ClaudeIn;
         public DateTimeOffset? AuthAt;
+        public bool Late;   // its check had not finished when the round ended
         // GitHub runners
         public bool CiKnown;
         public int CiTotal, CiOnline, CiBusy;
@@ -370,6 +371,14 @@ namespace MachinesWidget
             return null;
         }
 
+        // A machine whose check had not finished when the round ended gets a fresh record (Collect drops the half-filled
+        // one), which must not look idle: a remote machine counts as ssh failing, this PC gets its own problem.
+        public static void MarkLate(Machine m, int seconds)
+        {
+            m.Late = true;
+            if (m.Kind != "local") { m.ProbeOk = false; m.ProbeError = "no answer in " + seconds.ToString(CultureInfo.InvariantCulture) + " s"; }
+        }
+
         public static void Classify(Machine m, DateTimeOffset now)
         {
             m.Problems = new List<string>();
@@ -398,6 +407,7 @@ namespace MachinesWidget
                 m.Problems.Add((double.IsInfinity(hbAge.Value) ? "Olympus has no heartbeat from it" : "No heartbeat for " + Ago(hbAge.Value).Replace(" ago", ""))
                     + (local ? ", although this PC is up" : ", although ssh works"));
             if (unreach) m.Problems.Add("ssh failed: " + m.ProbeError);
+            if (local && m.Late) m.Problems.Add("The session scan did not finish in time");
             if (m.GhExit.HasValue && m.GhExit.Value > 0) m.Problems.Add("GitHub CLI (gh) is signed out");
             if (m.ClaudeIn == false) m.Problems.Add("Claude Code is signed out");
             for (int i = 0; i < m.Disks.Count; i++)
@@ -748,6 +758,21 @@ if ($auth) {
             }
             try { Task.WaitAll(tasks.ToArray(), 45000); } catch { }
             double waited = sw.Elapsed.TotalSeconds;
+            // A machine still being checked now: its late probe keeps writing to its record, which would be shown half
+            // filled (green, no sessions). Swap in a fresh record that keeps the last round's sign-in state.
+            List<Machine> fresh = null;
+            lock (parts)
+                for (int i = 0; i < snap.Machines.Count; i++)
+                {
+                    Machine m = snap.Machines[i];
+                    if (!pending.Contains(m.Code) && !pending.Contains(m.Code + "+sign-in")) continue;
+                    if (fresh == null) fresh = Machine.All();
+                    Machine n = fresh[i];
+                    Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return x.Name == n.Name; });
+                    if (old != null) { n.GhExit = old.GhExit; n.ClaudeIn = old.ClaudeIn; n.AuthAt = old.AuthAt; }
+                    Rules.MarkLate(n, 45);
+                    snap.Machines[i] = n;
+                }
 
             snap.OlympusOk = hb != null; snap.OlympusError = hbErr;
             if (hb != null) MergeHeartbeats(snap.Machines, hb);
@@ -1852,7 +1877,7 @@ if ($auth) {
             return Process.GetCurrentProcess().SessionId.ToString(CultureInfo.InvariantCulture) + "|" + explorerStart;
         }
 
-        // --test-levels: one case per line, "name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|-; gh 0|1|-1|-;
+        // --test-levels: one case per line, "name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|late|-; gh 0|1|-1|-;
         // claude true|false|-; disk %; mem %; macfree %|-; battery %|-; onAc true|false|-; sessions; busy runners
         // => expected". Writes "name => level" per case.
         static int TestLevels(string casesPath, string outPath)
@@ -1871,6 +1896,7 @@ if ($auth) {
                 else if (f[3] != "unknown") { m.HbKnown = true; m.Hb = true; m.LastSeen = now.AddMinutes(-double.Parse(f[3], CultureInfo.InvariantCulture)); }
                 m.ProbeOk = f[4] == "ok" ? true : f[4] == "fail" ? (bool?)false : null;
                 if (f[4] == "fail") m.ProbeError = "Connection timed out";
+                if (f[4] == "late") Rules.MarkLate(m, 45);
                 if (f[5] != "-") m.GhExit = int.Parse(f[5], CultureInfo.InvariantCulture);
                 if (f[6] != "-") m.ClaudeIn = f[6] == "true";
                 m.Disks.Add(new double[] { double.Parse(f[7], CultureInfo.InvariantCulture), 100 });
@@ -1941,6 +1967,9 @@ if ($auth) {
             using (Mutex mutex = new Mutex(true, "Local\\SolarityMachinesWidget", out created))
             {
                 if (!created) return 0;
+                // Task Scheduler starts programs below normal priority. With the CPU at 100 % (Zeus, 2026-11-22 16:08,
+                // processor queue 75), the probes then waited 5 to 35 s just to start and every ssh timed out.
+                try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Normal; } catch { }
                 try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { try { Native.SetProcessDPIAware(); } catch { } }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);

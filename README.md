@@ -14,7 +14,7 @@ Machines
 | --- | --- |
 | green | online and idle |
 | blue | busy: an active Claude Code session (its transcript changed in the last 15 min) or a busy GitHub Actions runner |
-| amber | needs attention: gh or Claude Code signed out, heartbeat more than 6 and up to 15 min old, ssh failing while the heartbeat is fresh, a disk or memory at 90 % or more, battery under 30 % off AC |
+| amber | needs attention: gh or Claude Code signed out, heartbeat more than 6 and up to 15 min old, ssh failing while the heartbeat is fresh, a check still running when the 45 s round ends, a disk or memory at 90 % or more, battery under 30 % off AC |
 | red | offline: heartbeat more than 15 min old (or none on record) and ssh fails |
 | gray | not known: neither Olympus nor ssh answered (or the first check has not finished) |
 
@@ -44,7 +44,8 @@ the other taskbar pills.
 ## Data sources
 
 Collected inside the widget on a background thread every 60 seconds, all machines in parallel, so no console window
-ever appears:
+ever appears. The widget runs at normal priority (Task Scheduler's default is below normal, which under full CPU load
+held each probe's start up by 5 to 35 seconds):
 
 1. **Olympus heartbeats** (hardware, Docker): the `olympus_machines` MCP tool at
    `https://olympus-pantheon.up.railway.app/api/mcp`, with the Bearer header Claude Code already keeps in

@@ -49,8 +49,9 @@ $every = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -Repetition
 $logon.Repetition = $every.Repetition
 $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $dir
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+# Priority 4 = normal (the default, 7, is below normal: under full CPU load the probes then wait seconds to start).
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
-  -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
+  -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4
 Register-ScheduledTask -TaskName $task -Action $action -Trigger @($logon, $every) -Principal $principal -Settings $settings `
   -Description 'Taskbar pill: the state of the 5 machines (Zeus, Hades, Poseidon, Helios, Ares). Restarts the widget if it is not running.' -Force | Out-Null
 Write-Step 'OK' "Scheduled task '$task' (at sign-in and every 5 minutes)" 'Green'

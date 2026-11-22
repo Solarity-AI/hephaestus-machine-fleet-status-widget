@@ -1,4 +1,4 @@
-# name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|-; gh; claude; disk %; mem %; macfree %|-; battery %|-; onAc; sessions; busy runners => expected
+# name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|late|-; gh; claude; disk %; mem %; macfree %|-; battery %|-; onAc; sessions; busy runners => expected
 idle;          unix;  Ubuntu 22.04;   1;       ok;   0;  true;  50; 40; -;  -;  -;     0; 0 => green
 busy-session;  unix;  Ubuntu 22.04;   1;       ok;   0;  true;  50; 40; -;  -;  -;     2; 0 => blue
 busy-runner;   win;   Windows 11 Pro; 1;       ok;   0;  true;  50; 40; -;  -;  -;     0; 1 => blue
@@ -24,3 +24,6 @@ mac-no-probe;  unix;  macOS (M4);     1;       -;    0;  true;  50; 99; -;  -;  
 battery-low;   win;   Windows 11 Home; 1;      ok;   0;  true;  50; 40; -;  20; false; 0; 0 => amber
 battery-ac;    win;   Windows 11 Home; 1;      ok;   0;  true;  50; 40; -;  20; true;  0; 0 => green
 battery-30;    win;   Windows 11 Home; 1;      ok;   0;  true;  50; 40; -;  30; false; 0; 0 => green
+late-remote;   unix;  Ubuntu 22.04;   1;       late; 0;  true;  50; 40; -;  -;  -;     0; 0 => amber
+late-old-hb;   win;   Windows 10 Pro; 20;      late; -;  -;     50; 40; -;  -;  -;     0; 0 => red
+late-local;    local; Windows 11 Home; 1;      late; 0;  true;  50; 40; -;  -;  -;     0; 0 => amber
