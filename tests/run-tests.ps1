@@ -44,6 +44,15 @@ foreach ($l in Get-Content $cases -Encoding UTF8) {
 }
 
 Write-Host ''
+Write-Host 'Windows probe size' -ForegroundColor Cyan
+$res = Join-Path $out 'probe.txt'
+$p = Start-Process -FilePath $exe -ArgumentList @('--test-probe', "`"$res`"") -Wait -PassThru -WindowStyle Hidden
+$lens = if (Test-Path $res) { @(Get-Content $res -Encoding UTF8 | Where-Object { $_ -match '^\S+ \d+$' }) } else { @() }
+Write-Result ($p.ExitCode -eq 0 -and $lens.Count -eq 2) 'probe lengths written' "(got $($lens.Count) lines)"
+# The remote cmd.exe allows 8191 characters, including its own `cmd.exe /c "..."` around the command.
+foreach ($l in $lens) { $kv = $l -split ' '; Write-Result ([int]$kv[1] -le 8000) "$($kv[0]) command $($kv[1]) characters <= 8000" '' }
+
+Write-Host ''
 if ($fail -eq 0) { Write-Host 'All tests passed' -ForegroundColor Green; exit 0 }
 Write-Host "$fail test(s) failed" -ForegroundColor Red
 exit 1

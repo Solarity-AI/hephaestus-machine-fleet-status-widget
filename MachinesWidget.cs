@@ -10,7 +10,8 @@
 // The last result goes to ~/.local/state/machines-widget/status.json, with a small rotating widget.log next to it.
 // Built by install.ps1 with Windows' own C# 5 compiler, so it uses no newer C# features.
 // Test modes (no window): --test-plan <transcript.jsonl> <out> writes the session parse; --test-levels <cases> <out>
-// writes "name => level" per case; --render <dir> collects once and writes status.json and pill/card PNGs.
+// writes "name => level" per case; --test-probe <out> writes the Windows probe's command lengths; --render <dir>
+// collects once and writes status.json and pill/card PNGs.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -538,8 +539,8 @@ fi
 echo ""@@END""
 ";
 
-        // Windows PowerShell 5.1, read from stdin by the short encoded bootstrap below (so cmd.exe quoting and its
-        // 8191-character command line limit never apply). "$auth = $true" is prepended when sign-in is checked.
+        // Windows PowerShell 5.1, sent inside -EncodedCommand (EncodeWin below), so cmd.exe quoting never applies.
+        // "$auth = $true" is prepended when sign-in is checked.
         public const string Win = @"$ErrorActionPreference = 'SilentlyContinue'
 $n = @(Get-Process claude | Where-Object { $_.Path -and $_.Path -notlike '*\WindowsApps\*' }).Count
 ""@@PROCS $n""
@@ -593,8 +594,20 @@ if ($auth) {
 '@@END'
 ";
 
-        const string WinBootText = "$ProgressPreference='SilentlyContinue';[Console]::InputEncoding=[Text.Encoding]::UTF8;[Console]::OutputEncoding=[Text.Encoding]::UTF8;$s=[Console]::In.ReadToEnd();Invoke-Expression $s";
-        public static readonly string WinBoot = Convert.ToBase64String(Encoding.Unicode.GetBytes(WinBootText));
+        // The Windows probe travels whole inside -EncodedCommand, never on stdin: Windows OpenSSH sometimes never passed
+        // on the end of stdin, so PowerShell waited in [Console]::In.ReadToEnd() for good (Poseidon and Ares,
+        // 2026-11-22: the probe timed out, and the waiting powershell.exe and its cmd.exe stayed behind after the
+        // session ended). Not compressed: Defender on Ares refuses a deflated script ("Access is denied."). Leading
+        // spaces are dropped to keep the command under cmd.exe's 8191-character limit (Remote checks it).
+        public static readonly string WinCommand = EncodeWin(false), WinCommandAuth = EncodeWin(true);
+
+        static string EncodeWin(bool auth)
+        {
+            string script = "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8\n" +
+                (auth ? "$auth = $true\n" : "") + Win;
+            script = Regex.Replace(script.Replace("\r", ""), "(?m)^[ \t]+", "");
+            return "powershell -NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+        }
     }
 
     // ------------------------------------------------------------------ the log (small, rotating) and paths
@@ -871,11 +884,16 @@ if ($auth) {
             string ssh = Ssh;
             if (ssh == null) { m.ProbeOk = false; m.ProbeError = "ssh.exe not found"; return; }
             string args = "-o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR " + m.Alias + " ";
-            string input;
-            if (m.Kind == "win") { args += "\"powershell -NoProfile -NonInteractive -EncodedCommand " + Probes.WinBoot + "\""; input = (auth ? "$auth = $true\n" : "") + Probes.Win; }
-            else { args += "sh -s" + (auth ? " -- auth" : ""); input = Probes.Unix; }
+            string input = null;
+            if (m.Kind == "win")
+            {
+                string cmd = auth ? Probes.WinCommandAuth : Probes.WinCommand;
+                if (cmd.Length > 8000) { m.ProbeOk = false; m.ProbeError = "probe too long for cmd.exe (" + cmd.Length + " characters)"; return; }
+                args = "-n " + args + "\"" + cmd + "\"";
+            }
+            else { args += "sh -s" + (auth ? " -- auth" : ""); input = Probes.Unix.Replace("\r", ""); }
             int timeout = auth ? 20000 : 10000;
-            ProcResult r = Proc.Run(ssh, args, input.Replace("\r", ""), timeout);
+            ProcResult r = Proc.Run(ssh, args, input, timeout);
             if (r.TimedOut) { m.ProbeOk = false; m.ProbeError = "no answer in " + (timeout / 1000) + " s"; return; }
             if (r.Out.IndexOf("@@END", StringComparison.Ordinal) < 0)
             {
@@ -1867,6 +1885,12 @@ if ($auth) {
             if (args.Length == 3 && args[0] == "--test-levels") return TestLevels(args[1], args[2]);
             if (args.Length == 3 && args[0] == "--test-plan") return TestPlan(args[1], args[2]);
             if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
+            if (args.Length == 2 && args[0] == "--test-probe")
+            {
+                // The ssh command lines for the Windows probe: cmd.exe on the far side refuses more than 8191 characters.
+                File.WriteAllText(args[1], "win " + Probes.WinCommand.Length + "\nwin-auth " + Probes.WinCommandAuth.Length + "\n");
+                return 0;
+            }
 
             try
             {
