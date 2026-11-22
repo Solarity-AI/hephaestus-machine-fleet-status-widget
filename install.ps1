@@ -19,9 +19,14 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 # Stop a running copy so the exe can be replaced; a reinstall also ends "Close until the next sign-in".
 # Wait until it has exited: Windows keeps the exe locked for a moment after the kill.
 function Stop-Widget {
+    # Its running probes (ssh.exe, gh.exe, claude.exe) do not end with it: note them first, stop them after.
+    $kids = @(foreach ($w in @(Get-Process MachinesWidget -ErrorAction SilentlyContinue)) {
+        Get-CimInstance Win32_Process -Filter "ParentProcessId=$($w.Id)" -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessId } })
     Get-Process MachinesWidget -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    # Ending can take many seconds while its probes run; the exe stays locked until it has.
-    Get-Process MachinesWidget -ErrorAction SilentlyContinue | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+    foreach ($k in $kids) { Stop-Process -Id $k -Force -ErrorAction SilentlyContinue }
+    # Ending can take several seconds; the exe stays locked until it has.
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Process MachinesWidget -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
     Start-Sleep -Milliseconds 500
 }
 Stop-Widget
@@ -59,7 +64,7 @@ if (-not (Get-Process MachinesWidget -ErrorAction SilentlyContinue)) {
     Start-Sleep -Seconds 2
 }
 if (-not (Get-Process MachinesWidget -ErrorAction SilentlyContinue)) { Write-Step 'X' 'Installed, but the widget is not running' 'Red'; throw 'Installed, but the widget is not running' }
-# The first start of a freshly built exe can take up to a minute (Windows scans it first).
+# A start usually reports in within 2 s, but once took about 40 s on Zeus (cause not found): wait up to 90 s.
 $deadline = (Get-Date).AddSeconds(90)
 while (-not (Test-Path (Join-Path $dir 'running.txt')) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
 if (-not (Test-Path (Join-Path $dir 'running.txt'))) { Write-Step 'X' 'Running, but the widget did not report in within 90 s (no running.txt)' 'Red'; throw 'Running, but the widget did not report in (no running.txt)' }

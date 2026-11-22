@@ -52,8 +52,9 @@ ever appears:
 2. **Claude Code activity**: a read-only probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on Hades,
    Poseidon, Helios and Ares, and a local scan on Zeus. It reads `~/.claude/projects/*/*.jsonl` files that changed in
    the last 15 minutes (subagent files count too) and sends back only the title, working folder and plan lines.
-   Windows machines get the probe through `powershell -EncodedCommand` with the script on stdin; Unix machines through
-   `sh -s`.
+   Windows machines get the whole probe inside `powershell -EncodedCommand` (never on stdin: Windows OpenSSH
+   sometimes never passed on the end of stdin, and PowerShell then waited for it forever); Unix machines get it on
+   stdin through `sh -s`.
 3. **Sign-in state** every 10 minutes per machine (and on Refresh now): `gh auth status -h github.com` (exit 0 = signed
    in) and `claude auth status` (`loggedIn`).
 4. **GitHub runners**: `gh api` on Zeus for the Solarity-AI org runners and the Marketing-Max-Engineering and
