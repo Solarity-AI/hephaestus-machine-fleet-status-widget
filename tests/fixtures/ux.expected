@@ -78,10 +78,15 @@ details button at 1.25: inside the card
 details window at 1.25: picture fits the width yes, taller than the view yes, scrolls yes; after a resize: picture fits the width yes, taller than the view yes, scrolls yes
 details button at 1: inside the card
 details window at 1: picture fits the width yes, taller than the view yes, scrolls yes; after a resize: picture fits the width yes, taller than the view yes, scrolls yes
+usage parse: Zeus 18/96 cli, Helios 91 widget no 5-hour True, empty ok False error the usage check did not finish
+claude -p counts: work run True, usage check False, remote usage check False
 ## details
 title | All work
 head | Zeus | working · seen just now
 meter | 
+sect | Claude Code usage | 5-hour 18% · weekly 96%
+usage | 5-hour limit · resets Nov 23, 10:20am | 18% used
+usage | Weekly limit · resets Nov 25, 3pm | 96% used
 sect | Claude Code sessions | 6
 sess | p1 | 1 min ago
 prompt | Last prompt: “prompt for p1”
@@ -111,6 +116,10 @@ text | Claude Code: signed in · 6 active sessions · 1 process
 text | GitHub CLI (gh): signed in
 head | Hades | idle · seen just now
 meter | 
+sect | Claude Code usage | 5-hour 0% · weekly 72.5%
+usage | 5-hour limit · resets Nov 23, 11:59am | 0% used
+usage | Weekly limit · resets Nov 26, 7:59pm (America/Los_Angeles) | 72.5% used
+text | Read 20 min ago · the latest check failed: no answer in 40 s
 sect | Claude Code sessions | 1
 sess | api (automated) | 1 min ago
 prompt | Last prompt: “Fix the login bug, key [hidden]”
@@ -132,6 +141,8 @@ text | GitHub CLI (gh): signed in
 head | Poseidon | idle · seen just now
 warn | GitHub CLI (gh) is signed out
 meter | 
+sect | Claude Code usage | not read
+warn | Usage not read: Claude Code printed no limits (signed out?)
 sect | Claude Code sessions | 0
 text | None active in the last 15 min
 sect | claude -p and work-hours runs | 0 claude -p runs
@@ -145,6 +156,10 @@ text | GitHub CLI (gh): signed out
 head | Helios | offline · seen just now
 warn | Offline: ssh failed (Connection timed out)
 meter | 
+sect | Claude Code usage | 5-hour 0% · weekly 91%
+text | 5-hour limit: nothing used in the current 5 hours
+usage | Weekly limit | 91% used
+text | From the Mac's Claude usage widget, read 12 min ago
 sect | Claude Code sessions | unknown while offline
 sect | claude -p and work-hours runs | unknown while offline
 sect | CI runners and containers | runner list unavailable
@@ -155,6 +170,8 @@ text | Claude Code: signed in · sessions unknown · 1 process
 text | GitHub CLI (gh): signed in
 head | Ares | idle · seen just now
 meter | 
+sect | Claude Code usage | checking…
+text | Reading the 5-hour and weekly limits…
 sect | Claude Code sessions | 0
 text | None active in the last 15 min
 sect | claude -p and work-hours runs | 0 claude -p runs

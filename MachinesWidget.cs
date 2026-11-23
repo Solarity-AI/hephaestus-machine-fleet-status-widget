@@ -8,6 +8,8 @@
 // Data, collected on a background thread every 60 s: Olympus machine heartbeats (the olympus_machines MCP tool, with
 // the Bearer token Claude Code already keeps in ~/.claude.json; never logged), one read-only ssh probe per remote
 // machine (Windows OpenSSH, no console window), this PC's own ~/.claude/projects, and the GitHub runner lists via gh.
+// While the extended view is open, each machine's Claude Code usage (5-hour and weekly limits) from its own
+// `claude -p /usage` every 5 min (a Mac: the Claude usage widget's reading.json).
 // The last result goes to ~/.local/state/machines-widget/status.json, with a small rotating widget.log next to it.
 // Built by install.ps1 with Windows' own C# 5 compiler, so it uses no newer C# features.
 // Test modes (no window): --test-plan <transcript.jsonl> <out> writes the session parse; --test-levels <cases> <out>
@@ -465,6 +467,74 @@ namespace MachinesWidget
         }
     }
 
+    // ------------------------------------------------------------------ Claude Code plan limits (extended view)
+    // The 5-hour and weekly limits of the Claude account signed in on one machine, from that machine's own
+    // `claude -p "/usage"` (a local command: no AI request, no quota, no saved session; it prints "Current session: 18%
+    // used · resets Nov 23, 10:20am (America/Chicago)" and "Current week (all models): ..."). On a Mac, ssh cannot open
+    // the Keychain, so the CLI prints no limits there; the Claude usage widget's last reading (reading.json) is used.
+    internal sealed class UsageInfo
+    {
+        public double? Session, Week;                  // percent used
+        public string SessionReset = "", WeekReset = "";
+        public bool NoSession;                         // the reading had no 5-hour window (nothing used in it)
+        public DateTimeOffset? ReadAt;                 // when the numbers were read
+        public string Source = "";                     // "cli" or "widget"
+        public string Error = "";                      // why the last check failed (the numbers may be an older reading)
+        public bool Ok { get { return Session.HasValue || Week.HasValue; } }
+
+        static readonly Regex Line = new Regex("^Current (session|week \\(all models\\)): ([0-9]+(?:\\.[0-9]+)?)% used(?:.*?\\bresets (.+?))?\\s*$");
+        // The reset time comes in the machine's own zone; Central (Dallas) is dropped, any other zone is kept.
+        static readonly Regex Central = new Regex("\\s*\\((?:America/Chicago|America/North_Dakota/[^)]*|America/Indiana/(?:Knox|Tell_City)|America/Menominee|US/Central|CST6CDT)\\)$");
+
+        // The usage check's answer: the "Current ..." lines, @@UREAD <reading.json> when there were none, then @@UEND.
+        public static UsageInfo Parse(string output, DateTimeOffset now)
+        {
+            UsageInfo u = new UsageInfo();
+            bool end = false; string read = null;
+            foreach (string raw in (output ?? "").Split('\n'))
+            {
+                string l = raw.Trim();
+                if (l == "@@UEND") { end = true; continue; }
+                if (l.StartsWith("@@UREAD ", StringComparison.Ordinal)) { read = l.Substring(8); continue; }
+                Match x = Line.Match(l);
+                double v;
+                if (!x.Success || !double.TryParse(x.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) continue;
+                string reset = x.Groups[3].Success ? Central.Replace(x.Groups[3].Value.Trim(), "") : "";
+                if (x.Groups[1].Value == "session") { u.Session = v; u.SessionReset = reset; } else { u.Week = v; u.WeekReset = reset; }
+            }
+            if (u.Ok) { u.Source = "cli"; u.ReadAt = now; return u; }
+            if (read != null) FromReading(u, read);
+            if (!u.Ok) u.Error = !end ? "the usage check did not finish" : read != null ? "the usage widget's reading has no limits" : "Claude Code printed no limits (signed out?)";
+            return u;
+        }
+
+        // reading.json of the macOS Claude usage widget: {"weekly":{"used":91,"resetsAt":<unix s>},"session":{...},
+        // "fetchedAt":<unix s>}; "session" is left out when nothing was used in the current 5 hours.
+        static void FromReading(UsageInfo u, string json)
+        {
+            object j;
+            try { j = J.Parse(json); } catch { return; }
+            double? at = J.Num(J.Get(j, "fetchedAt"));
+            object wk = J.Get(j, "weekly"), se = J.Get(j, "session");
+            u.Week = J.Num(J.Get(wk, "used")); u.WeekReset = Reset(J.Num(J.Get(wk, "resetsAt")));
+            u.Session = J.Num(J.Get(se, "used")); u.SessionReset = Reset(J.Num(J.Get(se, "resetsAt")));
+            if (!u.Ok) return;
+            u.NoSession = se == null; u.Source = "widget";
+            if (at.HasValue) u.ReadAt = DateTimeOffset.FromUnixTimeMilliseconds((long)(at.Value * 1000)).ToLocalTime();
+        }
+
+        // A Unix time as the CLI writes a reset: "Nov 26, 7:59pm", in this PC's time zone.
+        static string Reset(double? unix)
+        {
+            if (!unix.HasValue) return "";
+            DateTime t = DateTimeOffset.FromUnixTimeMilliseconds((long)(unix.Value * 1000)).ToLocalTime().DateTime;
+            return t.ToString("MMM d, h:mm", CultureInfo.InvariantCulture) + (t.Hour < 12 ? "am" : "pm");
+        }
+
+        // Green under 70 % used, yellow from 70 %, red from 90 %.
+        public static string Level(double pct) { return pct >= 90 ? "red" : pct >= 70 ? "yellow" : "green"; }
+    }
+
     // ------------------------------------------------------------------ one machine: what it is and what was found
     internal sealed class Machine
     {
@@ -487,6 +557,7 @@ namespace MachinesWidget
         public double? MacMemFree;
         public List<SessionInfo> Sessions = new List<SessionInfo>();
         public WorkInfo Work;   // null when not collected (the extended view is closed)
+        public UsageInfo Usage; // null until the first usage check after the extended view opened
         // sign-in (checked every 10 minutes); GhExit -1 = gh not installed
         public int? GhExit;
         public bool? ClaudeIn;
@@ -616,12 +687,23 @@ namespace MachinesWidget
 
     internal static class Proc
     {
-        public static ProcResult Run(string exe, string args, string stdin, int timeoutMs)
+        static readonly Regex ClaudeEnv = new Regex("^(ANTHROPIC_|CLAUDE_CODE_|CLAUDECODE$|CLAUDE_AGENT_SDK)", RegexOptions.IgnoreCase);
+
+        // ownClaude: run Claude Code with its own stored sign-in, in the home folder, never with a host session's
+        // settings (the widget may have been started from a Claude Code session, whose variables it inherited).
+        public static ProcResult Run(string exe, string args, string stdin, int timeoutMs, bool ownClaude = false)
         {
             ProcResult r = new ProcResult();
             if (string.IsNullOrEmpty(exe)) { r.Failed = true; r.Err = "not installed"; return r; }
             ProcessStartInfo psi = new ProcessStartInfo(exe, args);
             psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.WindowStyle = ProcessWindowStyle.Hidden;
+            if (ownClaude)
+            {
+                psi.WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                List<string> drop = new List<string>();
+                foreach (string k in psi.EnvironmentVariables.Keys) if (ClaudeEnv.IsMatch(k)) drop.Add(k);
+                foreach (string k in drop) psi.EnvironmentVariables.Remove(k);
+            }
             psi.RedirectStandardInput = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
             psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8;
             Process p;
@@ -714,7 +796,7 @@ else
   n=$(ps -eo args= | awk '{print $1}' | grep -cE '(^|/)claude$')
 fi
 echo ""@@PROCS $n""
-echo ""@@HEADLESS $(ps -eo args= 2>/dev/null | grep -cE '^([^ ]*/)?claude( .*)? (-p|--print)( |$)')""
+echo ""@@HEADLESS $(ps -eo args= 2>/dev/null | grep -E '^([^ ]*/)?claude( .*)? (-p|--print)( |$)' | grep -cv ' -p /usage')""
 D=""$HOME/.claude/projects""
 if [ -d ""$D"" ]; then
 now=$(date +%s)
@@ -751,7 +833,7 @@ echo ""@@WRUN $(printf '%s\n' ""$o"" | head -n 1)""
 printf '%s\n' ""$o"" | grep '^Next: ' | head -n 1 | sed 's/^/@@WNEXT /'
 done
 fi
-ps -eo etime=,args= 2>/dev/null | grep -E '^ *[0-9:-]+ ([^ ]*/)?claude( .*)? (-p|--print)( |$)' | awk '{print ""@@WHEAD "" $1}'
+ps -eo etime=,args= 2>/dev/null | grep -E '^ *[0-9:-]+ ([^ ]*/)?claude( .*)? (-p|--print)( |$)' | grep -v ' -p /usage' | awk '{print ""@@WHEAD "" $1}'
 command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}|{{.Status}}' 2>/dev/null | sed 's/^/@@WDOCK /'
 echo ""@@WEND""
 fi
@@ -769,7 +851,7 @@ echo ""@@END""
         public const string Win = @"$ErrorActionPreference = 'SilentlyContinue'
 $n = @(Get-Process claude | Where-Object { $_.Path -and $_.Path -notlike '*\WindowsApps\*' }).Count
 ""@@PROCS $n""
-'@@HEADLESS ' + @(Get-CimInstance Win32_Process -Filter ""Name='claude.exe'"" | ? { $_.CommandLine -match '\s(-p|--print)(\s|$)' }).Count
+'@@HEADLESS ' + @(Get-CimInstance Win32_Process -Filter ""Name='claude.exe'"" | ? { $_.CommandLine -match '\s(-p|--print)(\s|$)(?!""?/usage)' }).Count
 $d = Join-Path $env:USERPROFILE '.claude\projects'
 $now = Get-Date; $cut = $now.AddMinutes(-15)
 $rx = [regex]'""cwd"":""(?:[^""\\]|\\.)*""'
@@ -864,12 +946,31 @@ if ((Test-Path $js) -and (Get-Command node)) {
     if ($o.Count) { '@@WRUN ' + $o[0]; $o | Where-Object { $_ -like 'Next: *' } | Select-Object -First 1 | ForEach-Object { '@@WNEXT ' + $_ } }
   }
 }
-Get-CimInstance Win32_Process -Filter ""Name='claude.exe'"" | Where-Object { $_.CommandLine -match '\s(-p|--print)(\s|$)' } | ForEach-Object { '@@WHEAD ' + [int]((Get-Date) - $_.CreationDate).TotalSeconds }
+Get-CimInstance Win32_Process -Filter ""Name='claude.exe'"" | Where-Object { $_.CommandLine -match '\s(-p|--print)(\s|$)(?!""?/usage)' } | ForEach-Object { '@@WHEAD ' + [int]((Get-Date) - $_.CreationDate).TotalSeconds }
 if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | ForEach-Object { '@@WDOCK ' + $_ } }
 '@@WEND'
 ";
 
         public static readonly string WinWorkCommand = Encode(WinWork);
+
+        // The extended view's usage check (UsageInfo), its own ssh call beside the rounds: Claude Code takes 3 to 10 s
+        // to print it. Its stdin is /dev/null: under `sh -s` it would otherwise read the rest of this script.
+        public const string UnixUsage = @"PATH=""$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH""; export PATH
+cd ""$HOME"" || exit 1
+o=$(claude -p /usage --no-session-persistence --strict-mcp-config </dev/null 2>/dev/null | grep -E '^Current (session|week)')
+[ -n ""$o"" ] && printf '%s\n' ""$o""
+f=""$HOME/Library/Application Support/ClaudeUsageWidget/reading.json""
+[ -z ""$o"" ] && [ -f ""$f"" ] && echo ""@@UREAD $(head -c 20000 ""$f"" | tr -d '\n')""
+echo ""@@UEND""
+";
+
+        public const string WinUsage = @"$ErrorActionPreference = 'SilentlyContinue'
+Set-Location $env:USERPROFILE
+& claude -p '/usage' --no-session-persistence --strict-mcp-config 2>$null | Where-Object { $_ -match '^Current (session|week)' }
+'@@UEND'
+";
+
+        public static readonly string WinUsageCommand = Encode(WinUsage);
 
         static string EncodeWin(bool auth) { return Encode((auth ? "$auth = $true\n" : "") + Win); }
 
@@ -955,6 +1056,83 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
         // Starts a round now without the sign-in checks (the extended view just opened).
         public void Wake() { Busy = true; wake.Set(); }
 
+        // ------------------------------------------------ Claude Code usage (extended view only)
+        // Each machine's 5-hour and weekly limits, re-read every UsageMinutes while the extended view is open. A read
+        // takes 3 to 10 s, so it runs beside the rounds, never inside one (a late round marks a machine offline); when
+        // the last read lands, a round starts so the view shows it at once.
+        public const double UsageMinutes = 5;
+        const int UsageTimeoutMs = 40000;
+        readonly Dictionary<string, UsageInfo> usage = new Dictionary<string, UsageInfo>();
+        readonly Dictionary<string, DateTimeOffset> usageTried = new Dictionary<string, DateTimeOffset>();
+        readonly HashSet<string> usageBusy = new HashSet<string>();
+
+        void RefreshUsage(List<Machine> ms, DateTimeOffset now)
+        {
+            foreach (Machine m in ms)
+            {
+                Machine mm = m;
+                lock (usage)
+                {
+                    DateTimeOffset t;
+                    if (usageBusy.Contains(mm.Name) || (usageTried.TryGetValue(mm.Name, out t) && now - t < TimeSpan.FromMinutes(UsageMinutes))) continue;
+                    usageBusy.Add(mm.Name); usageTried[mm.Name] = now;
+                }
+                Proc.Spawn(delegate
+                {
+                    UsageInfo u;
+                    try { u = ReadUsage(mm); } catch (Exception e) { u = new UsageInfo(); u.Error = Short(e); }
+                    bool last;
+                    lock (usage)
+                    {
+                        // A failed check keeps the last good numbers (the view shows their age) with the new error.
+                        UsageInfo old;
+                        if (!u.Ok && usage.TryGetValue(mm.Name, out old) && old.Ok)
+                        {
+                            UsageInfo k = new UsageInfo(); k.Session = old.Session; k.Week = old.Week; k.SessionReset = old.SessionReset; k.WeekReset = old.WeekReset;
+                            k.NoSession = old.NoSession; k.ReadAt = old.ReadAt; k.Source = old.Source; k.Error = u.Error; u = k;
+                        }
+                        usage[mm.Name] = u; usageBusy.Remove(mm.Name); last = usageBusy.Count == 0;
+                    }
+                    if (!u.Ok || u.Error.Length > 0) Log.Write("usage check " + mm.Code + ": " + u.Error);
+                    if (last && WantWork) Wake();
+                });
+            }
+        }
+
+        // For the render modes: waits until no usage check is running.
+        public void WaitUsage(int ms)
+        {
+            Stopwatch w = Stopwatch.StartNew();
+            while (w.ElapsedMilliseconds < ms) { lock (usage) if (usageBusy.Count == 0) return; Thread.Sleep(250); }
+        }
+
+        static UsageInfo ReadUsage(Machine m)
+        {
+            ProcResult r;
+            if (m.Kind == "local")
+            {
+                r = Proc.Run(Claude, "-p \"/usage\" --no-session-persistence --strict-mcp-config", null, UsageTimeoutMs, true);
+                if (!r.TimedOut && !r.Failed) r.Out += "\n@@UEND\n";
+            }
+            else
+            {
+                string ssh = Ssh;
+                if (ssh == null) throw new Exception("ssh.exe not found");
+                string args = "-o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR " + m.Alias + " ";
+                r = m.Kind == "win" ? Proc.Run(ssh, "-n " + args + "\"" + Probes.WinUsageCommand + "\"", null, UsageTimeoutMs)
+                    : Proc.Run(ssh, args + "sh -s", Probes.UnixUsage.Replace("\r", ""), UsageTimeoutMs);
+            }
+            UsageInfo u = UsageInfo.Parse(r.Out, DateTimeOffset.Now);
+            if (!u.Ok)
+            {
+                string why = Proc.FirstLine(r.Err);
+                if (r.TimedOut) u.Error = "no answer in " + (UsageTimeoutMs / 1000) + " s";
+                else if (r.Failed) u.Error = m.Kind == "local" ? "Claude Code not found" : why;
+                else if (r.Out.IndexOf("@@UEND", StringComparison.Ordinal) < 0 && why.Length > 0) u.Error = why;
+            }
+            return u;
+        }
+
         // True while a round runs (and from a Refresh now click until its round ends), so the card can say so.
         public volatile bool Busy;
 
@@ -984,6 +1162,7 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
                 Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return x.Name == m.Name; });
                 if (old != null) { m.GhExit = old.GhExit; m.ClaudeIn = old.ClaudeIn; m.AuthAt = old.AuthAt; }
             }
+            if (withWork) RefreshUsage(snap.Machines, now);
             object hb = null; string hbErr = "";
             object[] runners = null;
             List<Task> tasks = new List<Task>();
@@ -1034,6 +1213,10 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
                     snap.Machines[i] = n;
                 }
 
+            if (withWork)
+            {
+                lock (usage) foreach (Machine m in snap.Machines) { UsageInfo u; if (usage.TryGetValue(m.Name, out u)) m.Usage = u; }
+            }
             snap.OlympusOk = hb != null; snap.OlympusError = hbErr;
             if (hb != null) MergeHeartbeats(snap.Machines, hb);
             snap.CiOk = runners != null;
@@ -1393,8 +1576,8 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
         }
 
         // Running `claude -p` / `claude --print` processes on this PC. The desktop app's own sessions run without -p, so an
-        // open but idle desktop session does not count.
-        static readonly Regex HeadlessArg = new Regex("\\s(-p|--print)(\\s|$)");
+        // open but idle desktop session does not count, nor does the widget's own usage check (claude -p "/usage").
+        internal static readonly Regex HeadlessArg = new Regex("\\s(-p|--print)(\\s|$)(?!\"?/usage)");
         static int? LocalHeadless()
         {
             try
@@ -1541,6 +1724,17 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
                     o["dockerState"] = m.DockerState; o["containersRunning"] = m.Containers; o["dockerRunners"] = m.DockerRunners; o["dockerRunnersRunning"] = m.DockerRunnersUp;
                     o["ciRunners"] = m.CiTotal; o["ciOnline"] = m.CiOnline; o["ciBusy"] = m.CiBusy; o["ciBusyNames"] = m.CiBusyNames;
                     o["work"] = work;   // null unless the extended view is open
+                    object cu = null;
+                    if (m.Usage != null)
+                    {
+                        Dictionary<string, object> ud = new Dictionary<string, object>();
+                        ud["sessionPercent"] = m.Usage.Session; ud["sessionResets"] = m.Usage.SessionReset;
+                        ud["weeklyPercent"] = m.Usage.Week; ud["weeklyResets"] = m.Usage.WeekReset;
+                        ud["readAt"] = m.Usage.ReadAt.HasValue ? m.Usage.ReadAt.Value.ToString("o") : null;
+                        ud["source"] = m.Usage.Source; ud["error"] = m.Usage.Error;
+                        cu = ud;
+                    }
+                    o["claudeUsage"] = cu;   // null until the extended view has read it
                     ms.Add(o);
                 }
                 Dictionary<string, object> root = new Dictionary<string, object>();
@@ -1675,7 +1869,7 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
     // ------------------------------------------------------------------ drawing
     internal sealed class Row
     {
-        // Kind: title, strip, gap, tstart, head, meter, text, sess, step, warn, tend, alert, foot
+        // Kind: title, strip, gap, tstart, head, meter, text, sess, step, usage, warn, tend, alert, foot
         public string Kind, Left, Right, Sub, Level;
         public bool Muted;
         public Machine M;
@@ -2057,6 +2251,8 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
                 if (m.Hb) { Row mr = new Row("meter", "", ""); mr.M = m; mr.Muted = off; rows.Add(mr); }
                 else { Row hw = new Row("text", Hardware(m), ""); hw.Muted = true; rows.Add(hw); }
 
+                UsageRows(rows, m, now);
+
                 // Claude Code sessions
                 bool known = m.ProbeOk == true;
                 rows.Add(new Row("sect", "Claude Code sessions", known ? m.Sessions.Count.ToString(CultureInfo.InvariantCulture) : "unknown while offline"));
@@ -2120,6 +2316,37 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
                 + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · every 60 s while this view is open · scroll for more", ""));
             return rows;
         }
+
+        // The machine's Claude Code plan limits: the 5-hour and the weekly limit, each with a bar and when it resets.
+        static void UsageRows(List<Row> rows, Machine m, DateTimeOffset now)
+        {
+            UsageInfo u = m.Usage;
+            string sum = u == null ? "checking…" : !u.Ok ? "not read"
+                : "5-hour " + (u.Session.HasValue ? Pct(u.Session.Value) : "0%") + " · weekly " + (u.Week.HasValue ? Pct(u.Week.Value) : "unknown");
+            rows.Add(new Row("sect", "Claude Code usage", sum));
+            if (u == null) { Row c = new Row("text", "Reading the 5-hour and weekly limits…", ""); c.Muted = true; rows.Add(c); return; }
+            if (!u.Ok) { Row e = new Row("warn", "Usage not read: " + u.Error, ""); e.Level = "yellow"; rows.Add(e); return; }
+            if (u.Session.HasValue) rows.Add(UsageRow("5-hour limit", u.Session.Value, u.SessionReset));
+            else { Row n = new Row("text", "5-hour limit: nothing used in the current 5 hours", ""); n.Muted = true; rows.Add(n); }
+            if (u.Week.HasValue) rows.Add(UsageRow("Weekly limit", u.Week.Value, u.WeekReset));
+            double age = u.ReadAt.HasValue ? (now - u.ReadAt.Value).TotalMinutes : double.PositiveInfinity;
+            // Fresh CLI readings say nothing more; an older or borrowed reading says where and when it came from.
+            if (u.Source == "widget" || age >= Collector.UsageMinutes * 2 || u.Error.Length > 0)
+            {
+                Row a = new Row("text", (u.Source == "widget" ? "From the Mac's Claude usage widget, read " : "Read ") + Rules.Ago(Math.Max(0, age))
+                    + (u.Error.Length > 0 ? " · the latest check failed: " + u.Error : ""), "");
+                a.Muted = true; rows.Add(a);
+            }
+        }
+
+        static Row UsageRow(string name, double pct, string reset)
+        {
+            Row r = new Row("usage", name + (reset.Length > 0 ? " · resets " + reset : ""), Pct(pct) + " used");
+            r.Done = (int)Math.Round(Math.Max(0, Math.Min(100, pct))); r.Total = 100; r.Level = UsageInfo.Level(pct);
+            return r;
+        }
+
+        static string Pct(double v) { return v.ToString("0.#", CultureInfo.InvariantCulture) + "%"; }
 
         public static Bitmap Details(Snapshot s, bool dark, float scale, int width, bool checking, DateTimeOffset now)
         {
@@ -2387,7 +2614,7 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
                         {
                             float x = r.Kind == "sess" ? ind + 12 * scale : r.Kind == "step" ? ind + 24 * scale : ind;
                             Font font = r.Kind == "step" ? sf : f;
-                            float bar = r.Kind == "step" && r.Total > 0 ? 36 * scale : 0;
+                            float bar = r.Kind == "step" && r.Total > 0 ? 36 * scale : r.Kind == "usage" ? 120 * scale : 0;
                             float rw = r.Right.Length > 0 ? Math.Min((right - ind) * 0.34f, g.MeasureString(r.Right, sf).Width + 4 * scale) : 0;
                             if (r.Kind == "sess" && r.Level.Length > 0) Dot(g, r.Level, x - 8 * scale, y + rh / 2f, 6 * scale, scale);
                             string left = r.Kind == "step" && r.Right.Length > 0 ? "→ " + r.Left : r.Left;
@@ -2395,11 +2622,11 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
                             if (rw > 0) g.DrawString(r.Right, sf, mb, new RectangleF(right - rw, y, rw, rh), far);
                             if (bar > 0)
                             {
-                                // The task list's progress as a bar before its "k/n done".
-                                float bh = 4 * scale, bx = right - rw - bar - 4 * scale, by = y + (rh - bh) / 2f;
+                                // The task list's progress as a bar before its "k/n done"; a usage limit's share used, coloured.
+                                float bh = (r.Kind == "usage" ? 6 : 4) * scale, bx = right - rw - bar - 4 * scale, by = y + (rh - bh) / 2f;
                                 Fill(g, Palette.Track(dark), new RectangleF(bx, by, bar, bh), bh / 2);
                                 float frac = Math.Max(0, Math.Min(1, r.Done / (float)r.Total));
-                                if (frac > 0) Fill(g, Palette.Dot("green"), new RectangleF(bx, by, Math.Max(bh, bar * frac), bh), bh / 2);
+                                if (frac > 0) Fill(g, Palette.Dot(r.Kind == "usage" && r.Level.Length > 0 ? r.Level : "green"), new RectangleF(bx, by, Math.Max(bh, bar * frac), bh), bh / 2);
                             }
                             break;
                         }
@@ -3170,6 +3397,19 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
             }
             po.Work = cut;
             foreach (SessionInfo x in ze.Sessions) x.Prompt = "prompt for " + x.Project;
+            // Claude Code usage: CLI lines (Central zone dropped, another zone kept), an older reading whose latest check
+            // failed, no limits printed, the Mac usage widget's reading, and not read yet (Ares).
+            ze.Usage = UsageInfo.Parse("You are currently using your subscription\n\nCurrent session: 18% used · resets Nov 23, 10:20am (America/Chicago)\n"
+                + "Current week (all models): 96% used · resets Nov 25, 3pm (America/Chicago)\nCurrent week (Fable): 28% used · resets Nov 25, 3pm (America/Chicago)\n@@UEND\n", now);
+            ha.Usage = UsageInfo.Parse("Current session: 0% used · resets Nov 23, 11:59am (America/North_Dakota/New_Salem)\nCurrent week (all models): 72.5% used · resets Nov 26, 7:59pm (America/Los_Angeles)\n@@UEND\n", now.AddMinutes(-20));
+            ha.Usage.Error = "no answer in 40 s";
+            po.Usage = UsageInfo.Parse("@@UEND\n", now);
+            he.Usage = UsageInfo.Parse("@@UREAD {\"scoped\":[],\"fetchedAt\":" + (now.ToUnixTimeSeconds() - 750) + ".5,\"weekly\":{\"used\":91,\"kind\":\"weekly\"}}\n@@UEND\n", now);
+            UsageInfo ucut = UsageInfo.Parse("", now);
+            sb.Append("usage parse: Zeus " + ze.Usage.Session + "/" + ze.Usage.Week + " " + ze.Usage.Source + ", Helios " + he.Usage.Week + " " + he.Usage.Source + " no 5-hour " + he.Usage.NoSession
+                + ", empty ok " + ucut.Ok + " error " + ucut.Error + "\n");
+            sb.Append("claude -p counts: work run " + Collector.HeadlessArg.IsMatch("claude.exe -p \"go\"") + ", usage check " + Collector.HeadlessArg.IsMatch("claude.exe -p \"/usage\" --no-session-persistence")
+                + ", remote usage check " + Collector.HeadlessArg.IsMatch("claude.exe -p /usage --no-session-persistence") + "\n");
             dump("details", Painter.DetailRows(s, false, now));
             float[] ends = Painter.PillCellEnds(s.Machines, 1f);
             List<string> hits = new List<string>();
@@ -3210,6 +3450,8 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
             Directory.CreateDirectory(dir);
             Collector c = new Collector(); c.WantWork = true;
             Snapshot s = c.Collect(null);
+            // The usage checks run beside the round: wait for them, then collect again to show them.
+            c.WaitUsage(45000); s = c.Collect(s);
             Collector.Save(s, Path.Combine(dir, "status.json"));
             using (Bitmap b = Painter.Details(s, true, 1.25f, 1100, false, s.At)) b.Save(Path.Combine(dir, "details-laptop-dark.png"));
             using (Bitmap b = Painter.Details(s, false, 1f, 880, false, s.At)) b.Save(Path.Combine(dir, "details-monitor-light.png"));
@@ -3309,6 +3551,9 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
             ze.Work = WorkInfo.Parse("@@WDOCK runner-1|Up 5 hours\n@@WDOCK runner-2|Up 5 hours\n@@WDOCK runner-3|Up 5 hours\n@@WDOCK cache|Up 2 days\n@@WDOCK db|Up 2 days\n@@WEND\n", ze.Sessions);
             ha.Work = WorkInfo.Parse("@@WRUN Run 2026-11-22-06-00-a1b2 · running · 4 h 10 min of 6 h worked, 1 h 50 min left (hard end 12:00) · 4/9 tasks done\n@@WNEXT Next: task 5 \"Write the sample report\"\n@@WHEAD 4210\n@@WEND\n", ha.Sessions);
             po.Work = WorkInfo.Parse("@@WEND\n", po.Sessions);
+            ze.Usage = UsageInfo.Parse("Current session: 18% used · resets Nov 22, 4:20pm (America/Chicago)\nCurrent week (all models): 64% used · resets Nov 25, 3pm (America/Chicago)\n@@UEND\n", now);
+            ha.Usage = UsageInfo.Parse("Current session: 76% used · resets Nov 22, 1:59pm (America/Chicago)\nCurrent week (all models): 93% used · resets Nov 26, 7:59pm (America/Chicago)\n@@UEND\n", now);
+            po.Usage = UsageInfo.Parse("@@UEND\n", now);
             po.LastSeen = now.AddMinutes(-9); po.GhExit = 1; po.Disks[0] = new double[] { 930e9, 1000e9 };
             // A failed probe leaves no session data; the sign-in results stay from the last check.
             he.ProbeOk = false; he.ProbeError = "Connection timed out"; he.ClaudeProcs = null; he.Headless = null;

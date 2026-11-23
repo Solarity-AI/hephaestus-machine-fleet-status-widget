@@ -67,6 +67,13 @@ inside when the list is longer. It lists every machine in full, nothing summaris
 - **CI runners and containers:** GitHub runners online and busy (with names), the Docker heartbeat line, and every
   running container with its status (`docker ps`)
 - **Sign-in and processes:** Claude Code and gh sign-in, session and process counts
+- **Claude Code usage:** the 5-hour limit and the weekly limit (all models), each as a percentage with a bar (green
+  under 70 %, yellow from 70 %, red from 90 %) and its reset time. It comes from each machine's own
+  `claude -p "/usage" --no-session-persistence` (a local command: no model request, no quota), re-read every 5 min
+  per machine with a 40 s timeout, only while the view is open. On a Mac, where that command over ssh prints only a
+  cost summary, it reads the Claude usage widget's
+  `~/Library/Application Support/ClaudeUsageWidget/reading.json` instead. A failed read keeps the last numbers and
+  shows the error. This check's own `claude -p /usage` is never counted as a `claude -p` run.
 
 The work-hours runs, run times and containers are collected only while the view is open (every 60 s, over the same
 ssh path: the Unix probe gets a `work` argument, Windows machines a second `-EncodedCommand` call beside the main probe,
@@ -143,7 +150,7 @@ taskbar and each card fits the screen.
 `MachinesWidget.exe --render <folder>` collects once and writes `status.json` and PNGs of the pill (plain and
 hovered) and the card, dark and light, at the laptop (`laptop-`, 125 %) and monitor (`monitor-`, 100 %) scales;
 `--render-focus <folder>` collects once and writes the card with each machine in focus, at both scales.
-`--render-details <folder>` collects once with the work check on and writes `status.json` and the extended view
+`--render-details <folder>` collects once with the work check on (waiting up to 45 s for the usage checks) and writes `status.json` and the extended view
 (`details-laptop-dark.png`, `details-monitor-light.png`).
 `MachinesWidget.exe --render-sample <folder>` writes the same as `--render` from fixed sample data that shows every
 state (working, idle with problems, offline after a failed ssh, offline not checked yet, Olympus not answering), plus
