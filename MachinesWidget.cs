@@ -480,6 +480,7 @@ namespace MachinesWidget
         public DateTimeOffset? ReadAt;                 // when the numbers were read
         public string Source = "";                     // "cli" or "widget"
         public string Error = "";                      // why the last check failed (the numbers may be an older reading)
+        public string Account = "", Org = "";          // the signed-in Claude account (~/.claude.json oauthAccount)
         public bool Ok { get { return Session.HasValue || Week.HasValue; } }
 
         static readonly Regex Line = new Regex("^Current (session|week \\(all models\\)): ([0-9]+(?:\\.[0-9]+)?)% used(?:.*?\\bresets (.+?))?\\s*$");
@@ -496,6 +497,12 @@ namespace MachinesWidget
                 string l = raw.Trim();
                 if (l == "@@UEND") { end = true; continue; }
                 if (l.StartsWith("@@UREAD ", StringComparison.Ordinal)) { read = l.Substring(8); continue; }
+                if (l.StartsWith("@@UACCT", StringComparison.Ordinal))
+                {
+                    string[] a = l.Substring(7).Trim().Split(new char[] { '|' }, 2);
+                    u.Account = a[0].Trim(); u.Org = a.Length > 1 ? a[1].Trim() : "";
+                    continue;
+                }
                 Match x = Line.Match(l);
                 double v;
                 if (!x.Success || !double.TryParse(x.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) continue;
@@ -506,6 +513,24 @@ namespace MachinesWidget
             if (read != null) FromReading(u, read);
             if (!u.Ok) u.Error = !end ? "the usage check did not finish" : read != null ? "the usage widget's reading has no limits" : "Claude Code printed no limits (signed out?)";
             return u;
+        }
+
+        // The account as the view names it: the e-mail, then the organization unless it is the personal default one.
+        public string Who
+        {
+            get
+            {
+                string o = Org.EndsWith("'s Organization", StringComparison.Ordinal) || Org == Account ? "" : Org;
+                return Account.Length == 0 ? o : o.Length == 0 ? Account : Account + " · " + o;
+            }
+        }
+
+        // The @@UACCT line for this PC, from ~/.claude.json (read as text: it can be several MB).
+        public static string AccountLine(string json)
+        {
+            if (json == null) return "";
+            return "@@UACCT " + Regex.Match(json, "\"emailAddress\"\\s*:\\s*\"([^\"]*)\"").Groups[1].Value + "|"
+                + Regex.Match(json, "\"organizationName\"\\s*:\\s*\"([^\"]*)\"").Groups[1].Value + "\n";
         }
 
         // reading.json of the macOS Claude usage widget: {"weekly":{"used":91,"resetsAt":<unix s>},"session":{...},
@@ -961,12 +986,16 @@ o=$(claude -p /usage --no-session-persistence --strict-mcp-config </dev/null 2>/
 [ -n ""$o"" ] && printf '%s\n' ""$o""
 f=""$HOME/Library/Application Support/ClaudeUsageWidget/reading.json""
 [ -z ""$o"" ] && [ -f ""$f"" ] && echo ""@@UREAD $(head -c 20000 ""$f"" | tr -d '\n')""
+j=""$HOME/.claude.json""
+[ -f ""$j"" ] && echo ""@@UACCT $(grep -o '""emailAddress"": *""[^""]*""' ""$j"" | head -1 | cut -d'""' -f4)|$(grep -o '""organizationName"": *""[^""]*""' ""$j"" | head -1 | cut -d'""' -f4)""
 echo ""@@UEND""
 ";
 
         public const string WinUsage = @"$ErrorActionPreference = 'SilentlyContinue'
 Set-Location $env:USERPROFILE
 & claude -p '/usage' --no-session-persistence --strict-mcp-config 2>$null | Where-Object { $_ -match '^Current (session|week)' }
+$j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
+'@@UACCT ' + [regex]::Match($j, '""emailAddress""\s*:\s*""([^""]*)""').Groups[1].Value + '|' + [regex]::Match($j, '""organizationName""\s*:\s*""([^""]*)""').Groups[1].Value
 '@@UEND'
 ";
 
@@ -1089,7 +1118,8 @@ Set-Location $env:USERPROFILE
                         if (!u.Ok && usage.TryGetValue(mm.Name, out old) && old.Ok)
                         {
                             UsageInfo k = new UsageInfo(); k.Session = old.Session; k.Week = old.Week; k.SessionReset = old.SessionReset; k.WeekReset = old.WeekReset;
-                            k.NoSession = old.NoSession; k.ReadAt = old.ReadAt; k.Source = old.Source; k.Error = u.Error; u = k;
+                            k.NoSession = old.NoSession; k.ReadAt = old.ReadAt; k.Source = old.Source; k.Error = u.Error;
+                            k.Account = u.Account.Length > 0 ? u.Account : old.Account; k.Org = u.Account.Length > 0 ? u.Org : old.Org; u = k;
                         }
                         usage[mm.Name] = u; usageBusy.Remove(mm.Name); last = usageBusy.Count == 0;
                     }
@@ -1112,7 +1142,9 @@ Set-Location $env:USERPROFILE
             if (m.Kind == "local")
             {
                 r = Proc.Run(Claude, "-p \"/usage\" --no-session-persistence --strict-mcp-config", null, UsageTimeoutMs, true);
-                if (!r.TimedOut && !r.Failed) r.Out += "\n@@UEND\n";
+                string acct = "";
+                try { acct = UsageInfo.AccountLine(File.ReadAllText(Path.Combine(Home, ".claude.json"))); } catch { }
+                if (!r.TimedOut && !r.Failed) r.Out += "\n" + acct + "@@UEND\n";
             }
             else
             {
@@ -1732,6 +1764,7 @@ Set-Location $env:USERPROFILE
                         ud["weeklyPercent"] = m.Usage.Week; ud["weeklyResets"] = m.Usage.WeekReset;
                         ud["readAt"] = m.Usage.ReadAt.HasValue ? m.Usage.ReadAt.Value.ToString("o") : null;
                         ud["source"] = m.Usage.Source; ud["error"] = m.Usage.Error;
+                        ud["account"] = m.Usage.Account; ud["organization"] = m.Usage.Org;
                         cu = ud;
                     }
                     o["claudeUsage"] = cu;   // null until the extended view has read it
@@ -2321,8 +2354,8 @@ Set-Location $env:USERPROFILE
         static void UsageRows(List<Row> rows, Machine m, DateTimeOffset now)
         {
             UsageInfo u = m.Usage;
-            string sum = u == null ? "checking…" : !u.Ok ? "not read"
-                : "5-hour " + (u.Session.HasValue ? Pct(u.Session.Value) : "0%") + " · weekly " + (u.Week.HasValue ? Pct(u.Week.Value) : "unknown");
+            // The header names the signed-in account; the panels below carry the numbers.
+            string sum = u == null ? "checking…" : u.Who.Length > 0 ? "account " + u.Who : !u.Ok ? "not read" : "account unknown";
             rows.Add(new Row("sect", "Claude Code usage", sum));
             if (u == null) { Row c = new Row("text", "Reading the 5-hour and weekly limits…", ""); c.Muted = true; rows.Add(c); return; }
             if (!u.Ok) { Row e = new Row("warn", "Usage not read: " + u.Error, ""); e.Level = "yellow"; rows.Add(e); return; }
@@ -2372,7 +2405,7 @@ Set-Location $env:USERPROFILE
                 case "sect": return R(25 * scale);
                 case "prompt": return R(36 * scale);
                 case "button": return R(38 * scale);
-                case "usage": return R(58 * scale);
+                case "usage": return R(46 * scale);
                 default: return R(20 * scale);
             }
         }
@@ -2435,7 +2468,8 @@ Set-Location $env:USERPROFILE
             using (Font chf = new Font("Segoe UI Semibold", 11.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (Font f = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (Font sf = new Font("Segoe UI", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (Font bigf = new Font("Segoe UI", 27f * scale, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (Font bigf = new Font("Segoe UI", 21.5f * scale, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (Font usf = new Font("Segoe UI", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (Graphics g = Graphics.FromImage(b))
             using (SolidBrush tb = new SolidBrush(text)) using (SolidBrush mb = new SolidBrush(muted))
             using (StringFormat one = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter, LineAlignment = StringAlignment.Center })
@@ -2596,24 +2630,24 @@ Set-Location $env:USERPROFILE
                             // A Claude Code limit as a tinted panel: name and reset time, a thick bar with marks at the
                             // yellow (70%) and red (90%) thresholds, and the share used in large coloured digits.
                             Color c = Palette.Dot(r.Level), ink = Palette.Ink(r.Level, dark);
-                            RectangleF pr = new RectangleF(ind - 6 * scale, y + 3 * scale, right - ind + 6 * scale, rh - 6 * scale);
-                            using (GraphicsPath pp = Round(pr, 10 * scale))
+                            RectangleF pr = new RectangleF(ind - 6 * scale, y + 2 * scale, right - ind + 6 * scale, rh - 4 * scale);
+                            using (GraphicsPath pp = Round(pr, 8 * scale))
                             {
                                 using (LinearGradientBrush br = new LinearGradientBrush(pr, Palette.Alpha(c, dark ? 70 : 52), Palette.Alpha(c, dark ? 18 : 12), LinearGradientMode.Horizontal)) g.FillPath(br, pp);
-                                g.SetClip(pp); using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, pr.X, pr.Y, 5 * scale, pr.Height); g.ResetClip();
+                                g.SetClip(pp); using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, pr.X, pr.Y, 4 * scale, pr.Height); g.ResetClip();
                                 using (Pen pen = new Pen(Palette.Alpha(c, dark ? 120 : 110), 1.2f * scale)) g.DrawPath(pen, pp);
                             }
                             string name = r.Left, sub = "";
                             int cut = r.Left.IndexOf(" · ", StringComparison.Ordinal);
                             if (cut > 0) { name = r.Left.Substring(0, cut); sub = r.Left.Substring(cut + 3); if (sub.StartsWith("resets ")) sub = "Resets " + sub.Substring(7); }
-                            float lx = pr.X + 16 * scale, lw = 160 * scale;
-                            g.DrawString(name, nf, tb, new RectangleF(lx, pr.Y + 5 * scale, lw, pr.Height / 2f - 3 * scale), one);
-                            using (SolidBrush rb = new SolidBrush(Palette.Alpha(text, dark ? 190 : 170))) g.DrawString(sub, sf, rb, new RectangleF(lx, pr.Y + pr.Height / 2f, lw, pr.Height / 2f - 5 * scale), one);
+                            float lx = pr.X + 13 * scale, lw = 128 * scale;
+                            g.DrawString(name, chf, tb, new RectangleF(lx, pr.Y + 4 * scale, lw, pr.Height / 2f - 3 * scale), one);
+                            using (SolidBrush rb = new SolidBrush(Palette.Alpha(text, dark ? 190 : 170))) g.DrawString(sub, usf, rb, new RectangleF(lx, pr.Y + pr.Height / 2f, lw, pr.Height / 2f - 4 * scale), one);
                             string pct = r.Right.EndsWith(" used") ? r.Right.Substring(0, r.Right.Length - 5) : r.Right;
-                            float pw = Math.Max(g.MeasureString("99%", bigf).Width, g.MeasureString(pct, bigf).Width + 2), px = pr.Right - 12 * scale - pw;
+                            float pw = Math.Max(g.MeasureString("99%", bigf).Width, g.MeasureString(pct, bigf).Width + 2), px = pr.Right - 10 * scale - pw;
                             using (SolidBrush ib = new SolidBrush(ink)) g.DrawString(pct, bigf, ib, new RectangleF(px, pr.Y, pw, pr.Height), far);
-                            float bx = lx + lw + 10 * scale, bw = px - 8 * scale - bx, bh = 14 * scale, by = pr.Y + (pr.Height - bh) / 2f;
-                            if (bw > 40 * scale)
+                            float bx = lx + lw + 8 * scale, bw = px - 7 * scale - bx, bh = 11 * scale, by = pr.Y + (pr.Height - bh) / 2f;
+                            if (bw > 32 * scale)
                             {
                                 RectangleF track = new RectangleF(bx, by, bw, bh);
                                 Fill(g, Palette.Track(dark), track, bh / 2);
@@ -2624,8 +2658,8 @@ Set-Location $env:USERPROFILE
                                     using (GraphicsPath fp = Round(fr, bh / 2))
                                     using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(bx - 1, by, bw + 2, bh), Palette.Alpha(c, 150), c, LinearGradientMode.Horizontal)) g.FillPath(br, fp);
                                 }
-                                using (Pen tick = new Pen(dark ? Color.FromArgb(150, 255, 255, 255) : Color.FromArgb(130, 0, 0, 0), 2f * scale))
-                                    foreach (float t in new float[] { 0.7f, 0.9f }) g.DrawLine(tick, bx + bw * t, by - 4 * scale, bx + bw * t, by + bh + 4 * scale);
+                                using (Pen tick = new Pen(dark ? Color.FromArgb(150, 255, 255, 255) : Color.FromArgb(130, 0, 0, 0), 1.6f * scale))
+                                    foreach (float t in new float[] { 0.7f, 0.9f }) g.DrawLine(tick, bx + bw * t, by - 3 * scale, bx + bw * t, by + bh + 3 * scale);
                             }
                             break;
                         }
@@ -3440,7 +3474,7 @@ Set-Location $env:USERPROFILE
             // Claude Code usage: CLI lines (Central zone dropped, another zone kept), an older reading whose latest check
             // failed, no limits printed, the Mac usage widget's reading, and not read yet (Ares).
             ze.Usage = UsageInfo.Parse("You are currently using your subscription\n\nCurrent session: 18% used · resets Nov 23, 10:20am (America/Chicago)\n"
-                + "Current week (all models): 96% used · resets Nov 25, 3pm (America/Chicago)\nCurrent week (Fable): 28% used · resets Nov 25, 3pm (America/Chicago)\n@@UEND\n", now);
+                + "Current week (all models): 96% used · resets Nov 25, 3pm (America/Chicago)\nCurrent week (Fable): 28% used · resets Nov 25, 3pm (America/Chicago)\n@@UACCT owner@example.com|Example Labs\n@@UEND\n", now);
             ha.Usage = UsageInfo.Parse("Current session: 0% used · resets Nov 23, 11:59am (America/North_Dakota/New_Salem)\nCurrent week (all models): 72.5% used · resets Nov 26, 7:59pm (America/Los_Angeles)\n@@UEND\n", now.AddMinutes(-20));
             ha.Usage.Error = "no answer in 40 s";
             po.Usage = UsageInfo.Parse("@@UEND\n", now);
@@ -3450,6 +3484,9 @@ Set-Location $env:USERPROFILE
                 + ", empty ok " + ucut.Ok + " error " + ucut.Error + "\n");
             sb.Append("claude -p counts: work run " + Collector.HeadlessArg.IsMatch("claude.exe -p \"go\"") + ", usage check " + Collector.HeadlessArg.IsMatch("claude.exe -p \"/usage\" --no-session-persistence")
                 + ", remote usage check " + Collector.HeadlessArg.IsMatch("claude.exe -p /usage --no-session-persistence") + "\n");
+            // The account line from ~/.claude.json text, and a personal default organization left out of the name.
+            UsageInfo ua = UsageInfo.Parse(UsageInfo.AccountLine("{\"x\":1,\"oauthAccount\": {\"emailAddress\": \"a@b.c\", \"organizationName\": \"a@b.c's Organization\"}}") + "@@UEND\n", now);
+            sb.Append("usage account: " + ua.Who + " | " + ze.Usage.Who + "\n");
             dump("details", Painter.DetailRows(s, false, now));
             float[] ends = Painter.PillCellEnds(s.Machines, 1f);
             List<string> hits = new List<string>();
@@ -3591,8 +3628,8 @@ Set-Location $env:USERPROFILE
             ze.Work = WorkInfo.Parse("@@WDOCK runner-1|Up 5 hours\n@@WDOCK runner-2|Up 5 hours\n@@WDOCK runner-3|Up 5 hours\n@@WDOCK cache|Up 2 days\n@@WDOCK db|Up 2 days\n@@WEND\n", ze.Sessions);
             ha.Work = WorkInfo.Parse("@@WRUN Run 2026-11-22-06-00-a1b2 · running · 4 h 10 min of 6 h worked, 1 h 50 min left (hard end 12:00) · 4/9 tasks done\n@@WNEXT Next: task 5 \"Write the sample report\"\n@@WHEAD 4210\n@@WEND\n", ha.Sessions);
             po.Work = WorkInfo.Parse("@@WEND\n", po.Sessions);
-            ze.Usage = UsageInfo.Parse("Current session: 18% used · resets Nov 22, 4:20pm (America/Chicago)\nCurrent week (all models): 64% used · resets Nov 25, 3pm (America/Chicago)\n@@UEND\n", now);
-            ha.Usage = UsageInfo.Parse("Current session: 72.5% used · resets Nov 22, 1:59pm (America/Chicago)\nCurrent week (all models): 93% used · resets Nov 26, 7:59pm (America/Chicago)\n@@UEND\n", now);
+            ze.Usage = UsageInfo.Parse("Current session: 18% used · resets Nov 22, 4:20pm (America/Chicago)\nCurrent week (all models): 64% used · resets Nov 25, 3pm (America/Chicago)\n@@UACCT owner@example.com|Example Labs\n@@UEND\n", now);
+            ha.Usage = UsageInfo.Parse("Current session: 72.5% used · resets Nov 22, 1:59pm (America/Chicago)\nCurrent week (all models): 93% used · resets Nov 26, 7:59pm (America/Chicago)\n@@UACCT owner@example.com|owner@example.com's Organization\n@@UEND\n", now);
             po.Usage = UsageInfo.Parse("@@UEND\n", now);
             po.LastSeen = now.AddMinutes(-9); po.GhExit = 1; po.Disks[0] = new double[] { 930e9, 1000e9 };
             // A failed probe leaves no session data; the sign-in results stay from the last check.

@@ -80,11 +80,12 @@ details button at 1: inside the card
 details window at 1: picture fits the width yes, taller than the view yes, scrolls yes; after a resize: picture fits the width yes, taller than the view yes, scrolls yes
 usage parse: Zeus 18/96 cli, Helios 91 widget no 5-hour True, empty ok False error the usage check did not finish
 claude -p counts: work run True, usage check False, remote usage check False
+usage account: a@b.c | owner@example.com · Example Labs
 ## details
 title | All work
 head | Zeus | working · seen just now
 meter | 
-sect | Claude Code usage | 5-hour 18% · weekly 96%
+sect | Claude Code usage | account owner@example.com · Example Labs
 usage | 5-hour limit · resets Nov 23, 10:20am | 18% used
 usage | Weekly limit · resets Nov 25, 3pm | 96% used
 sect | Claude Code sessions | 6
@@ -116,7 +117,7 @@ text | Claude Code: signed in · 6 active sessions · 1 process
 text | GitHub CLI (gh): signed in
 head | Hades | idle · seen just now
 meter | 
-sect | Claude Code usage | 5-hour 0% · weekly 72.5%
+sect | Claude Code usage | account unknown
 usage | 5-hour limit · resets Nov 23, 11:59am | 0% used
 usage | Weekly limit · resets Nov 26, 7:59pm (America/Los_Angeles) | 72.5% used
 text | Read 20 min ago · the latest check failed: no answer in 40 s
@@ -156,7 +157,7 @@ text | GitHub CLI (gh): signed out
 head | Helios | offline · seen just now
 warn | Offline: ssh failed (Connection timed out)
 meter | 
-sect | Claude Code usage | 5-hour 0% · weekly 91%
+sect | Claude Code usage | account unknown
 usage | 5-hour limit · nothing used yet | 0% used
 usage | Weekly limit | 91% used
 text | From the Mac's Claude usage widget, read 12 min ago
