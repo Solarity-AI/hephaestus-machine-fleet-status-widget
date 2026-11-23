@@ -1,7 +1,7 @@
 # Machines widget
 
 A narrow taskbar pill on Zeus (Windows 11) that shows the state of the owner's 5 computers at a glance, and what each
-one is doing. Hover or left-click it for a card with the details.
+one is doing. Point at a machine on it for a card with that machine's details.
 
 ```
 Machines
@@ -27,19 +27,27 @@ heartbeat counts the file cache as used memory.
 
 ## The card
 
-One block per machine:
+The card opens about 150 ms after the pointer stops on the pill and follows the machine under the pointer: that
+machine is shown in full, with every active session, and the other 4 show only their name line, any problems and
+their freshest session ("+2 more" when there are others).
+Click the pill to pin the card on that machine; click it again, or anywhere outside the card, to close it.
+
+One block per machine, in this order:
 
 - name, OS, state in plain words (working, idle or offline) and when Olympus last heard from it ("seen 2 min ago")
+- any problem in plain words (shown for every machine, in focus or not)
 - CPU, RAM, disk, battery or AC, uptime
 - Claude Code: signed in or out, the number of active sessions, of running `claude -p` runs and of `claude` processes
 - each active session: project, title, how long since it last changed, running subagents, and its current task step
   with "k/n done" (replayed from the session's `update_plan`, `wrap_up` and `TodoWrite` tool calls)
 - gh signed in or out, Docker containers and runners, GitHub runners online and busy
-- any problem in plain words
 
-The card follows the Windows light or dark theme and shrinks the session list to fit the screen.
+A session without a task list takes 1 line. The footer says "Checking now…" while a round runs (also right after
+Refresh now) and adds the result's age, as in "Updated 14:02 (7 min ago)", once it is 3 min old. The card follows the
+Windows light or dark theme and shrinks the session list to fit the screen.
 
-Right-click the pill or the card for: Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log,
+Right-click the pill or the card for: Open a terminal on <machine> (on that machine's cell, or the card showing it;
+Windows Terminal running `ssh <alias>`, not on Zeus), Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log,
 Reset position, Close until the next sign-in. Drag the pill to move it; Reset position puts it back to the left of
 the other taskbar pills.
 
@@ -100,5 +108,7 @@ powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machin
 ```
 
 It builds a test copy into `tests\out` and checks the plan replay (`--test-plan`) and the 3-state colour rules
-(`--test-levels`) against the synthetic fixtures in `tests\fixtures`. `MachinesWidget.exe --render <folder>` collects
-once and writes `status.json` and pill and card PNGs (dark and light) there.
+(`--test-levels`), and the card rows with a machine in focus, the footer and the right-click menu (`--test-ux`),
+against the synthetic fixtures in `tests\fixtures`. `MachinesWidget.exe --render <folder>` collects once and writes
+`status.json` and pill and card PNGs (dark and light) there; `--render-focus <folder>` collects once and writes the
+card with each machine in focus, at the laptop and monitor scales.
