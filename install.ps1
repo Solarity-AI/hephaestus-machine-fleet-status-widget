@@ -33,7 +33,7 @@ Stop-Widget
 Remove-Item (Join-Path $dir 'closed.txt'), (Join-Path $dir 'running.txt') -ErrorAction SilentlyContinue
 
 for ($try = 1; $try -le 5; $try++) {
-    & $csc /nologo /codepage:65001 /optimize+ /target:winexe "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll $src
+    & $csc /nologo /codepage:65001 /optimize+ /target:winexe "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll $src
     if ($LASTEXITCODE -eq 0) { break }
     # The scheduled task may have started the old exe again in the meantime: stop it and try once more.
     Stop-Widget

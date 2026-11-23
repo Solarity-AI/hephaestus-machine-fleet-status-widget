@@ -1,8 +1,9 @@
 // Machines widget: a narrow two-line pill above the Windows taskbar on Zeus that shows the owner's 5 computers (Zeus,
-// Hades, Poseidon, Helios, Ares) as coloured dots: green = online and idle; blue = busy (an active Claude Code session
-// or a busy CI runner); amber = needs attention (gh or Claude signed out, heartbeat 5-15 min old, ssh failing, disk or
-// memory at 90 % or more, battery under 30 % off AC); red = offline (heartbeat over 15 min old and ssh fails);
-// gray = not known yet. Hover or left-click shows a card with each machine's state, hardware, Claude Code sessions with
+// Hades, Poseidon, Helios, Ares) as coloured dots with exactly 3 states: green = working (reachable, and a Claude Code
+// transcript changed in the last 5 min or a headless `claude -p` run is going); yellow = idle (reachable, no such work);
+// red = offline (ssh fails, the check did not answer in time, or it has not been checked yet; this PC is never red).
+// Problems (signed out, old heartbeat, full disk) are listed in the card but do not change the colour.
+// Hover or left-click shows a card with each machine's state, hardware, Claude Code sessions with
 // their current task step, gh and Claude sign-in, Docker and CI runners; right-click opens the menu; drag moves it.
 // Data, collected on a background thread every 60 s: Olympus machine heartbeats (the olympus_machines MCP tool, with
 // the Bearer token Claude Code already keeps in ~/.claude.json; never logged), one read-only ssh probe per remote
@@ -310,6 +311,7 @@ namespace MachinesWidget
         public bool? ProbeOk;
         public string ProbeError = "";
         public int? ClaudeProcs;
+        public int? Headless;   // running `claude -p` / `claude --print` processes (work-hours and other scripted runs)
         public double? MacMemFree;
         public List<SessionInfo> Sessions = new List<SessionInfo>();
         // sign-in (checked every 10 minutes); GhExit -1 = gh not installed
@@ -322,7 +324,8 @@ namespace MachinesWidget
         public int CiTotal, CiOnline, CiBusy;
         public List<string> CiBusyNames = new List<string>();
         // result
-        public string Level = "gray", State = "not checked yet";
+        // Level is "green" (working), "yellow" (idle) or "red" (offline); nothing else.
+        public string Level = "red", State = "offline · not checked yet";
         public List<string> Problems = new List<string>();
 
         static Machine Make(string name, string code, string alias, string kind, string os, params string[] runners)
@@ -350,8 +353,21 @@ namespace MachinesWidget
     internal static class Rules
     {
         // The collectors send a heartbeat every 5 minutes (cron */5), so a heartbeat up to 5 min old is normal; the extra
-        // minute keeps a beat that is a few seconds late from flashing the dot amber.
+        // minute keeps a beat that is a few seconds late from being listed as a problem.
         public const double StaleMinutes = 6, OfflineMinutes = 15, FullPercent = 90, LowBattery = 30;
+        // A session counts as working when its transcript (or a subagent's) changed this recently. The card still lists
+        // every session that changed in the last 15 minutes.
+        public const double WorkingMinutes = 5;
+
+        // The state in plain words, for the card, the tooltip and screen readers.
+        public static string Word(string level) { return level == "green" ? "working" : level == "yellow" ? "idle" : "offline"; }
+
+        public static bool Working(Machine m)
+        {
+            if (m.Headless.HasValue && m.Headless.Value > 0) return true;
+            foreach (SessionInfo s in m.Sessions) if (s.AgeMinutes <= WorkingMinutes) return true;
+            return false;
+        }
 
         public static string Ago(double minutes)
         {
@@ -388,16 +404,11 @@ namespace MachinesWidget
             bool reach = local || m.ProbeOk == true, unreach = !local && m.ProbeOk == false;
             string seen = hbAge.HasValue ? (double.IsInfinity(hbAge.Value) ? "no heartbeat on record" : "seen " + Ago(hbAge.Value)) : "Olympus not reached";
 
-            if (unreach && hbAge.HasValue && hbAge.Value > OfflineMinutes)
+            // Not reachable (ssh failed, no answer in time, or not checked): red, whatever the heartbeat says.
+            if (!reach)
             {
                 m.Level = "red"; m.State = "offline · " + seen;
-                m.Problems.Add("Offline: " + (double.IsInfinity(hbAge.Value) ? "no heartbeat on record" : "last heartbeat " + Ago(hbAge.Value)) + " and ssh failed (" + m.ProbeError + ")");
-                return;
-            }
-            if (!hbAge.HasValue && !reach)
-            {
-                m.Level = "gray"; m.State = "unknown";
-                if (unreach) m.Problems.Add("ssh failed (" + m.ProbeError + ") and Olympus did not answer");
+                m.Problems.Add(unreach ? "Offline: ssh failed (" + m.ProbeError + ")" : "Offline: not checked yet");
                 return;
             }
 
@@ -406,7 +417,6 @@ namespace MachinesWidget
             else if (hbAge.HasValue && hbAge.Value > OfflineMinutes)
                 m.Problems.Add((double.IsInfinity(hbAge.Value) ? "Olympus has no heartbeat from it" : "No heartbeat for " + Ago(hbAge.Value).Replace(" ago", ""))
                     + (local ? ", although this PC is up" : ", although ssh works"));
-            if (unreach) m.Problems.Add("ssh failed: " + m.ProbeError);
             if (local && m.Late) m.Problems.Add("The session scan did not finish in time");
             if (m.GhExit.HasValue && m.GhExit.Value > 0) m.Problems.Add("GitHub CLI (gh) is signed out");
             if (m.ClaudeIn == false) m.Problems.Add("Claude Code is signed out");
@@ -420,10 +430,9 @@ namespace MachinesWidget
             if (mem.HasValue && mem.Value >= FullPercent) m.Problems.Add("Memory is " + Pct(mem.Value) + " used");
             if (m.OnAc == false && m.Battery.HasValue && m.Battery.Value < LowBattery) m.Problems.Add("On battery at " + Pct(m.Battery.Value));
 
-            bool busy = m.Sessions.Count > 0 || m.CiBusy > 0;
-            m.Level = m.Problems.Count > 0 ? "amber" : busy ? "blue" : "green";
-            string head = hbAge.HasValue && hbAge.Value <= OfflineMinutes ? "online" : (local ? "up" : "reachable");
-            m.State = head + " · " + seen;
+            // Problems are shown in the card but no longer change the colour: reachable is green or yellow only.
+            m.Level = Working(m) ? "green" : "yellow";
+            m.State = Word(m.Level) + " · " + seen;
         }
 
         public static string Pct(double v) { return Math.Round(v).ToString(CultureInfo.InvariantCulture) + " %"; }
@@ -530,6 +539,7 @@ else
   n=$(ps -eo args= | awk '{print $1}' | grep -cE '(^|/)claude$')
 fi
 echo ""@@PROCS $n""
+echo ""@@HEADLESS $(ps -eo args= 2>/dev/null | grep -cE '^([^ ]*/)?claude( .*)? (-p|--print)( |$)')""
 D=""$HOME/.claude/projects""
 if [ -d ""$D"" ]; then
 now=$(date +%s)
@@ -566,6 +576,7 @@ echo ""@@END""
         public const string Win = @"$ErrorActionPreference = 'SilentlyContinue'
 $n = @(Get-Process claude | Where-Object { $_.Path -and $_.Path -notlike '*\WindowsApps\*' }).Count
 ""@@PROCS $n""
+'@@HEADLESS ' + @(Get-CimInstance Win32_Process -Filter ""Name='claude.exe'"" | ? { $_.CommandLine -match '\s(-p|--print)(\s|$)' }).Count
 $d = Join-Path $env:USERPROFILE '.claude\projects'
 $now = Get-Date; $cut = $now.AddMinutes(-15)
 $rx = [regex]'""cwd"":""(?:[^""\\]|\\.)*""'
@@ -989,6 +1000,7 @@ if ($auth) {
                 switch (f[0])
                 {
                     case "@@PROCS": if (f.Length > 1 && int.TryParse(f[1], out n)) m.ClaudeProcs = n; break;
+                    case "@@HEADLESS": if (f.Length > 1 && int.TryParse(f[1], out n)) m.Headless = n; break;
                     case "@@MEMFREE": if (f.Length > 1 && double.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out v)) m.MacMemFree = v; break;
                     case "@@FILE":
                         flush();
@@ -1035,6 +1047,7 @@ if ($auth) {
                 }
             }
             m.ClaudeProcs = procs;
+            m.Headless = LocalHeadless();
             m.Sessions = LocalSessions();
             m.ProbeOk = true;
             if (!auth) return;
@@ -1056,6 +1069,23 @@ if ($auth) {
             if (gh.HasValue) m.GhExit = gh;
             if (cl.HasValue) m.ClaudeIn = cl;
             m.AuthAt = DateTimeOffset.Now;
+        }
+
+        // Running `claude -p` / `claude --print` processes on this PC. The desktop app's own sessions run without -p, so an
+        // open but idle desktop session does not count.
+        static readonly Regex HeadlessArg = new Regex("\\s(-p|--print)(\\s|$)");
+        static int? LocalHeadless()
+        {
+            try
+            {
+                int n = 0;
+                using (System.Management.ManagementObjectSearcher q = new System.Management.ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE Name='claude.exe'"))
+                using (System.Management.ManagementObjectCollection all = q.Get())
+                    foreach (System.Management.ManagementBaseObject p in all)
+                        using (p) { string c = p["CommandLine"] as string; if (c != null && HeadlessArg.IsMatch(c)) n++; }
+                return n;
+            }
+            catch (Exception e) { Log.Write("headless scan failed: " + e.Message); return null; }
         }
 
         List<SessionInfo> LocalSessions()
@@ -1158,13 +1188,13 @@ if ($auth) {
                         ss.Add(d);
                     }
                     Dictionary<string, object> o = new Dictionary<string, object>();
-                    o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["state"] = m.State;
+                    o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["status"] = Rules.Word(m.Level); o["state"] = m.State;
                     o["problems"] = m.Problems;
                     o["lastSeenAt"] = m.LastSeen.HasValue ? m.LastSeen.Value.ToString("o") : null;
                     o["cpuPercent"] = m.Cpu; o["memPercent"] = Rules.MemPercent(m);
                     List<object> disks = new List<object>(); foreach (double[] d in m.Disks) disks.Add(Math.Round(d[0] / d[1] * 100, 1));
                     o["diskPercent"] = disks; o["onAc"] = m.OnAc; o["batteryPercent"] = m.Battery;
-                    o["probeOk"] = m.ProbeOk; o["probeError"] = m.ProbeError; o["claudeProcesses"] = m.ClaudeProcs;
+                    o["probeOk"] = m.ProbeOk; o["probeError"] = m.ProbeError; o["claudeProcesses"] = m.ClaudeProcs; o["headlessRuns"] = m.Headless;
                     o["sessions"] = ss;
                     o["ghSignedIn"] = m.GhExit.HasValue ? (object)(m.GhExit.Value == 0) : null; o["claudeSignedIn"] = m.ClaudeIn;
                     o["signInCheckedAt"] = m.AuthAt.HasValue ? m.AuthAt.Value.ToString("o") : null;
@@ -1189,20 +1219,16 @@ if ($auth) {
         public static Color Dot(string level)
         {
             if (level == "green") return Color.FromArgb(34, 197, 94);
-            if (level == "blue") return Color.FromArgb(59, 130, 246);
-            if (level == "amber") return Color.FromArgb(245, 158, 11);
-            if (level == "red") return Color.FromArgb(239, 68, 68);
-            return Color.FromArgb(150, 150, 150);
+            if (level == "yellow") return Color.FromArgb(234, 179, 8);
+            return Color.FromArgb(239, 68, 68);
         }
         // The same colours as text, darker on the light theme so they stay readable.
         public static Color Ink(string level, bool dark)
         {
-            if (dark) return level == "gray" ? Muted(true) : Dot(level);
+            if (dark) return Dot(level);
             if (level == "green") return Color.FromArgb(21, 128, 61);
-            if (level == "blue") return Color.FromArgb(29, 78, 216);
-            if (level == "amber") return Color.FromArgb(180, 83, 9);
-            if (level == "red") return Color.FromArgb(185, 28, 28);
-            return Muted(false);
+            if (level == "yellow") return Color.FromArgb(161, 98, 7);
+            return Color.FromArgb(185, 28, 28);
         }
         public static Color Edge(bool dark) { return dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(50, 0, 0, 0); }
         public static Color Text(bool dark) { return dark ? Color.White : Color.FromArgb(26, 26, 26); }
@@ -1360,8 +1386,9 @@ if ($auth) {
         {
             string signed = m.ClaudeIn == true ? "signed in" : m.ClaudeIn == false ? "signed out" : "sign-in not checked yet";
             string act = m.ProbeOk == true ? (m.Sessions.Count == 0 ? "no active session" : N(m.Sessions.Count, "active session", "active sessions")) : "sessions unknown";
+            string runs = m.Headless.HasValue && m.Headless.Value > 0 ? " · " + N(m.Headless.Value, "claude -p run", "claude -p runs") : "";
             string procs = m.ClaudeProcs.HasValue ? " · " + N(m.ClaudeProcs.Value, "process", "processes") : "";
-            return "Claude Code: " + signed + " · " + act + procs;
+            return "Claude Code: " + signed + " · " + act + runs + procs;
         }
 
         public static string GhLine(Machine m)
@@ -1385,11 +1412,11 @@ if ($auth) {
         public static List<Row> CardRows(Snapshot s, int cap, bool pinned)
         {
             List<Row> rows = new List<Row>();
-            int busy = 0, attn = 0, off = 0;
-            foreach (Machine m in s.Machines) { if (m.Level == "blue") busy++; else if (m.Level == "amber") attn++; else if (m.Level == "red") off++; }
+            int work = 0, idle = 0, off = 0;
+            foreach (Machine m in s.Machines) { if (m.Level == "green") work++; else if (m.Level == "yellow") idle++; else off++; }
             List<string> sum = new List<string>();
-            if (busy > 0) sum.Add(busy + " busy"); if (attn > 0) sum.Add(attn + " need attention"); if (off > 0) sum.Add(off + " offline");
-            rows.Add(new Row("title", "Machines", sum.Count > 0 ? string.Join(" · ", sum.ToArray()) : "all idle and OK"));
+            if (work > 0) sum.Add(work + " working"); if (idle > 0) sum.Add(idle + " idle"); if (off > 0) sum.Add(off + " offline");
+            rows.Add(new Row("title", "Machines", string.Join(" · ", sum.ToArray())));
             for (int mi = 0; mi < s.Machines.Count; mi++)
             {
                 Machine m = s.Machines[mi];
@@ -1401,13 +1428,14 @@ if ($auth) {
                 {
                     SessionInfo x = m.Sessions[i];
                     string left = x.Project + (x.Title.Length > 0 ? " · " + x.Title : "") + (x.Entry.StartsWith("sdk", StringComparison.Ordinal) ? " (automated)" : "");
-                    rows.Add(new Row("sess", left, (x.Agents > 0 ? "+" + N(x.Agents, "agent", "agents") + " · " : "") + Age(x.AgeMinutes)));
+                    Row sr = new Row("sess", left, (x.Agents > 0 ? "+" + N(x.Agents, "agent", "agents") + " · " : "") + Age(x.AgeMinutes));
+                    sr.Level = x.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow"; rows.Add(sr);
                     Row st = new Row("step", x.HasPlan ? x.Step : "no task list", x.HasPlan ? x.Done + "/" + x.Total + " done" : ""); st.Muted = true; rows.Add(st);
                 }
                 if (m.Sessions.Count > cap) { Row more = new Row("sess", "+" + N(m.Sessions.Count - cap, "more session", "more sessions"), ""); more.Muted = true; rows.Add(more); }
                 rows.Add(new Row("text", GhLine(m), ""));
                 if (m.CiBusyNames.Count > 0) { Row ci = new Row("text", "Busy runners: " + string.Join(", ", m.CiBusyNames.ToArray()), ""); ci.Muted = true; rows.Add(ci); }
-                foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = m.Level == "red" ? "red" : m.Level == "gray" ? "gray" : "amber"; rows.Add(w); }
+                foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = m.Level == "red" ? "red" : "yellow"; rows.Add(w); }
             }
             string foot = "Updated " + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) + " · every 60 s · sign-in every 10 min"
                 + (s.OlympusOk ? "" : " · Olympus: " + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer"))
@@ -1440,10 +1468,10 @@ if ($auth) {
                 h = pad * 2; foreach (Row r in rows) h += Height(r.Kind, scale);
                 if (h <= maxHeight) break;
             }
-            string accentLevel = "green";
+            // The card's accent: red when any machine is offline, green when any is working, otherwise yellow.
+            string accentLevel = "yellow";
+            foreach (Machine m in s.Machines) if (m.Level == "green") accentLevel = "green";
             foreach (Machine m in s.Machines) if (m.Level == "red") accentLevel = "red";
-            if (accentLevel != "red") foreach (Machine m in s.Machines) if (m.Level == "amber") accentLevel = "amber";
-            if (accentLevel == "green") foreach (Machine m in s.Machines) if (m.Level == "blue") accentLevel = "blue";
             Color text = Palette.Text(dark), muted = Palette.Muted(dark), accent = Palette.Dot(accentLevel);
             Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using (Font tf = new Font("Segoe UI Semibold", 16f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
@@ -1506,7 +1534,7 @@ if ($auth) {
                             float x = pad + (r.Kind == "sess" ? ind + 10 * scale : r.Kind == "step" ? ind + 24 * scale : ind);
                             Font font = r.Kind == "step" ? sf : f;
                             float rw = r.Right.Length > 0 ? Math.Min(inner * 0.3f, g.MeasureString(r.Right, sf).Width + 4 * scale) : 0;
-                            if (r.Kind == "sess") Dot(g, "blue", x - 7 * scale, y + rh / 2f, 5 * scale, false);
+                            if (r.Kind == "sess" && r.Level.Length > 0) Dot(g, r.Level, x - 7 * scale, y + rh / 2f, 5 * scale, false);
                             string left = r.Kind == "step" && r.Right.Length > 0 ? "→ " + r.Left : r.Left;
                             g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y, w - pad - rw - x, rh), one);
                             if (rw > 0) g.DrawString(r.Right, sf, mb, new RectangleF(w - pad - rw, y, rw, rh), far);
@@ -1577,6 +1605,8 @@ if ($auth) {
         static Snapshot Placeholder()
         {
             Snapshot s = new Snapshot(); s.Machines = Machine.All(); s.At = DateTimeOffset.Now; s.OlympusOk = true;
+            // Until the first round ends: this PC is up (idle), the others are not reachable yet (offline).
+            foreach (Machine m in s.Machines) if (m.Kind == "local") { m.Level = "yellow"; m.State = "idle · not checked yet"; }
             return s;
         }
 
@@ -1586,7 +1616,7 @@ if ($auth) {
         {
             List<string> p = new List<string>();
             foreach (Machine m in shown.Machines)
-                p.Add(m.Name + " " + (m.Level == "blue" ? "busy" : m.Level == "amber" ? "needs attention" : m.Level == "red" ? "offline" : m.Level == "green" ? "idle" : "unknown"));
+                p.Add(m.Name + " " + Rules.Word(m.Level));
             return "Machines: " + string.Join(", ", p.ToArray());
         }
 
@@ -1878,8 +1908,8 @@ if ($auth) {
         }
 
         // --test-levels: one case per line, "name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|late|-; gh 0|1|-1|-;
-        // claude true|false|-; disk %; mem %; macfree %|-; battery %|-; onAc true|false|-; sessions; busy runners
-        // => expected". Writes "name => level" per case.
+        // claude true|false|-; disk %; mem %; macfree %|-; battery %|-; onAc true|false|-; sessions (count, or @minutes);
+        // busy runners; claude -p runs|- => expected". Writes "name => level" per case.
         static int TestLevels(string casesPath, string outPath)
         {
             StringBuilder sb = new StringBuilder();
@@ -1904,9 +1934,18 @@ if ($auth) {
                 if (f[9] != "-") m.MacMemFree = double.Parse(f[9], CultureInfo.InvariantCulture);
                 if (f[10] != "-") m.Battery = double.Parse(f[10], CultureInfo.InvariantCulture);
                 if (f[11] != "-") m.OnAc = f[11] == "true";
-                int sessions = int.Parse(f[12], CultureInfo.InvariantCulture);
-                for (int i = 0; i < sessions; i++) m.Sessions.Add(new SessionInfo());
+                // sessions: a count of fresh sessions (changed 1 min ago), or "@<minutes>" for one session that old
+                if (f[12].StartsWith("@", StringComparison.Ordinal))
+                {
+                    SessionInfo old = new SessionInfo(); old.AgeMinutes = double.Parse(f[12].Substring(1), CultureInfo.InvariantCulture); m.Sessions.Add(old);
+                }
+                else
+                {
+                    int sessions = int.Parse(f[12], CultureInfo.InvariantCulture);
+                    for (int i = 0; i < sessions; i++) { SessionInfo x = new SessionInfo(); x.AgeMinutes = 1; m.Sessions.Add(x); }
+                }
                 m.CiBusy = int.Parse(f[13], CultureInfo.InvariantCulture);
+                if (f.Length > 14 && f[14] != "-") m.Headless = int.Parse(f[14], CultureInfo.InvariantCulture);
                 Rules.Classify(m, now);
                 sb.Append(m.Name + " => " + m.Level + "\n");
             }
