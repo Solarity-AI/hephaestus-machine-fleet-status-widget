@@ -4,15 +4,19 @@ A narrow taskbar pill on Zeus (Windows 11) that shows the state of the owner's 5
 one is doing. Point at a machine on it for a card with that machine's details.
 
 ```
-Machines
-● ZE  ● HA  ● PO  ● HE  ● AR
+( ZE | HA | PO | HE | AR )
+  ▬▬   ▬▬   ▬▬   ▭▭   ▭▭
 ```
+
+A capsule like the HW Widget pill, with one cell per machine: its code over a state bar, the cell softly tinted by
+the state.
 
 ## Colours
 
-Each dot has exactly 3 states:
+Each machine has exactly 3 states. The shape repeats the colour, so the state reads even where the colour is hard to
+see: working is solid with a soft glow, idle is solid, offline is a hollow outline (and its code is dimmed).
 
-| Dot | State | Meaning |
+| Colour | State | Meaning |
 | --- | --- | --- |
 | green | working | reachable, and Claude Code is doing work there: a session transcript (or one of its subagents') under `~/.claude/projects` changed in the last 5 min, or a headless `claude -p` / `claude --print` run (work-hours and other scripted runs) is going |
 | yellow | idle | reachable, with no such work |
@@ -32,19 +36,22 @@ machine is shown in full, with every active session, and the other 4 show only t
 their freshest session ("+2 more" when there are others).
 Click the pill to pin the card on that machine; click it again, or anywhere outside the card, to close it.
 
-One block per machine, in this order:
+A title row with the count per state and a strip with one segment per machine, then one tile per machine, with a rail
+in its state colour (an offline tile's stale numbers are dimmed):
 
-- name, OS, state in plain words (working, idle or offline) and when Olympus last heard from it ("seen 2 min ago")
-- any problem in plain words (shown for every machine, in focus or not)
-- CPU, RAM, disk, battery or AC, uptime
+- a monogram badge (Zeus a thunderbolt, Hades a helm, Poseidon a trident, Helios a sun, Ares a sword) tinted by the
+  state, name, OS, battery or AC, uptime, when Olympus last heard from it ("seen 2 min ago") and the state as a chip
+- any problem in plain words, as a tinted callout (shown for every machine, in focus or not)
+- CPU, RAM and disk as small meters (a meter turns yellow at the 90 % problem level for RAM and disks)
 - Claude Code: signed in or out, the number of active sessions, of running `claude -p` runs and of `claude` processes
 - each active session: project, title, how long since it last changed, running subagents, and its current task step
-  with "k/n done" (replayed from the session's `update_plan`, `wrap_up` and `TodoWrite` tool calls)
+  with a progress bar and "k/n done" (replayed from the session's `update_plan`, `wrap_up` and `TodoWrite` tool calls)
 - gh signed in or out, Docker containers and runners, GitHub runners online and busy
 
-A session without a task list takes 1 line. The footer says "Checking now…" while a round runs (also right after
-Refresh now) and adds the result's age, as in "Updated 14:02 (7 min ago)", once it is 3 min old. The card follows the
-Windows light or dark theme and shrinks the session list to fit the screen.
+A session without a task list takes 1 line. When Olympus does not answer, a callout above the footer says so. The
+footer says "Checking now…" while a round runs (also right after Refresh now) and adds the result's age, as in
+"Updated 14:02 (7 min ago)", once it is 3 min old. The card and the right-click menu follow the Windows light or dark
+theme, and the card shrinks the session list to fit the screen.
 
 Right-click the pill or the card for: Open a terminal on <machine> (on that machine's cell, or the card showing it;
 Windows Terminal running `ssh <alias>`, not on Zeus), Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log,
@@ -109,6 +116,12 @@ powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machin
 
 It builds a test copy into `tests\out` and checks the plan replay (`--test-plan`) and the 3-state colour rules
 (`--test-levels`), and the card rows with a machine in focus, the footer and the right-click menu (`--test-ux`),
-against the synthetic fixtures in `tests\fixtures`. `MachinesWidget.exe --render <folder>` collects once and writes
-`status.json` and pill and card PNGs (dark and light) there; `--render-focus <folder>` collects once and writes the
-card with each machine in focus, at the laptop and monitor scales.
+against the synthetic fixtures in `tests\fixtures`. It also runs `--render-sample` and checks that each pill fits the
+taskbar and each card fits the screen.
+
+`MachinesWidget.exe --render <folder>` collects once and writes `status.json` and PNGs of the pill (plain and
+hovered) and the card, dark and light, at the laptop (`laptop-`, 125 %) and monitor (`monitor-`, 100 %) scales;
+`--render-focus <folder>` collects once and writes the card with each machine in focus, at both scales.
+`MachinesWidget.exe --render-sample <folder>` writes the same as `--render` from fixed sample data that shows every
+state (working, idle with problems, offline after a failed ssh, offline not checked yet, Olympus not answering), plus
+the first-run pill and card, a card squeezed by a short screen and the right-click menu. It needs no network.

@@ -61,6 +61,30 @@ $got = if (Test-Path $res) { (Get-Content $res -Encoding UTF8) -join "`n" } else
 Write-Result ($p.ExitCode -eq 0 -and $got -eq $want) 'focused card rows, footer, menu and pill cells match ux.expected' ("`n    diff: " + ((Compare-Object ($want -split "`n") ($got -split "`n") | ForEach-Object { $_.SideIndicator + ' ' + $_.InputObject }) -join ' | '))
 
 Write-Host ''
+Write-Host 'Sample render' -ForegroundColor Cyan
+# --render-sample draws the pill, card and menu from fixed sample data with every state; no network.
+Add-Type -AssemblyName System.Drawing
+$dir = Join-Path $out 'render'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $exe -ArgumentList @('--render-sample', "`"$dir`"") -Wait -PassThru -WindowStyle Hidden
+Write-Result ($p.ExitCode -eq 0) 'render-sample exits 0' "(exit $($p.ExitCode))"
+# Each view: scale, the taskbar height in pixels (48 DIP) and the card's height limit (the work area less 2 gaps).
+foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60; max = 1128 }, @{ n = 'monitor'; s = 1.0; bar = 48; max = 1380 })) {
+    foreach ($t in 'dark', 'light') {
+        foreach ($k in 'pill', 'pill-hover', 'card') {
+            $f = Join-Path $dir "$k-$($v.n)-$t.png"
+            if (-not (Test-Path $f)) { Write-Result $false "$k-$($v.n)-$t.png written" ''; continue }
+            $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $h = $img.Height; $img.Dispose()
+            if ($k -eq 'card') { Write-Result ($h -le $v.max) "$k-$($v.n)-$t ${w}x$h fits $($v.max) px" '' }
+            else { Write-Result ($h -le $v.bar -and $w -le [int](200 * $v.s)) "$k-$($v.n)-$t ${w}x$h fits the taskbar" '' }
+        }
+    }
+}
+foreach ($n in 'first-run-pill-laptop-dark', 'first-run-card-laptop-dark', 'squeezed-card-laptop-dark', 'menu-laptop-dark', 'menu-monitor-light') {
+    Write-Result (Test-Path (Join-Path $dir "$n.png")) "$n.png written" ''
+}
+
+Write-Host ''
 if ($fail -eq 0) { Write-Host 'All tests passed' -ForegroundColor Green; exit 0 }
 Write-Host "$fail test(s) failed" -ForegroundColor Red
 exit 1
