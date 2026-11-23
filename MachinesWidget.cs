@@ -533,6 +533,37 @@ namespace MachinesWidget
                 + Regex.Match(json, "\"organizationName\"\\s*:\\s*\"([^\"]*)\"").Groups[1].Value + "\n";
         }
 
+        // The cache entry (usage.json), so a restarted widget shows the last numbers at once.
+        public Dictionary<string, object> ToDict()
+        {
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["session"] = Session; d["week"] = Week; d["sessionReset"] = SessionReset; d["weekReset"] = WeekReset;
+            d["noSession"] = NoSession; d["readAt"] = ReadAt.HasValue ? (object)ReadAt.Value.ToUnixTimeSeconds() : null;
+            d["source"] = Source; d["error"] = Error; d["account"] = Account; d["org"] = Org;
+            return d;
+        }
+
+        public static UsageInfo FromDict(object o)
+        {
+            UsageInfo u = new UsageInfo();
+            u.Session = J.Num(J.Get(o, "session")); u.Week = J.Num(J.Get(o, "week"));
+            u.SessionReset = J.Str(J.Get(o, "sessionReset")) ?? ""; u.WeekReset = J.Str(J.Get(o, "weekReset")) ?? "";
+            u.NoSession = J.Bool(J.Get(o, "noSession")) ?? false;
+            double? at = J.Num(J.Get(o, "readAt"));
+            if (at.HasValue) u.ReadAt = DateTimeOffset.FromUnixTimeSeconds((long)at.Value).ToLocalTime();
+            u.Source = J.Str(J.Get(o, "source")) ?? ""; u.Error = J.Str(J.Get(o, "error")) ?? "";
+            u.Account = J.Str(J.Get(o, "account")) ?? ""; u.Org = J.Str(J.Get(o, "org")) ?? "";
+            return u;
+        }
+
+        // When the numbers were last synced: "10:05am · 2 min ago".
+        public string Synced(DateTimeOffset now)
+        {
+            if (!ReadAt.HasValue) return "never synced";
+            DateTime t = ReadAt.Value.ToLocalTime().DateTime;
+            return "synced " + t.ToString("h:mm", CultureInfo.InvariantCulture) + (t.Hour < 12 ? "am" : "pm") + " · " + Rules.Ago(Math.Max(0, (now - ReadAt.Value).TotalMinutes));
+        }
+
         // reading.json of the macOS Claude usage widget: {"weekly":{"used":91,"resetsAt":<unix s>},"session":{...},
         // "fetchedAt":<unix s>}; "session" is left out when nothing was used in the current 5 hours.
         static void FromReading(UsageInfo u, string json)
@@ -1085,8 +1116,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // Starts a round now without the sign-in checks (the extended view just opened).
         public void Wake() { Busy = true; wake.Set(); }
 
-        // ------------------------------------------------ Claude Code usage (extended view only)
-        // Each machine's 5-hour and weekly limits, re-read every UsageMinutes while the extended view is open. A read
+        // ------------------------------------------------ Claude Code usage (extended view)
+        // Each machine's 5-hour and weekly limits, re-read every UsageMinutes all the time (also while the extended
+        // view is closed, so it opens on current numbers) and kept in usage.json across restarts. A read
         // takes 3 to 10 s, so it runs beside the rounds, never inside one (a late round marks a machine offline); when
         // the last read lands, a round starts so the view shows it at once.
         public const double UsageMinutes = 5;
@@ -1094,9 +1126,40 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         readonly Dictionary<string, UsageInfo> usage = new Dictionary<string, UsageInfo>();
         readonly Dictionary<string, DateTimeOffset> usageTried = new Dictionary<string, DateTimeOffset>();
         readonly HashSet<string> usageBusy = new HashSet<string>();
+        bool usageLoaded;
+        static string UsageCache { get { return Path.Combine(Log.Dir, "usage.json"); } }
+
+        // The last numbers from the previous run, shown until the first new read lands.
+        void LoadUsage()
+        {
+            usageLoaded = true;
+            try
+            {
+                if (!File.Exists(UsageCache)) return;
+                object j = J.Parse(File.ReadAllText(UsageCache));
+                Dictionary<string, object> d = j as Dictionary<string, object>;
+                if (d == null) return;
+                lock (usage) foreach (KeyValuePair<string, object> kv in d) { UsageInfo u = UsageInfo.FromDict(kv.Value); if (u.Ok) usage[kv.Key] = u; }
+            }
+            catch (Exception e) { Log.Write("usage cache not read: " + Short(e)); }
+        }
+
+        // Called under lock (usage).
+        void SaveUsage()
+        {
+            try
+            {
+                Dictionary<string, object> d = new Dictionary<string, object>();
+                foreach (KeyValuePair<string, UsageInfo> kv in usage) if (kv.Value.Ok) d[kv.Key] = kv.Value.ToDict();
+                Directory.CreateDirectory(Log.Dir);
+                File.WriteAllText(UsageCache, J.Write(d), new UTF8Encoding(false));
+            }
+            catch (Exception e) { Log.Write("usage cache not saved: " + Short(e)); }
+        }
 
         void RefreshUsage(List<Machine> ms, DateTimeOffset now)
         {
+            if (!usageLoaded) LoadUsage();
             foreach (Machine m in ms)
             {
                 Machine mm = m;
@@ -1122,6 +1185,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             k.Account = u.Account.Length > 0 ? u.Account : old.Account; k.Org = u.Account.Length > 0 ? u.Org : old.Org; u = k;
                         }
                         usage[mm.Name] = u; usageBusy.Remove(mm.Name); last = usageBusy.Count == 0;
+                        SaveUsage();
                     }
                     if (!u.Ok || u.Error.Length > 0) Log.Write("usage check " + mm.Code + ": " + u.Error);
                     if (last && WantWork) Wake();
@@ -1194,7 +1258,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return x.Name == m.Name; });
                 if (old != null) { m.GhExit = old.GhExit; m.ClaudeIn = old.ClaudeIn; m.AuthAt = old.AuthAt; }
             }
-            if (withWork) RefreshUsage(snap.Machines, now);
+            RefreshUsage(snap.Machines, now);
             object hb = null; string hbErr = "";
             object[] runners = null;
             List<Task> tasks = new List<Task>();
@@ -1245,10 +1309,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     snap.Machines[i] = n;
                 }
 
-            if (withWork)
-            {
-                lock (usage) foreach (Machine m in snap.Machines) { UsageInfo u; if (usage.TryGetValue(m.Name, out u)) m.Usage = u; }
-            }
+            lock (usage) foreach (Machine m in snap.Machines) { UsageInfo u; if (usage.TryGetValue(m.Name, out u)) m.Usage = u; }
             snap.OlympusOk = hb != null; snap.OlympusError = hbErr;
             if (hb != null) MergeHeartbeats(snap.Machines, hb);
             snap.CiOk = runners != null;
@@ -1767,7 +1828,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         ud["account"] = m.Usage.Account; ud["organization"] = m.Usage.Org;
                         cu = ud;
                     }
-                    o["claudeUsage"] = cu;   // null until the extended view has read it
+                    o["claudeUsage"] = cu;   // null until the first usage check has answered
                     ms.Add(o);
                 }
                 Dictionary<string, object> root = new Dictionary<string, object>();
@@ -2354,20 +2415,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static void UsageRows(List<Row> rows, Machine m, DateTimeOffset now)
         {
             UsageInfo u = m.Usage;
-            // The header names the signed-in account; the panels below carry the numbers.
-            string sum = u == null ? "checking…" : u.Who.Length > 0 ? "account " + u.Who : !u.Ok ? "not read" : "account unknown";
+            // The header says when the numbers were synced; the account gets its own row, the panels carry the numbers.
+            string sum = u == null ? "checking…" : !u.Ok ? "not read" : u.Synced(now);
             rows.Add(new Row("sect", "Claude Code usage", sum));
+            if (u != null && u.Account.Length > 0)
+            {
+                string o = u.Who.Length > u.Account.Length ? u.Who.Substring(u.Account.Length + 3) : "";
+                rows.Add(new Row("acct", u.Account, o));
+            }
             if (u == null) { Row c = new Row("text", "Reading the 5-hour and weekly limits…", ""); c.Muted = true; rows.Add(c); return; }
             if (!u.Ok) { Row e = new Row("warn", "Usage not read: " + u.Error, ""); e.Level = "yellow"; rows.Add(e); return; }
             if (u.Session.HasValue) rows.Add(UsageRow("5-hour limit", u.Session.Value, u.SessionReset));
             else { Row n = UsageRow("5-hour limit", 0, ""); n.Left = "5-hour limit · nothing used yet"; rows.Add(n); }
             if (u.Week.HasValue) rows.Add(UsageRow("Weekly limit", u.Week.Value, u.WeekReset));
-            double age = u.ReadAt.HasValue ? (now - u.ReadAt.Value).TotalMinutes : double.PositiveInfinity;
-            // Fresh CLI readings say nothing more; an older or borrowed reading says where and when it came from.
-            if (u.Source == "widget" || age >= Collector.UsageMinutes * 2 || u.Error.Length > 0)
+            // A borrowed reading says where it came from; a failed latest check says why (the numbers are the last good ones).
+            if (u.Source == "widget" || u.Error.Length > 0)
             {
-                Row a = new Row("text", (u.Source == "widget" ? "From the Mac's Claude usage widget, read " : "Read ") + Rules.Ago(Math.Max(0, age))
-                    + (u.Error.Length > 0 ? " · the latest check failed: " + u.Error : ""), "");
+                Row a = new Row("text", (u.Source == "widget" ? "From the Mac's Claude usage widget" : "") + (u.Source == "widget" && u.Error.Length > 0 ? " · " : "")
+                    + (u.Error.Length > 0 ? (u.Source == "widget" ? "the" : "The") + " latest check failed: " + u.Error : ""), "");
                 a.Muted = true; rows.Add(a);
             }
         }
@@ -2406,6 +2471,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 case "prompt": return R(36 * scale);
                 case "button": return R(38 * scale);
                 case "usage": return R(46 * scale);
+                case "acct": return R(30 * scale);
                 default: return R(20 * scale);
             }
         }
@@ -2623,6 +2689,22 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             float lw = g.MeasureString(r.Left, chf).Width;
                             g.DrawString(r.Left, chf, tb, new RectangleF(ind - 2 * scale, y + 5 * scale, lw + 2, rh - 5 * scale), one);
                             if (r.Right.Length > 0) g.DrawString(r.Right, sf, mb, new RectangleF(ind + lw + 4 * scale, y + 5 * scale, Math.Max(0, right - ind - lw - 4 * scale), rh - 5 * scale), one);
+                            break;
+                        }
+                        case "acct":
+                        {
+                            // The signed-in Claude account: a small label, the e-mail large, the organization beside it.
+                            using (StringFormat typo = new StringFormat(StringFormat.GenericTypographic))
+                            {
+                                typo.FormatFlags |= StringFormatFlags.NoWrap; typo.LineAlignment = StringAlignment.Center; typo.Trimming = StringTrimming.EllipsisCharacter;
+                                float x = ind + 7 * scale, lw = g.MeasureString("Account", sf, PointF.Empty, typo).Width;
+                                g.DrawString("Account", sf, mb, new RectangleF(x, y, lw + 2, rh), typo);
+                                x += lw + 10 * scale;
+                                float ew = Math.Min(right - x, g.MeasureString(r.Left, nf, PointF.Empty, typo).Width + 2);
+                                g.DrawString(r.Left, nf, tb, new RectangleF(x, y, ew, rh), typo);
+                                x += ew + 5 * scale;
+                                if (r.Right.Length > 0 && x < right) g.DrawString("· " + r.Right, f, mb, new RectangleF(x, y, right - x, rh), typo);
+                            }
                             break;
                         }
                         case "usage":

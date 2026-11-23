@@ -85,7 +85,8 @@ usage account: a@b.c | owner@example.com · Example Labs
 title | All work
 head | Zeus | working · seen just now
 meter | 
-sect | Claude Code usage | account owner@example.com · Example Labs
+sect | Claude Code usage | synced 6:00am · just now
+acct | owner@example.com | Example Labs
 usage | 5-hour limit · resets Nov 23, 10:20am | 18% used
 usage | Weekly limit · resets Nov 25, 3pm | 96% used
 sect | Claude Code sessions | 6
@@ -117,10 +118,10 @@ text | Claude Code: signed in · 6 active sessions · 1 process
 text | GitHub CLI (gh): signed in
 head | Hades | idle · seen just now
 meter | 
-sect | Claude Code usage | account unknown
+sect | Claude Code usage | synced 5:40am · 20 min ago
 usage | 5-hour limit · resets Nov 23, 11:59am | 0% used
 usage | Weekly limit · resets Nov 26, 7:59pm (America/Los_Angeles) | 72.5% used
-text | Read 20 min ago · the latest check failed: no answer in 40 s
+text | The latest check failed: no answer in 40 s
 sect | Claude Code sessions | 1
 sess | api (automated) | 1 min ago
 prompt | Last prompt: “Fix the login bug, key [hidden]”
@@ -157,10 +158,10 @@ text | GitHub CLI (gh): signed out
 head | Helios | offline · seen just now
 warn | Offline: ssh failed (Connection timed out)
 meter | 
-sect | Claude Code usage | account unknown
+sect | Claude Code usage | synced 5:47am · 12 min ago
 usage | 5-hour limit · nothing used yet | 0% used
 usage | Weekly limit | 91% used
-text | From the Mac's Claude usage widget, read 12 min ago
+text | From the Mac's Claude usage widget
 sect | Claude Code sessions | unknown while offline
 sect | claude -p and work-hours runs | unknown while offline
 sect | CI runners and containers | runner list unavailable

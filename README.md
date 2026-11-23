@@ -70,10 +70,12 @@ inside when the list is longer. It lists every machine in full, nothing summaris
 - **Claude Code usage:** the 5-hour limit and the weekly limit (all models), each as a tinted panel with its percentage in big coloured digits, a thick bar with marks at 70 % and 90 % (green
   under 70 %, yellow from 70 %, red from 90 %) and its reset time. It comes from each machine's own
   `claude -p "/usage" --no-session-persistence` (a local command: no model request, no quota), re-read every 5 min
-  per machine with a 40 s timeout, only while the view is open. On a Mac, where that command over ssh prints only a
+  per machine with a 40 s timeout, all the time (also while the view is closed, so it opens on current numbers),
+  and kept in `usage.json` next to `status.json` across restarts; the section header says when it was last synced
+  ("synced 10:05am · 2 min ago"). On a Mac, where that command over ssh prints only a
   cost summary, it reads the Claude usage widget's
   `~/Library/Application Support/ClaudeUsageWidget/reading.json` instead. A failed read keeps the last numbers and
-  shows the error. The section header names the signed-in Claude account (e-mail and organization, from
+  shows the error. A row under the header names the signed-in Claude account in large text (e-mail and organization, from
   `~/.claude.json`). This check's own `claude -p /usage` is never counted as a `claude -p` run.
 
 The work-hours runs, run times and containers are collected only while the view is open (every 60 s, over the same
@@ -131,7 +133,8 @@ powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machin
 
 | File | What |
 | --- | --- |
-| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state, problems, hardware, sessions (with each one's masked `lastPrompt`), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) (no secrets) |
+| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state, problems, hardware, sessions (with each one's masked `lastPrompt`), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) and `claudeUsage` (5-hour and weekly limits, reset times, account, sync time) (no secrets) |
+| `%USERPROFILE%\.local\state\machines-widget\usage.json` | the last Claude Code usage reading per machine, so a restarted widget shows it at once |
 | `%USERPROFILE%\.local\state\machines-widget\widget.log` | one line per refresh (changes in full, otherwise "unchanged"), plus a "slow round" line with each part's start and duration when a round takes over 15 s; rotates to `widget.log.1` at 512 KB |
 | `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position |
 | `%USERPROFILE%\.local\state\machines-widget\closed.txt` | written by "Close until the next sign-in" |
