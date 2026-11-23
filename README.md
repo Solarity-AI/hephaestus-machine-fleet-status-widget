@@ -28,7 +28,8 @@ heartbeat counts the file cache as used memory.
 ## The card
 
 The card opens about 150 ms after the pointer stops on the pill and follows the machine under the pointer: that
-machine is shown in full, with every active session, and the other 4 show only their name line and any problems.
+machine is shown in full, with every active session, and the other 4 show only their name line, any problems and
+their freshest session ("+2 more" when there are others).
 Click the pill to pin the card on that machine; click it again, or anywhere outside the card, to close it.
 
 One block per machine, in this order:

@@ -21,6 +21,7 @@ foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine
 ## focus Poseidon, pinned
 title | Machines | 1 working · 3 idle · 1 offline
 head | Zeus | working · seen just now
+sess | p1 | +5 more · 1 min ago
 head | Hades | idle · seen just now
 head | Poseidon | idle · seen just now
 warn | GitHub CLI (gh) is signed out
@@ -68,3 +69,5 @@ menu PO: Open a terminal on Poseidon / Refresh now / Open Olympus Machines / Ope
 menu HE: Open a terminal on Helios / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
 menu AR: Open a terminal on Ares / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
 cells: ZE ZE HA AR AR
+pill layout at 1: width matches drawn pill yes, cell edges between codes yes
+pill layout at 1.25: width matches drawn pill yes, cell edges between codes yes

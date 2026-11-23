@@ -1323,22 +1323,45 @@ if ($auth) {
         public const string PillLabel = "Machines";
 
         // Two lines, so it stays narrow: a small "Machines" label over one dot and 2-letter code per machine.
+        // The pill's layout, shared by Pill() (drawing) and PillCellEnds() (which machine the pointer is on).
+        internal sealed class PillLayout
+        {
+            public SizeF Label; public float CodeHeight, Dot, DotGap, ItemGap; public int W, H, Pad;
+            public float[] CodeWidth, DotX, CodeX, Ends;   // DotX: each dot's left edge; Ends: each cell's right edge
+        }
+
+        public static PillLayout LayOut(List<Machine> ms, float scale, Font lf, Font cf)
+        {
+            PillLayout l = new PillLayout(); int n = ms.Count;
+            l.CodeWidth = new float[n]; l.DotX = new float[n]; l.CodeX = new float[n]; l.Ends = new float[n];
+            using (Bitmap probe = new Bitmap(1, 1)) using (Graphics pg = Graphics.FromImage(probe))
+            {
+                Setup(pg);
+                l.Label = pg.MeasureString(PillLabel, lf, PointF.Empty, StringFormat.GenericTypographic);
+                for (int i = 0; i < n; i++) { SizeF s = pg.MeasureString(ms[i].Code, cf, PointF.Empty, StringFormat.GenericTypographic); l.CodeWidth[i] = s.Width; l.CodeHeight = Math.Max(l.CodeHeight, s.Height); }
+            }
+            l.Dot = 6.5f * scale; l.DotGap = 2 * scale; l.ItemGap = 4.5f * scale;
+            l.H = R(35 * scale); l.Pad = R(8 * scale);
+            float x = l.Pad;
+            for (int i = 0; i < n; i++)
+            {
+                if (i > 0) x += l.ItemGap;
+                l.DotX[i] = x; x += l.Dot + l.DotGap; l.CodeX[i] = x; x += l.CodeWidth[i];
+                l.Ends[i] = x + l.ItemGap / 2;   // halfway to the next dot
+            }
+            l.W = l.Pad + (int)Math.Ceiling(Math.Max(l.Label.Width, x - l.Pad)) + l.Pad;
+            if (n > 0) l.Ends[n - 1] = float.MaxValue;
+            return l;
+        }
+
         public static Bitmap Pill(List<Machine> ms, bool dark, float scale, bool hover)
         {
             using (Font lf = new Font("Segoe UI", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (Font cf = new Font("Segoe UI Semibold", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             {
-                SizeF ls; float[] cw = new float[ms.Count]; float ch = 0;
-                using (Bitmap probe = new Bitmap(1, 1)) using (Graphics pg = Graphics.FromImage(probe))
-                {
-                    Setup(pg);
-                    ls = pg.MeasureString(PillLabel, lf, PointF.Empty, StringFormat.GenericTypographic);
-                    for (int i = 0; i < ms.Count; i++) { SizeF s = pg.MeasureString(ms[i].Code, cf, PointF.Empty, StringFormat.GenericTypographic); cw[i] = s.Width; ch = Math.Max(ch, s.Height); }
-                }
-                float dot = 6.5f * scale, dgap = 2 * scale, igap = 4.5f * scale;
-                float row = 0; for (int i = 0; i < ms.Count; i++) row += dot + dgap + cw[i] + (i > 0 ? igap : 0);
-                int h = R(35 * scale), pad = R(8 * scale);
-                int w = pad + (int)Math.Ceiling(Math.Max(ls.Width, row)) + pad;
+                PillLayout lay = LayOut(ms, scale, lf, cf);
+                SizeF ls = lay.Label; float ch = lay.CodeHeight, dot = lay.Dot;
+                int h = lay.H, pad = lay.Pad, w = lay.W;
                 Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 using (Graphics g = Graphics.FromImage(b))
                 {
@@ -1353,15 +1376,12 @@ if ($auth) {
                     }
                     float total = ls.Height + ch - 1 * scale, y = (h - total) / 2f;
                     using (SolidBrush br = new SolidBrush(Palette.Muted(dark))) g.DrawString(PillLabel, lf, br, pad, y, StringFormat.GenericTypographic);
-                    float ry = y + ls.Height - 1 * scale, x = pad;
+                    float ry = y + ls.Height - 1 * scale;
                     using (SolidBrush tb = new SolidBrush(Palette.Text(dark)))
                         for (int i = 0; i < ms.Count; i++)
                         {
-                            if (i > 0) x += igap;
-                            Dot(g, ms[i].Level, x + dot / 2, ry + ch / 2f + 0.5f * scale, dot, false);
-                            x += dot + dgap;
-                            g.DrawString(ms[i].Code, cf, tb, x, ry, StringFormat.GenericTypographic);
-                            x += cw[i];
+                            Dot(g, ms[i].Level, lay.DotX[i] + dot / 2, ry + ch / 2f + 0.5f * scale, dot, false);
+                            g.DrawString(ms[i].Code, cf, tb, lay.CodeX[i], ry, StringFormat.GenericTypographic);
                         }
                 }
                 return b;
@@ -1372,21 +1392,9 @@ if ($auth) {
         // dot, the last one at the right edge. Measured exactly as Pill() lays them out, so hover finds the right machine.
         public static float[] PillCellEnds(List<Machine> ms, float scale)
         {
-            float[] ends = new float[ms.Count];
+            using (Font lf = new Font("Segoe UI", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (Font cf = new Font("Segoe UI Semibold", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (Bitmap probe = new Bitmap(1, 1)) using (Graphics pg = Graphics.FromImage(probe))
-            {
-                Setup(pg);
-                float dot = 6.5f * scale, dgap = 2 * scale, igap = 4.5f * scale, x = R(8 * scale);
-                for (int i = 0; i < ms.Count; i++)
-                {
-                    if (i > 0) x += igap;
-                    x += dot + dgap + pg.MeasureString(ms[i].Code, cf, PointF.Empty, StringFormat.GenericTypographic).Width;
-                    ends[i] = x + igap / 2;
-                }
-            }
-            if (ms.Count > 0) ends[ms.Count - 1] = float.MaxValue;
-            return ends;
+                return LayOut(ms, scale, lf, cf).Ends;
         }
 
         // The machine under a point x pixels from the pill's left edge.
@@ -1460,7 +1468,19 @@ if ($auth) {
                 Row head = new Row("head", m.Name, m.State); head.Sub = m.Os + (m.Kind == "local" ? " · this PC" : ""); head.Level = m.Level; rows.Add(head);
                 // Problems first: they are what needs acting on, and the dot colour no longer shows them.
                 foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = m.Level == "red" ? "red" : "yellow"; rows.Add(w); }
-                if (focus >= 0 && mi != focus) continue;
+                if (focus >= 0 && mi != focus)
+                {
+                    // Out of focus: just its freshest session, so one glance still shows what every machine is on.
+                    if (m.Sessions.Count > 0)
+                    {
+                        SessionInfo f = m.Sessions[0];
+                        foreach (SessionInfo x in m.Sessions) if (x.AgeMinutes < f.AgeMinutes) f = x;
+                        Row one = new Row("sess", f.Project + (f.Title.Length > 0 ? " · " + f.Title : "") + (f.Entry.StartsWith("sdk", StringComparison.Ordinal) ? " (automated)" : ""),
+                            (m.Sessions.Count > 1 ? "+" + (m.Sessions.Count - 1).ToString(CultureInfo.InvariantCulture) + " more · " : "") + Age(f.AgeMinutes));
+                        one.Level = f.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow"; rows.Add(one);
+                    }
+                    continue;
+                }
                 Row hw = new Row("text", Hardware(m), ""); hw.Muted = !m.Hb; rows.Add(hw);
                 rows.Add(new Row("text", ClaudeLine(m), ""));
                 for (int i = 0; i < m.Sessions.Count && i < cap; i++)
@@ -2106,6 +2126,15 @@ if ($auth) {
             List<string> hits = new List<string>();
             foreach (float x in new float[] { 0, ends[0] - 1, ends[0] + 1, ends[3] + 1, 5000 }) hits.Add(s.Machines[Painter.PillCellAt(ends, x)].Code);
             sb.Append("cells: " + string.Join(" ", hits.ToArray()) + "\n");
+            foreach (float sc in new float[] { 1f, 1.25f })
+                using (Bitmap pb = Painter.Pill(s.Machines, true, sc, false))
+                using (Font lf = new Font("Segoe UI", 10f * sc, FontStyle.Regular, GraphicsUnit.Pixel))
+                using (Font cf = new Font("Segoe UI Semibold", 10f * sc, FontStyle.Regular, GraphicsUnit.Pixel))
+                {
+                    Painter.PillLayout lay = Painter.LayOut(s.Machines, sc, lf, cf);
+                    bool inside = true; for (int i = 0; i + 1 < lay.Ends.Length; i++) inside &= lay.Ends[i] > lay.CodeX[i] + lay.CodeWidth[i] && lay.Ends[i] < lay.DotX[i + 1];
+                    sb.Append("pill layout at " + sc.ToString(CultureInfo.InvariantCulture) + ": width matches drawn pill " + (lay.W == pb.Width ? "yes" : "no") + ", cell edges between codes " + (inside ? "yes" : "no") + "\n");
+                }
             // The footer's clock time depends on this PC's time zone.
             File.WriteAllText(outPath, Regex.Replace(sb.ToString(), "\\b\\d\\d:\\d\\d\\b", "hh:mm"), new UTF8Encoding(false));
             return 0;
