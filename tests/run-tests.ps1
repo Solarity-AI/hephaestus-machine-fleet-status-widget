@@ -53,6 +53,14 @@ Write-Result ($p.ExitCode -eq 0 -and $lens.Count -eq 2) 'probe lengths written' 
 foreach ($l in $lens) { $kv = $l -split ' '; Write-Result ([int]$kv[1] -le 8000) "$($kv[0]) command $($kv[1]) characters <= 8000" '' }
 
 Write-Host ''
+Write-Host 'Card and menu' -ForegroundColor Cyan
+$res = Join-Path $out 'ux.txt'
+$p = Start-Process -FilePath $exe -ArgumentList @('--test-ux', "`"$res`"") -Wait -PassThru -WindowStyle Hidden
+$want = (Get-Content (Join-Path $fx 'ux.expected') -Encoding UTF8) -join "`n"
+$got = if (Test-Path $res) { (Get-Content $res -Encoding UTF8) -join "`n" } else { '(no output)' }
+Write-Result ($p.ExitCode -eq 0 -and $got -eq $want) 'focused card rows, footer, menu and pill cells match ux.expected' ("`n    diff: " + ((Compare-Object ($want -split "`n") ($got -split "`n") | ForEach-Object { $_.SideIndicator + ' ' + $_.InputObject }) -join ' | '))
+
+Write-Host ''
 if ($fail -eq 0) { Write-Host 'All tests passed' -ForegroundColor Green; exit 0 }
 Write-Host "$fail test(s) failed" -ForegroundColor Red
 exit 1

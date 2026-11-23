@@ -38,6 +38,7 @@ namespace MachinesWidget
         public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
         [DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr ctx);
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
         [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
@@ -710,14 +711,19 @@ if ($auth) {
             Thread t = new Thread(Loop); t.IsBackground = true; t.Name = "collector"; t.Start();
         }
 
-        public void RefreshNow() { authNow = true; wake.Set(); }
+        public void RefreshNow() { authNow = true; Busy = true; wake.Set(); }
+
+        // True while a round runs (and from a Refresh now click until its round ends), so the card can say so.
+        public volatile bool Busy;
 
         void Loop()
         {
             while (true)
             {
+                Busy = true;
                 try { Snapshot s = Collect(latest); latest = s; Save(s, StatusPath); }
                 catch (Exception e) { Log.Write("collect failed: " + e.GetType().Name + ": " + e.Message); }
+                Busy = false;
                 wake.WaitOne(60000);
             }
         }
@@ -1362,6 +1368,34 @@ if ($auth) {
             }
         }
 
+        // Where each machine's cell ends on the pill, in pixels from its left edge: halfway between one code and the next
+        // dot, the last one at the right edge. Measured exactly as Pill() lays them out, so hover finds the right machine.
+        public static float[] PillCellEnds(List<Machine> ms, float scale)
+        {
+            float[] ends = new float[ms.Count];
+            using (Font cf = new Font("Segoe UI Semibold", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Bitmap probe = new Bitmap(1, 1)) using (Graphics pg = Graphics.FromImage(probe))
+            {
+                Setup(pg);
+                float dot = 6.5f * scale, dgap = 2 * scale, igap = 4.5f * scale, x = R(8 * scale);
+                for (int i = 0; i < ms.Count; i++)
+                {
+                    if (i > 0) x += igap;
+                    x += dot + dgap + pg.MeasureString(ms[i].Code, cf, PointF.Empty, StringFormat.GenericTypographic).Width;
+                    ends[i] = x + igap / 2;
+                }
+            }
+            if (ms.Count > 0) ends[ms.Count - 1] = float.MaxValue;
+            return ends;
+        }
+
+        // The machine under a point x pixels from the pill's left edge.
+        public static int PillCellAt(float[] ends, float x)
+        {
+            for (int i = 0; i < ends.Length; i++) if (x < ends[i]) return i;
+            return ends.Length - 1;
+        }
+
         static string Gb(double bytes) { double g = bytes / 1073741824.0; return g >= 1000 ? (g / 1024).ToString("0.0", CultureInfo.InvariantCulture) + " TB" : Math.Round(g).ToString(CultureInfo.InvariantCulture) + " GB"; }
         static string N(int n, string one, string many) { return n.ToString(CultureInfo.InvariantCulture) + " " + (n == 1 ? one : many); }
 
@@ -1409,7 +1443,9 @@ if ($auth) {
 
         static string Age(double minutes) { return minutes < 1 ? "now" : Rules.Ago(minutes); }
 
-        public static List<Row> CardRows(Snapshot s, int cap, bool pinned)
+        // focus: the machine shown in full (the pill cell under the pointer); the others get only their head line and
+        // problems. -1 shows every machine in full. checking: a round is running now.
+        public static List<Row> CardRows(Snapshot s, int cap, bool pinned, int focus, bool checking, DateTimeOffset now)
         {
             List<Row> rows = new List<Row>();
             int work = 0, idle = 0, off = 0;
@@ -1422,6 +1458,9 @@ if ($auth) {
                 Machine m = s.Machines[mi];
                 rows.Add(new Row("div", "", ""));
                 Row head = new Row("head", m.Name, m.State); head.Sub = m.Os + (m.Kind == "local" ? " · this PC" : ""); head.Level = m.Level; rows.Add(head);
+                // Problems first: they are what needs acting on, and the dot colour no longer shows them.
+                foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = m.Level == "red" ? "red" : "yellow"; rows.Add(w); }
+                if (focus >= 0 && mi != focus) continue;
                 Row hw = new Row("text", Hardware(m), ""); hw.Muted = !m.Hb; rows.Add(hw);
                 rows.Add(new Row("text", ClaudeLine(m), ""));
                 for (int i = 0; i < m.Sessions.Count && i < cap; i++)
@@ -1430,20 +1469,24 @@ if ($auth) {
                     string left = x.Project + (x.Title.Length > 0 ? " · " + x.Title : "") + (x.Entry.StartsWith("sdk", StringComparison.Ordinal) ? " (automated)" : "");
                     Row sr = new Row("sess", left, (x.Agents > 0 ? "+" + N(x.Agents, "agent", "agents") + " · " : "") + Age(x.AgeMinutes));
                     sr.Level = x.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow"; rows.Add(sr);
-                    Row st = new Row("step", x.HasPlan ? x.Step : "no task list", x.HasPlan ? x.Done + "/" + x.Total + " done" : ""); st.Muted = true; rows.Add(st);
+                    if (x.HasPlan) { Row st = new Row("step", x.Step, x.Done + "/" + x.Total + " done"); st.Muted = true; rows.Add(st); }
                 }
                 if (m.Sessions.Count > cap) { Row more = new Row("sess", "+" + N(m.Sessions.Count - cap, "more session", "more sessions"), ""); more.Muted = true; rows.Add(more); }
                 rows.Add(new Row("text", GhLine(m), ""));
                 if (m.CiBusyNames.Count > 0) { Row ci = new Row("text", "Busy runners: " + string.Join(", ", m.CiBusyNames.ToArray()), ""); ci.Muted = true; rows.Add(ci); }
-                foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = m.Level == "red" ? "red" : "yellow"; rows.Add(w); }
             }
-            string foot = "Updated " + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) + " · every 60 s · sign-in every 10 min"
+            double age = (now - s.At).TotalMinutes;
+            string foot = (checking ? "Checking now… · last update " : "Updated ") + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
+                + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · every 60 s · sign-in every 10 min"
                 + (s.OlympusOk ? "" : " · Olympus: " + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer"))
-                + (pinned ? " · pinned" : " · click to pin") + " · right-click for the menu";
+                + (pinned ? " · pinned" : focus >= 0 ? " · point at a machine · click to pin" : " · click to pin") + " · right-click for the menu";
             rows.Add(new Row("div", "", ""));
             rows.Add(new Row("foot", foot, ""));
             return rows;
         }
+
+        // The footer adds how old the result is once it is this old (a round normally lands every 60 s).
+        public const double StaleFootMinutes = 3;
 
         static int Height(string kind, float scale)
         {
@@ -1460,11 +1503,17 @@ if ($auth) {
 
         public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int maxHeight)
         {
+            return Card(s, pinned, dark, scale, maxHeight, -1, false, s.At);
+        }
+
+        public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int maxHeight, int focus, bool checking, DateTimeOffset now)
+        {
             int w = R(640 * scale), pad = R(18 * scale), ind = R(17 * scale);
             List<Row> rows = null; int h = 0;
-            foreach (int cap in new int[] { 4, 3, 2, 1, 0 })
+            // One machine in full has room for every session it has; fall back to fewer when the screen is short.
+            foreach (int cap in focus >= 0 ? new int[] { 99, 12, 8, 6, 4, 3, 2, 1, 0 } : new int[] { 4, 3, 2, 1, 0 })
             {
-                rows = CardRows(s, cap, pinned);
+                rows = CardRows(s, cap, pinned, focus, checking, now);
                 h = pad * 2; foreach (Row r in rows) h += Height(r.Kind, scale);
                 if (h <= maxHeight) break;
             }
@@ -1580,12 +1629,19 @@ if ($auth) {
 
         readonly Layered pill = new Layered(), card = new Layered();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        // Opens the card a moment after the pointer stops on the pill (fast, but no flash when it only passes over).
+        readonly System.Windows.Forms.Timer hoverDelay = new System.Windows.Forms.Timer();
+        // While the card is pinned: a click anywhere else closes it, like a Windows flyout.
+        readonly System.Windows.Forms.Timer outside = new System.Windows.Forms.Timer();
         readonly Settings cfg = Settings.Load();
         readonly uint myPid = (uint)Process.GetCurrentProcess().Id;
         readonly Collector collector = new Collector();
         Snapshot shown;
         Native.RECT tb, mon, work;
-        int trayLeft, ticks, hoverTicks, leaveTicks, dragStartX, dragOrigX;
+        int trayLeft, ticks, leaveTicks, dragStartX, dragOrigX;
+        int focus = -1;          // the machine whose pill cell is under the pointer: the card shows it in full
+        bool cardBusy;           // whether the shown card said "Checking now"
+        bool outsideWasDown;
         float scale = 1f;
         bool dark = true, hidden, hover, pinned, mouseDown, dragging;
         Point pos;
@@ -1600,6 +1656,8 @@ if ($auth) {
             collector.Start();
             Housekeep();
             timer.Interval = 500; timer.Tick += OnTick; timer.Start();
+            hoverDelay.Interval = HoverDelayMs; hoverDelay.Tick += delegate { hoverDelay.Stop(); if (!mouseDown && pill.Shown2 && pill.Placed.Contains(Cursor.Position)) ShowCard(); };
+            outside.Interval = 50; outside.Tick += OutsideTick;
         }
 
         static Snapshot Placeholder()
@@ -1639,7 +1697,9 @@ if ($auth) {
         {
             if (hidden) return;
             int gap = (int)Math.Round(6 * scale);
-            using (Bitmap b = Painter.Card(shown, pinned, dark, scale, work.Height - gap * 2))
+            cardBusy = collector.Busy;
+            if (pinned) outside.Start(); else outside.Stop();
+            using (Bitmap b = Painter.Card(shown, pinned, dark, scale, work.Height - gap * 2, focus, cardBusy, DateTimeOffset.Now))
             {
                 int x = pill.Placed.X + pill.Placed.Width / 2 - b.Width / 2;
                 x = Math.Max(work.Left + gap, Math.Min(work.Right - b.Width - gap, x));
@@ -1659,6 +1719,7 @@ if ($auth) {
             ticks++;
             Snapshot s = collector.Latest;
             if (s != null && s != shown) { shown = s; Redraw(); if (card.Shown2) ShowCard(); }
+            else if (card.Shown2 && (collector.Busy != cardBusy || ticks % 60 == 0)) ShowCard();   // "Checking now", and the age of old data
             if (ticks % 4 == 0) Housekeep(); else KeepAboveTaskbar();
             HoverLogic();
         }
@@ -1694,7 +1755,7 @@ if ($auth) {
             if (hide != hidden)
             {
                 hidden = hide;
-                if (hide) { pill.HideQuiet(); card.HideQuiet(); pinned = false; }
+                if (hide) { pill.HideQuiet(); HideCard(); }
             }
             if (!hide)
             {
@@ -1801,6 +1862,10 @@ if ($auth) {
         }
 
         // ------------------------------------------------ hover card, pinning, dragging
+        public const int HoverDelayMs = 150;
+
+        // The timer's half-second check: the hover look, a backup for opening the card, and hiding it after the pointer
+        // has left both the pill and the card for a moment (so it can travel from one to the other).
         void HoverLogic()
         {
             if (hidden || mouseDown) return;
@@ -1811,13 +1876,35 @@ if ($auth) {
             if (inPill || inCard)
             {
                 leaveTicks = 0;
-                if (inPill && ++hoverTicks >= 2 && !card.Shown2) ShowCard();
+                if (inPill) { PointAt(c); if (!card.Shown2 && !hoverDelay.Enabled) hoverDelay.Start(); }
             }
-            else
+            else if (card.Shown2 && !pinned && ++leaveTicks >= 2) HideCard();
+        }
+
+        // The pointer is on the pill: the card follows the machine under it, at once when the card is open.
+        void PointAt(Point screen)
+        {
+            int at = Painter.PillCellAt(Painter.PillCellEnds(shown.Machines, scale), screen.X - pill.Placed.X);
+            if (at == focus) return;
+            focus = at;
+            if (card.Shown2) ShowCard();
+        }
+
+        void HideCard() { card.HideQuiet(); pinned = false; outside.Stop(); hoverDelay.Stop(); }
+
+        void OutsideTick(object sender, EventArgs e)
+        {
+            if (!pinned || !card.Shown2) { outside.Stop(); return; }
+            // Bit 15: held now; bit 0: pressed since the last check (catches a click shorter than the 50 ms tick).
+            short st = Native.GetAsyncKeyState(0x01);
+            bool down = (st & 0x8000) != 0 || (st & 1) != 0;
+            if (down && !outsideWasDown)
             {
-                hoverTicks = 0;
-                if (card.Shown2 && !pinned && ++leaveTicks >= 2) card.HideQuiet();
+                Point c = Cursor.Position;
+                // A click on a menu item lands outside the card too: ignore clicks while, or just after, the menu is open.
+                if (!pill.Placed.Contains(c) && !card.Placed.Contains(c) && !menuOpen && (DateTime.UtcNow - menuClosed).TotalMilliseconds > 400) HideCard();
             }
+            outsideWasDown = (st & 0x8000) != 0;
         }
 
         void PillMouseDown(object sender, MouseEventArgs e)
@@ -1829,9 +1916,15 @@ if ($auth) {
 
         void PillMouseMove(object sender, MouseEventArgs e)
         {
-            if (!mouseDown) return;
+            if (!mouseDown)
+            {
+                if (hidden) return;
+                PointAt(Cursor.Position);
+                if (!card.Shown2 && !hoverDelay.Enabled) hoverDelay.Start();
+                return;
+            }
             int dx = Cursor.Position.X - dragStartX;
-            if (!dragging && Math.Abs(dx) > 4 * scale) { dragging = true; card.HideQuiet(); pinned = false; }
+            if (!dragging && Math.Abs(dx) > 4 * scale) { dragging = true; HideCard(); }
             if (!dragging || tb.Height > tb.Width) return;
             int gap = (int)Math.Round(6 * scale);
             int x = Math.Max(tb.Left + gap, Math.Min(trayLeft - gap - pill.Placed.Width, dragOrigX + dx));
@@ -1842,7 +1935,7 @@ if ($auth) {
 
         void PillMouseUp(object sender, MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Right) { ShowMenu(); return; }
+            if (e.Button == MouseButtons.Right) { ShowMenu(Painter.PillCellAt(Painter.PillCellEnds(shown.Machines, scale), Cursor.Position.X - pill.Placed.X)); return; }
             if (e.Button != MouseButtons.Left || !mouseDown) return;
             mouseDown = false;
             if (dragging)
@@ -1853,30 +1946,57 @@ if ($auth) {
                 drawn = ""; Redraw();
                 return;
             }
-            pinned = !pinned;
-            if (pinned) ShowCard(); else card.HideQuiet();
+            PointAt(Cursor.Position);
+            if (pinned) HideCard(); else { pinned = true; ShowCard(); }
         }
 
         void CardMouseUp(object sender, MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Right) { ShowMenu(); return; }
+            if (e.Button == MouseButtons.Right) { ShowMenu(focus); return; }
             if (e.Button != MouseButtons.Left) return;
             pinned = !pinned; ShowCard();
         }
 
         // ------------------------------------------------ menu (plain items, no shortcuts)
-        void ShowMenu()
+        bool menuOpen;
+        DateTime menuClosed = DateTime.MinValue;
+
+        // The menu for a right-click on a machine's cell (or on the card while it shows that machine).
+        public static List<string> MenuLabels(Machine m)
         {
+            List<string> l = new List<string>();
+            if (m != null && !string.IsNullOrEmpty(m.Alias)) l.Add("Open a terminal on " + m.Name);
+            l.Add("Refresh now"); l.Add("Open Olympus Machines"); l.Add("Open the log"); l.Add("Reset position"); l.Add("-"); l.Add("Close until the next sign-in");
+            return l;
+        }
+
+        void ShowMenu(int at)
+        {
+            Machine m = at >= 0 && at < shown.Machines.Count ? shown.Machines[at] : null;
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.ShowImageMargin = false;
-            menu.Items.Add("Refresh now", null, delegate { collector.RefreshNow(); });
+            if (m != null && !string.IsNullOrEmpty(m.Alias))
+            {
+                string alias = m.Alias;
+                menu.Items.Add(MenuLabels(m)[0], null, delegate { OpenTerminal(alias); });
+                menu.Items.Add(new ToolStripSeparator());
+            }
+            menu.Items.Add("Refresh now", null, delegate { collector.RefreshNow(); if (card.Shown2) ShowCard(); });
             menu.Items.Add("Open Olympus Machines", null, delegate { try { Process.Start(OlympusMachines); } catch { } });
             menu.Items.Add("Open the log", null, delegate { Open(File.Exists(Log.FilePath) ? Log.FilePath : Log.Dir); });
             menu.Items.Add("Reset position", null, delegate { cfg.OffsetFromRight = -1; cfg.Save(); Housekeep(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Close until the next sign-in", null, delegate { Quit(); });
-            menu.Closed += delegate { menu.Dispose(); };
+            menu.Closed += delegate { menuOpen = false; menuClosed = DateTime.UtcNow; menu.Dispose(); };
+            menuOpen = true;
             menu.Show(Cursor.Position);
+        }
+
+        // Windows Terminal running ssh to the machine's alias; plain cmd when Windows Terminal is missing.
+        static void OpenTerminal(string alias)
+        {
+            try { Process.Start(new ProcessStartInfo("wt.exe", "ssh " + alias) { UseShellExecute = true }); return; } catch { }
+            try { Process.Start(new ProcessStartInfo("cmd.exe", "/k ssh " + alias) { UseShellExecute = true }); } catch { }
         }
 
         static void Open(string target)
@@ -1953,6 +2073,60 @@ if ($auth) {
             return 0;
         }
 
+        // --test-ux: the card rows with one machine in focus and with none, the footer while checking and when the
+        // result is old, the right-click menu per machine, and which pill cell a point falls in. Fixed sample data.
+        static int TestUx(string outPath)
+        {
+            DateTimeOffset now = new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
+            Snapshot s = new Snapshot(); s.Machines = Machine.All(); s.At = now; s.OlympusOk = true;
+            foreach (Machine m in s.Machines) { m.HbKnown = true; m.Hb = true; m.LastSeen = now; m.ProbeOk = true; m.GhExit = 0; m.ClaudeIn = true; m.ClaudeProcs = 1; }
+            Machine ze = s.Machines[0], po = s.Machines[2], he = s.Machines[3];
+            for (int i = 1; i <= 6; i++)
+            {
+                SessionInfo x = new SessionInfo(); x.Project = "p" + i; x.AgeMinutes = i; x.Entry = i == 2 ? "sdk-cli" : "claude-desktop";
+                if (i == 1) { x.HasPlan = true; x.Step = "Run the checks"; x.Done = 2; x.Total = 5; }
+                ze.Sessions.Add(x);
+            }
+            po.GhExit = 1;
+            he.ProbeOk = false; he.ProbeError = "Connection timed out";
+            foreach (Machine m in s.Machines) Rules.Classify(m, now);
+            StringBuilder sb = new StringBuilder();
+            Action<string, List<Row>> dump = delegate(string name, List<Row> rows)
+            {
+                sb.Append("## " + name + "\n");
+                foreach (Row r in rows) if (r.Kind != "div") sb.Append(r.Kind + " | " + r.Left + (r.Right.Length > 0 ? " | " + r.Right : "") + "\n");
+            };
+            dump("focus Zeus", Painter.CardRows(s, 99, false, 0, false, now));
+            dump("focus Poseidon, pinned", Painter.CardRows(s, 99, true, 2, false, now));
+            dump("all, cap 2", Painter.CardRows(s, 2, false, -1, false, now));
+            List<Row> busy = Painter.CardRows(s, 0, false, 1, true, now); sb.Append("checking: " + busy[busy.Count - 1].Left + "\n");
+            List<Row> old = Painter.CardRows(s, 0, false, 1, false, now.AddMinutes(7)); sb.Append("old: " + old[old.Count - 1].Left + "\n");
+            foreach (Machine m in s.Machines) sb.Append("menu " + m.Code + ": " + string.Join(" / ", Widget.MenuLabels(m).ToArray()) + "\n");
+            float[] ends = Painter.PillCellEnds(s.Machines, 1f);
+            List<string> hits = new List<string>();
+            foreach (float x in new float[] { 0, ends[0] - 1, ends[0] + 1, ends[3] + 1, 5000 }) hits.Add(s.Machines[Painter.PillCellAt(ends, x)].Code);
+            sb.Append("cells: " + string.Join(" ", hits.ToArray()) + "\n");
+            // The footer's clock time depends on this PC's time zone.
+            File.WriteAllText(outPath, Regex.Replace(sb.ToString(), "\\b\\d\\d:\\d\\d\\b", "hh:mm"), new UTF8Encoding(false));
+            return 0;
+        }
+
+        // --render-focus <dir>: collects once, then the card as it looks with each machine in focus (and with none),
+        // dark, at the laptop (scale 1.25) and the monitor (scale 1).
+        static int RenderFocus(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            Snapshot s = new Collector().Collect(null);
+            for (int f = -1; f < s.Machines.Count; f++)
+                foreach (float scale in new float[] { 1.25f, 1f })
+                {
+                    string name = "card-" + (f < 0 ? "all" : s.Machines[f].Code) + (scale == 1f ? "-monitor" : "-laptop") + ".png";
+                    int maxH = scale == 1f ? 1380 : 1140;
+                    using (Bitmap b = Painter.Card(s, false, true, scale, maxH, f, false, s.At)) b.Save(Path.Combine(dir, name));
+                }
+            return 0;
+        }
+
         static int TestPlan(string path, string outPath)
         {
             SessionParser p = Collector.ParseFile(path);
@@ -1988,6 +2162,8 @@ if ($auth) {
             if (args.Length == 3 && args[0] == "--test-levels") return TestLevels(args[1], args[2]);
             if (args.Length == 3 && args[0] == "--test-plan") return TestPlan(args[1], args[2]);
             if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
+            if (args.Length == 2 && args[0] == "--test-ux") return TestUx(args[1]);
+            if (args.Length == 2 && args[0] == "--render-focus") return RenderFocus(args[1]);
             if (args.Length == 2 && args[0] == "--test-probe")
             {
                 // The ssh command lines for the Windows probe: cmd.exe on the far side refuses more than 8191 characters.
