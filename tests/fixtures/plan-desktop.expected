@@ -3,6 +3,7 @@ project=Demo App
 assistant=yes
 step=Ship it
 done=2/4
+prompt=build it
 completed Read the code
 completed Write the fix
 pending Run the tests

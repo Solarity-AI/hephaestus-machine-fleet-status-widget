@@ -3,5 +3,6 @@ project=Tool
 assistant=yes
 step=all steps done
 done=2/2
+prompt=
 completed One
 completed Two
