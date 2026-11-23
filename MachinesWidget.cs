@@ -2083,7 +2083,8 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
                     {
                         Row rr = new Row("sess", "work-hours run " + r.Id + " · " + r.Status, r.Done + "/" + r.Total + " tasks" + (r.Left.Length > 0 ? " · " + r.Left + " left" : ""));
                         rr.Level = r.Status == "running" || r.Status == "reporting" ? "green" : "yellow"; rows.Add(rr);
-                        Row st = new Row("step", r.Next.Length > 0 ? r.Next : r.Worked + " of " + r.Hours + " h worked", r.Done + "/" + r.Total + " done");
+                        if (r.Next.Length > 0) rows.Add(new Row("prompt", "Next: " + r.Next, ""));
+                        Row st = new Row("step", r.Worked + " of " + r.Hours + " h worked", r.Done + "/" + r.Total + " done");
                         st.Muted = true; st.Done = r.Done; st.Total = r.Total; rows.Add(st);
                     }
                     if (heads > 0 && wk.HeadlessMinutes.Count == 0) { Row hr = new Row("sess", N(heads, "claude -p run", "claude -p runs"), "running"); hr.Level = "green"; rows.Add(hr); }
@@ -2095,8 +2096,9 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
                 int cons = wk != null ? wk.Containers.Count : 0;
                 rows.Add(new Row("sect", "CI runners and containers", (m.CiKnown ? m.CiBusy + " of " + m.CiTotal + " GitHub runners busy" : "runner list unavailable") + (wk != null && wk.Ok ? " · " + N(cons, "container", "containers") + " running" : "")));
                 Row ci = new Row("text", !m.CiKnown ? "GitHub runners: list unavailable" : m.CiTotal == 0 ? "GitHub runners: none registered"
-                    : "GitHub runners: " + m.CiOnline + "/" + m.CiTotal + " online, " + m.CiBusy + " busy" + (m.CiBusyNames.Count > 0 ? " (" + string.Join(", ", m.CiBusyNames.ToArray()) + ")" : ""), "");
+                    : "GitHub runners: " + m.CiOnline + "/" + m.CiTotal + " online, " + m.CiBusy + " busy", "");
                 ci.Muted = off; rows.Add(ci);
+                if (m.CiBusyNames.Count > 0) rows.Add(new Row("prompt", "Busy runners: " + string.Join(", ", m.CiBusyNames.ToArray()), ""));
                 string dock = !m.Hb || m.DockerState.Length == 0 ? "Docker: unknown (no heartbeat)" : m.DockerState == "not_installed" ? "Docker: not installed"
                     : m.DockerState != "running" ? "Docker: " + m.DockerState.Replace('_', ' ')
                     : "Docker: " + (m.Containers.HasValue ? N(m.Containers.Value, "container", "containers") + " up" : "running") + (m.DockerRunners > 0 ? " · runner containers " + m.DockerRunnersUp + "/" + m.DockerRunners + " running" : "");
@@ -2490,6 +2492,14 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
             panel.AutoScrollPosition = new Point(-at.X, -at.Y);
         }
 
+
+        // For --test-ux: whether the picture is wider than zero, taller than the visible area, and the panel scrolls.
+        public string Check()
+        {
+            Size p = pic.Image == null ? Size.Empty : pic.Image.Size;
+            return "picture fits the width " + (p.Width > 0 && p.Width <= panel.ClientSize.Width ? "yes" : "no") + ", taller than the view " + (p.Height > panel.ClientSize.Height ? "yes" : "no")
+                + ", scrolls " + (panel.VerticalScroll.Visible && panel.DisplayRectangle.Height >= p.Height ? "yes" : "no");
+        }
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             base.OnFormClosed(e);
@@ -3140,6 +3150,24 @@ if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | 
                 + ", containers " + ha.Work.Containers.Count + ", prompt " + hs.Prompt + "\n");
             sb.Append("work parse cut off: ok " + cut.Ok + ", runs " + cut.Runs.Count + ", error " + cut.Error + "\n");
             sb.Append("command prompt: " + Prompts.Clean("<command-message>my-work-hours</command-message>\n<command-name>/my-work-hours</command-name>\n<command-args>mixed until 06:41 go api</command-args>") + "\n");
+            // The card's Show more details button, where a click opens the view, and the view's window itself.
+            foreach (float sc in new float[] { 1.25f, 1f })
+            {
+                Rectangle btn;
+                using (Bitmap cb = Painter.Card(Sample(), false, true, sc, 1380, -1, false, now, out btn))
+                    sb.Append("details button at " + sc.ToString(CultureInfo.InvariantCulture) + ": " + (!btn.IsEmpty && new Rectangle(Point.Empty, cb.Size).Contains(btn) ? "inside the card" : "missing") + "\n");
+                using (DetailsForm f = new DetailsForm())
+                {
+                    f.Opacity = 0; f.ShowInTaskbar = false;
+                    f.Bounds = new Rectangle(0, 0, (int)(900 * sc), (int)(600 * sc));
+                    f.Show();
+                    f.Display(Sample(), sc != 1f, sc, false); Application.DoEvents();
+                    sb.Append("details window at " + sc.ToString(CultureInfo.InvariantCulture) + ": " + f.Check());
+                    f.Size = new Size((int)(640 * sc), (int)(500 * sc)); Application.DoEvents();
+                    sb.Append("; after a resize: " + f.Check() + "\n");
+                    f.Close();
+                }
+            }
             po.Work = cut;
             foreach (SessionInfo x in ze.Sessions) x.Prompt = "prompt for " + x.Project;
             dump("details", Painter.DetailRows(s, false, now));

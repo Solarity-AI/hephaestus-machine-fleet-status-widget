@@ -74,6 +74,10 @@ menu AR: Open a terminal on Ares / Show more details / Refresh now / Open Olympu
 work parse: ok True, runs 1, run 2026-11-23-01-07-0708 running 26/32 left 1 h 20 min, next task 27 "Add the export test", headless 70.2;62.1, containers 2, prompt Fix the login bug, key [hidden]
 work parse cut off: ok False, runs 1, error the work check's answer was cut off
 command prompt: /my-work-hours mixed until hh:mm go api
+details button at 1.25: inside the card
+details window at 1.25: picture fits the width yes, taller than the view yes, scrolls yes; after a resize: picture fits the width yes, taller than the view yes, scrolls yes
+details button at 1: inside the card
+details window at 1: picture fits the width yes, taller than the view yes, scrolls yes; after a resize: picture fits the width yes, taller than the view yes, scrolls yes
 ## details
 title | All work
 head | Zeus | working · seen just now
@@ -115,7 +119,8 @@ sect | claude -p and work-hours runs | 2 claude -p runs · 1 work-hours run
 sess | claude -p run | running 1 h 10 min
 sess | claude -p run | running 1 h 02 min
 sess | work-hours run 2026-11-23-01-07-0708 · running | 26/32 tasks · 1 h 20 min left
-step | task 27 "Add the export test" | 26/32 done
+prompt | Next: task 27 "Add the export test"
+step | 4 h 10 min of 5.5 h worked | 26/32 done
 sect | CI runners and containers | runner list unavailable · 2 containers running
 text | GitHub runners: list unavailable
 text | Docker: unknown (no heartbeat)
