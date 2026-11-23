@@ -67,7 +67,7 @@ inside when the list is longer. It lists every machine in full, nothing summaris
 - **CI runners and containers:** GitHub runners online and busy (with names), the Docker heartbeat line, and every
   running container with its status (`docker ps`)
 - **Sign-in and processes:** Claude Code and gh sign-in, session and process counts
-- **Claude Code usage:** the 5-hour limit and the weekly limit (all models), each as a percentage with a bar (green
+- **Claude Code usage:** the 5-hour limit and the weekly limit (all models), each as a large tinted panel with its percentage in big coloured digits, a thick bar with marks at 70 % and 90 % (green
   under 70 %, yellow from 70 %, red from 90 %) and its reset time. It comes from each machine's own
   `claude -p "/usage" --no-session-persistence` (a local command: no model request, no quota), re-read every 5 min
   per machine with a 40 s timeout, only while the view is open. On a Mac, where that command over ssh prints only a

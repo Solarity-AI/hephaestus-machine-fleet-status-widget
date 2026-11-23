@@ -2327,7 +2327,7 @@ Set-Location $env:USERPROFILE
             if (u == null) { Row c = new Row("text", "Reading the 5-hour and weekly limits…", ""); c.Muted = true; rows.Add(c); return; }
             if (!u.Ok) { Row e = new Row("warn", "Usage not read: " + u.Error, ""); e.Level = "yellow"; rows.Add(e); return; }
             if (u.Session.HasValue) rows.Add(UsageRow("5-hour limit", u.Session.Value, u.SessionReset));
-            else { Row n = new Row("text", "5-hour limit: nothing used in the current 5 hours", ""); n.Muted = true; rows.Add(n); }
+            else { Row n = UsageRow("5-hour limit", 0, ""); n.Left = "5-hour limit · nothing used yet"; rows.Add(n); }
             if (u.Week.HasValue) rows.Add(UsageRow("Weekly limit", u.Week.Value, u.WeekReset));
             double age = u.ReadAt.HasValue ? (now - u.ReadAt.Value).TotalMinutes : double.PositiveInfinity;
             // Fresh CLI readings say nothing more; an older or borrowed reading says where and when it came from.
@@ -2372,6 +2372,7 @@ Set-Location $env:USERPROFILE
                 case "sect": return R(25 * scale);
                 case "prompt": return R(36 * scale);
                 case "button": return R(38 * scale);
+                case "usage": return R(58 * scale);
                 default: return R(20 * scale);
             }
         }
@@ -2434,6 +2435,7 @@ Set-Location $env:USERPROFILE
             using (Font chf = new Font("Segoe UI Semibold", 11.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (Font f = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (Font sf = new Font("Segoe UI", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font bigf = new Font("Segoe UI", 27f * scale, FontStyle.Bold, GraphicsUnit.Pixel))
             using (Graphics g = Graphics.FromImage(b))
             using (SolidBrush tb = new SolidBrush(text)) using (SolidBrush mb = new SolidBrush(muted))
             using (StringFormat one = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter, LineAlignment = StringAlignment.Center })
@@ -2589,6 +2591,44 @@ Set-Location $env:USERPROFILE
                             if (r.Right.Length > 0) g.DrawString(r.Right, sf, mb, new RectangleF(ind + lw + 4 * scale, y + 5 * scale, Math.Max(0, right - ind - lw - 4 * scale), rh - 5 * scale), one);
                             break;
                         }
+                        case "usage":
+                        {
+                            // A Claude Code limit as a tinted panel: name and reset time, a thick bar with marks at the
+                            // yellow (70%) and red (90%) thresholds, and the share used in large coloured digits.
+                            Color c = Palette.Dot(r.Level), ink = Palette.Ink(r.Level, dark);
+                            RectangleF pr = new RectangleF(ind - 6 * scale, y + 3 * scale, right - ind + 6 * scale, rh - 6 * scale);
+                            using (GraphicsPath pp = Round(pr, 10 * scale))
+                            {
+                                using (LinearGradientBrush br = new LinearGradientBrush(pr, Palette.Alpha(c, dark ? 70 : 52), Palette.Alpha(c, dark ? 18 : 12), LinearGradientMode.Horizontal)) g.FillPath(br, pp);
+                                g.SetClip(pp); using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, pr.X, pr.Y, 5 * scale, pr.Height); g.ResetClip();
+                                using (Pen pen = new Pen(Palette.Alpha(c, dark ? 120 : 110), 1.2f * scale)) g.DrawPath(pen, pp);
+                            }
+                            string name = r.Left, sub = "";
+                            int cut = r.Left.IndexOf(" · ", StringComparison.Ordinal);
+                            if (cut > 0) { name = r.Left.Substring(0, cut); sub = r.Left.Substring(cut + 3); if (sub.StartsWith("resets ")) sub = "Resets " + sub.Substring(7); }
+                            float lx = pr.X + 16 * scale, lw = 160 * scale;
+                            g.DrawString(name, nf, tb, new RectangleF(lx, pr.Y + 5 * scale, lw, pr.Height / 2f - 3 * scale), one);
+                            using (SolidBrush rb = new SolidBrush(Palette.Alpha(text, dark ? 190 : 170))) g.DrawString(sub, sf, rb, new RectangleF(lx, pr.Y + pr.Height / 2f, lw, pr.Height / 2f - 5 * scale), one);
+                            string pct = r.Right.EndsWith(" used") ? r.Right.Substring(0, r.Right.Length - 5) : r.Right;
+                            float pw = Math.Max(g.MeasureString("99%", bigf).Width, g.MeasureString(pct, bigf).Width + 2), px = pr.Right - 12 * scale - pw;
+                            using (SolidBrush ib = new SolidBrush(ink)) g.DrawString(pct, bigf, ib, new RectangleF(px, pr.Y, pw, pr.Height), far);
+                            float bx = lx + lw + 10 * scale, bw = px - 8 * scale - bx, bh = 14 * scale, by = pr.Y + (pr.Height - bh) / 2f;
+                            if (bw > 40 * scale)
+                            {
+                                RectangleF track = new RectangleF(bx, by, bw, bh);
+                                Fill(g, Palette.Track(dark), track, bh / 2);
+                                float frac = Math.Max(0, Math.Min(1, r.Done / (float)Math.Max(1, r.Total)));
+                                if (frac > 0)
+                                {
+                                    RectangleF fr = new RectangleF(bx, by, Math.Max(bh, bw * frac), bh);
+                                    using (GraphicsPath fp = Round(fr, bh / 2))
+                                    using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(bx - 1, by, bw + 2, bh), Palette.Alpha(c, 150), c, LinearGradientMode.Horizontal)) g.FillPath(br, fp);
+                                }
+                                using (Pen tick = new Pen(dark ? Color.FromArgb(150, 255, 255, 255) : Color.FromArgb(130, 0, 0, 0), 2f * scale))
+                                    foreach (float t in new float[] { 0.7f, 0.9f }) g.DrawLine(tick, bx + bw * t, by - 4 * scale, bx + bw * t, by + bh + 4 * scale);
+                            }
+                            break;
+                        }
                         case "prompt":
                         {
                             // Up to 2 lines, cut with an ellipsis.
@@ -2614,7 +2654,7 @@ Set-Location $env:USERPROFILE
                         {
                             float x = r.Kind == "sess" ? ind + 12 * scale : r.Kind == "step" ? ind + 24 * scale : ind;
                             Font font = r.Kind == "step" ? sf : f;
-                            float bar = r.Kind == "step" && r.Total > 0 ? 36 * scale : r.Kind == "usage" ? 120 * scale : 0;
+                            float bar = r.Kind == "step" && r.Total > 0 ? 36 * scale : 0;
                             float rw = r.Right.Length > 0 ? Math.Min((right - ind) * 0.34f, g.MeasureString(r.Right, sf).Width + 4 * scale) : 0;
                             if (r.Kind == "sess" && r.Level.Length > 0) Dot(g, r.Level, x - 8 * scale, y + rh / 2f, 6 * scale, scale);
                             string left = r.Kind == "step" && r.Right.Length > 0 ? "→ " + r.Left : r.Left;
@@ -2622,11 +2662,11 @@ Set-Location $env:USERPROFILE
                             if (rw > 0) g.DrawString(r.Right, sf, mb, new RectangleF(right - rw, y, rw, rh), far);
                             if (bar > 0)
                             {
-                                // The task list's progress as a bar before its "k/n done"; a usage limit's share used, coloured.
-                                float bh = (r.Kind == "usage" ? 6 : 4) * scale, bx = right - rw - bar - 4 * scale, by = y + (rh - bh) / 2f;
+                                // The task list's progress as a bar before its "k/n done".
+                                float bh = 4 * scale, bx = right - rw - bar - 4 * scale, by = y + (rh - bh) / 2f;
                                 Fill(g, Palette.Track(dark), new RectangleF(bx, by, bar, bh), bh / 2);
                                 float frac = Math.Max(0, Math.Min(1, r.Done / (float)r.Total));
-                                if (frac > 0) Fill(g, Palette.Dot(r.Kind == "usage" && r.Level.Length > 0 ? r.Level : "green"), new RectangleF(bx, by, Math.Max(bh, bar * frac), bh), bh / 2);
+                                if (frac > 0) Fill(g, Palette.Dot("green"), new RectangleF(bx, by, Math.Max(bh, bar * frac), bh), bh / 2);
                             }
                             break;
                         }
@@ -3552,7 +3592,7 @@ Set-Location $env:USERPROFILE
             ha.Work = WorkInfo.Parse("@@WRUN Run 2026-11-22-06-00-a1b2 · running · 4 h 10 min of 6 h worked, 1 h 50 min left (hard end 12:00) · 4/9 tasks done\n@@WNEXT Next: task 5 \"Write the sample report\"\n@@WHEAD 4210\n@@WEND\n", ha.Sessions);
             po.Work = WorkInfo.Parse("@@WEND\n", po.Sessions);
             ze.Usage = UsageInfo.Parse("Current session: 18% used · resets Nov 22, 4:20pm (America/Chicago)\nCurrent week (all models): 64% used · resets Nov 25, 3pm (America/Chicago)\n@@UEND\n", now);
-            ha.Usage = UsageInfo.Parse("Current session: 76% used · resets Nov 22, 1:59pm (America/Chicago)\nCurrent week (all models): 93% used · resets Nov 26, 7:59pm (America/Chicago)\n@@UEND\n", now);
+            ha.Usage = UsageInfo.Parse("Current session: 72.5% used · resets Nov 22, 1:59pm (America/Chicago)\nCurrent week (all models): 93% used · resets Nov 26, 7:59pm (America/Chicago)\n@@UEND\n", now);
             po.Usage = UsageInfo.Parse("@@UEND\n", now);
             po.LastSeen = now.AddMinutes(-9); po.GhExit = 1; po.Disks[0] = new double[] { 930e9, 1000e9 };
             // A failed probe leaves no session data; the sign-in results stay from the last check.

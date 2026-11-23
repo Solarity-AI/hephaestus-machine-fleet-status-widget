@@ -157,7 +157,7 @@ head | Helios | offline · seen just now
 warn | Offline: ssh failed (Connection timed out)
 meter | 
 sect | Claude Code usage | 5-hour 0% · weekly 91%
-text | 5-hour limit: nothing used in the current 5 hours
+usage | 5-hour limit · nothing used yet | 0% used
 usage | Weekly limit | 91% used
 text | From the Mac's Claude usage widget, read 12 min ago
 sect | Claude Code sessions | unknown while offline
