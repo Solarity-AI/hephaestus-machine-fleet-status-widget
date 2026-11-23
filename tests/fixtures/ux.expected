@@ -1,7 +1,7 @@
 ## focus Zeus
 title | Machines | 1 working · 3 idle · 1 offline
 head | Zeus | working · seen just now
-text | 
+meter | 
 text | Claude Code: signed in · 6 active sessions · 1 process
 sess | p1 | 1 min ago
 step | Run the checks | 2/5 done
@@ -25,7 +25,7 @@ sess | p1 | +5 more · 1 min ago
 head | Hades | idle · seen just now
 head | Poseidon | idle · seen just now
 warn | GitHub CLI (gh) is signed out
-text | 
+meter | 
 text | Claude Code: signed in · no active session · 1 process
 text | gh: signed out
 head | Helios | offline · seen just now
@@ -35,7 +35,7 @@ foot | Updated hh:mm · every 60 s · sign-in every 10 min · pinned · right-cl
 ## all, cap 2
 title | Machines | 1 working · 3 idle · 1 offline
 head | Zeus | working · seen just now
-text | 
+meter | 
 text | Claude Code: signed in · 6 active sessions · 1 process
 sess | p1 | 1 min ago
 step | Run the checks | 2/5 done
@@ -43,21 +43,21 @@ sess | p2 (automated) | 2 min ago
 sess | +4 more sessions
 text | gh: signed in
 head | Hades | idle · seen just now
-text | 
+meter | 
 text | Claude Code: signed in · no active session · 1 process
 text | gh: signed in
 head | Poseidon | idle · seen just now
 warn | GitHub CLI (gh) is signed out
-text | 
+meter | 
 text | Claude Code: signed in · no active session · 1 process
 text | gh: signed out
 head | Helios | offline · seen just now
 warn | Offline: ssh failed (Connection timed out)
-text | 
+meter | 
 text | Claude Code: signed in · sessions unknown · 1 process
 text | gh: signed in
 head | Ares | idle · seen just now
-text | 
+meter | 
 text | Claude Code: signed in · no active session · 1 process
 text | gh: signed in
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · click to pin · right-click for the menu

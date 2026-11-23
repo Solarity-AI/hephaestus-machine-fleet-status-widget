@@ -1,5 +1,5 @@
-// Machines widget: a narrow two-line pill above the Windows taskbar on Zeus that shows the owner's 5 computers (Zeus,
-// Hades, Poseidon, Helios, Ares) as coloured dots with exactly 3 states: green = working (reachable, and a Claude Code
+// Machines widget: a narrow capsule above the Windows taskbar on Zeus that shows the owner's 5 computers (Zeus,
+// Hades, Poseidon, Helios, Ares) as 5 cells, each a code over a state bar, with exactly 3 states: green = working (reachable, and a Claude Code
 // transcript changed in the last 5 min or a headless `claude -p` run is going); yellow = idle (reachable, no such work);
 // red = offline (ssh fails, the check did not answer in time, or it has not been checked yet; this PC is never red).
 // Problems (signed out, old heartbeat, full disk) are listed in the card but do not change the colour.
@@ -12,7 +12,8 @@
 // Built by install.ps1 with Windows' own C# 5 compiler, so it uses no newer C# features.
 // Test modes (no window): --test-plan <transcript.jsonl> <out> writes the session parse; --test-levels <cases> <out>
 // writes "name => level" per case; --test-probe <out> writes the Windows probe's command lengths; --render <dir>
-// collects once and writes status.json and pill/card PNGs.
+// collects once and writes status.json and pill/card PNGs at both screen scales; --render-sample <dir> does the same
+// from fixed sample data with every state, plus the first-run state, a squeezed card and the menu.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -63,6 +64,7 @@ namespace MachinesWidget
         [DllImport("user32.dll")] public static extern bool GetMonitorInfoW(IntPtr mon, ref MONITORINFO mi);
         [DllImport("shell32.dll")] public static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA data);
         [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+        [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
         [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageNameW(IntPtr h, int flags, StringBuilder sb, ref int size);
@@ -1239,6 +1241,15 @@ if ($auth) {
         public static Color Edge(bool dark) { return dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(50, 0, 0, 0); }
         public static Color Text(bool dark) { return dark ? Color.White : Color.FromArgb(26, 26, 26); }
         public static Color Muted(bool dark) { return dark ? Color.FromArgb(185, 185, 185) : Color.FromArgb(95, 95, 95); }
+        // Surfaces: the card, a machine tile on it, hairlines between pill cells and the track under a meter.
+        public static Color Card(bool dark) { return dark ? Color.FromArgb(255, 24, 24, 27) : Color.FromArgb(255, 241, 243, 246); }
+        public static Color Tile(bool dark) { return dark ? Color.FromArgb(255, 37, 37, 42) : Color.FromArgb(255, 255, 255, 255); }
+        public static Color TileEdge(bool dark) { return dark ? Color.FromArgb(22, 255, 255, 255) : Color.FromArgb(24, 0, 0, 0); }
+        public static Color Sep(bool dark) { return dark ? Color.FromArgb(34, 255, 255, 255) : Color.FromArgb(30, 0, 0, 0); }
+        public static Color Track(bool dark) { return dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(36, 0, 0, 0); }
+        public static Color Alpha(Color c, int a) { return Color.FromArgb(Math.Max(0, Math.Min(255, a)), c.R, c.G, c.B); }
+        // How strongly a state tints its cell, badge, chip or callout: working strongest, offline as an outline.
+        public static int Tint(string level, bool dark) { return level == "green" ? (dark ? 54 : 40) : level == "yellow" ? (dark ? 40 : 34) : (dark ? 30 : 24); }
     }
 
     // ------------------------------------------------------------------ a borderless per-pixel-alpha window
@@ -1286,11 +1297,56 @@ if ($auth) {
         }
     }
 
+    // ------------------------------------------------------------------ the right-click menu's colours
+    // Follows the Windows theme like the card (the HW Widget pill's menu does the same in dark mode).
+    internal sealed class MenuColors : ProfessionalColorTable
+    {
+        readonly Color bg, hi, line;
+        public MenuColors(bool dark)
+        {
+            bg = dark ? Color.FromArgb(255, 37, 37, 42) : Color.FromArgb(255, 252, 252, 253);
+            hi = dark ? Color.FromArgb(255, 58, 58, 66) : Color.FromArgb(255, 232, 235, 241);
+            line = dark ? Color.FromArgb(255, 62, 62, 70) : Color.FromArgb(255, 218, 221, 228);
+        }
+        public override Color ToolStripDropDownBackground { get { return bg; } }
+        public override Color ImageMarginGradientBegin { get { return bg; } }
+        public override Color ImageMarginGradientMiddle { get { return bg; } }
+        public override Color ImageMarginGradientEnd { get { return bg; } }
+        public override Color MenuBorder { get { return line; } }
+        public override Color MenuItemBorder { get { return hi; } }
+        public override Color MenuItemSelected { get { return hi; } }
+        public override Color MenuItemSelectedGradientBegin { get { return hi; } }
+        public override Color MenuItemSelectedGradientEnd { get { return hi; } }
+        public override Color MenuItemPressedGradientBegin { get { return hi; } }
+        public override Color MenuItemPressedGradientEnd { get { return hi; } }
+        public override Color SeparatorDark { get { return line; } }
+        public override Color SeparatorLight { get { return line; } }
+    }
+
+    internal sealed class MenuRenderer : ToolStripProfessionalRenderer
+    {
+        readonly bool dark;
+        public MenuRenderer(bool dark) : base(new MenuColors(dark)) { this.dark = dark; RoundedEdges = false; }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = Palette.Text(dark); base.OnRenderItemText(e); }
+        // A rounded highlight inset from the menu's edge, like Windows 11's own menus.
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Selected || !e.Item.Enabled) return;
+            Rectangle r = new Rectangle(4, 1, e.Item.Width - 8, e.Item.Height - 2);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (GraphicsPath p = Painter.RoundPath(r, 4))
+            using (SolidBrush b = new SolidBrush(dark ? Color.FromArgb(255, 58, 58, 66) : Color.FromArgb(255, 232, 235, 241))) e.Graphics.FillPath(b, p);
+        }
+    }
+
     // ------------------------------------------------------------------ drawing
     internal sealed class Row
     {
-        public string Kind, Left, Right, Sub, Level;   // Kind: title, head, text, sess, step, warn, div, foot
+        // Kind: title, strip, gap, tstart, head, meter, text, sess, step, warn, tend, alert, foot
+        public string Kind, Left, Right, Sub, Level;
         public bool Muted;
+        public Machine M;
+        public int Done, Total;
         public Row(string kind, string left, string right) { Kind = kind; Left = left ?? ""; Right = right ?? ""; Sub = ""; Level = ""; }
     }
 
@@ -1298,11 +1354,13 @@ if ($auth) {
     {
         static GraphicsPath Round(RectangleF r, float rad)
         {
-            GraphicsPath p = new GraphicsPath(); float d = rad * 2;
+            GraphicsPath p = new GraphicsPath();
+            rad = Math.Max(0.1f, Math.Min(rad, Math.Min(r.Width, r.Height) / 2)); float d = rad * 2;
             p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
             p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             p.CloseFigure(); return p;
         }
+        public static GraphicsPath RoundPath(Rectangle r, float rad) { return Round(new RectangleF(r.X, r.Y, r.Width, r.Height), rad); }
 
         static void Setup(Graphics g)
         {
@@ -1313,95 +1371,184 @@ if ($auth) {
 
         static int R(float v) { return (int)Math.Round(v); }
 
-        static void Dot(Graphics g, string level, float cx, float cy, float d, bool halo)
+        static void Fill(Graphics g, Color c, RectangleF r, float rad) { using (GraphicsPath p = Round(r, rad)) using (SolidBrush b = new SolidBrush(c)) g.FillPath(b, p); }
+        static void Outline(Graphics g, Color c, RectangleF r, float rad, float width) { using (GraphicsPath p = Round(r, rad)) using (Pen pen = new Pen(c, width)) g.DrawPath(pen, p); }
+
+        // The one state mark, as a bar (pill) or a dot (card): working is solid with a soft glow, idle is solid, offline
+        // is a hollow outline, so the shape tells the state apart even where the colour is hard to see.
+        static void Mark(Graphics g, string level, RectangleF r, float scale)
         {
-            Color c = Palette.Dot(level);
-            if (halo) { float hd = d * 1.9f; using (SolidBrush br = new SolidBrush(Color.FromArgb(60, c))) g.FillEllipse(br, cx - hd / 2, cy - hd / 2, hd, hd); }
-            using (SolidBrush br = new SolidBrush(c)) g.FillEllipse(br, cx - d / 2, cy - d / 2, d, d);
+            Color c = Palette.Dot(level); float rad = Math.Min(r.Width, r.Height) / 2;
+            if (level == "green")
+            {
+                float gw = Math.Max(1.5f, r.Height * 0.8f);
+                Fill(g, Palette.Alpha(c, 50), RectangleF.Inflate(r, gw, gw), rad + gw);
+                Fill(g, Palette.Alpha(c, 70), RectangleF.Inflate(r, gw / 2, gw / 2), rad + gw / 2);
+                Fill(g, c, r, rad);
+            }
+            else if (level == "yellow") Fill(g, c, r, rad);
+            else { float pw = Math.Max(1.2f, 1.25f * scale); Outline(g, c, RectangleF.Inflate(r, -pw / 2, -pw / 2), rad - pw / 2, pw); }
         }
 
-        public const string PillLabel = "Machines";
+        static void Dot(Graphics g, string level, float cx, float cy, float d, float scale) { Mark(g, level, new RectangleF(cx - d / 2, cy - d / 2, d, d), scale); }
 
-        // Two lines, so it stays narrow: a small "Machines" label over one dot and 2-letter code per machine.
+        // Five cells in a capsule like the HW Widget pill: each machine's code over its state bar, the cell softly tinted
+        // by the state, hairlines between cells.
         // The pill's layout, shared by Pill() (drawing) and PillCellEnds() (which machine the pointer is on).
         internal sealed class PillLayout
         {
-            public SizeF Label; public float CodeHeight, Dot, DotGap, ItemGap; public int W, H, Pad;
-            public float[] CodeWidth, DotX, CodeX, Ends;   // DotX: each dot's left edge; Ends: each cell's right edge
+            public float Pad, Cell; public int W, H;
+            public float[] CodeWidth, DotX, CodeX, Ends;   // DotX: each state bar's left edge; Ends: each cell's right edge
         }
 
-        public static PillLayout LayOut(List<Machine> ms, float scale, Font lf, Font cf)
+        static Font PillFont(float scale) { return new Font("Segoe UI Semibold", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel); }
+
+        public static PillLayout LayOut(List<Machine> ms, float scale)
         {
             PillLayout l = new PillLayout(); int n = ms.Count;
             l.CodeWidth = new float[n]; l.DotX = new float[n]; l.CodeX = new float[n]; l.Ends = new float[n];
-            using (Bitmap probe = new Bitmap(1, 1)) using (Graphics pg = Graphics.FromImage(probe))
+            float cw = 0;
+            using (Font cf = PillFont(scale)) using (Bitmap probe = new Bitmap(1, 1)) using (Graphics pg = Graphics.FromImage(probe))
             {
                 Setup(pg);
-                l.Label = pg.MeasureString(PillLabel, lf, PointF.Empty, StringFormat.GenericTypographic);
-                for (int i = 0; i < n; i++) { SizeF s = pg.MeasureString(ms[i].Code, cf, PointF.Empty, StringFormat.GenericTypographic); l.CodeWidth[i] = s.Width; l.CodeHeight = Math.Max(l.CodeHeight, s.Height); }
+                for (int i = 0; i < n; i++) { l.CodeWidth[i] = pg.MeasureString(ms[i].Code, cf, PointF.Empty, StringFormat.GenericTypographic).Width; cw = Math.Max(cw, l.CodeWidth[i]); }
             }
-            l.Dot = 6.5f * scale; l.DotGap = 2 * scale; l.ItemGap = 4.5f * scale;
-            l.H = R(35 * scale); l.Pad = R(8 * scale);
-            float x = l.Pad;
+            l.Pad = 7 * scale; l.Cell = Math.Max(26 * scale, cw + 11 * scale);
+            l.H = R(34 * scale); l.W = (int)Math.Ceiling(l.Pad * 2 + l.Cell * n);
             for (int i = 0; i < n; i++)
             {
-                if (i > 0) x += l.ItemGap;
-                l.DotX[i] = x; x += l.Dot + l.DotGap; l.CodeX[i] = x; x += l.CodeWidth[i];
-                l.Ends[i] = x + l.ItemGap / 2;   // halfway to the next dot
+                float x = l.Pad + i * l.Cell;
+                l.CodeX[i] = x + (l.Cell - l.CodeWidth[i]) / 2; l.DotX[i] = x + 6 * scale; l.Ends[i] = x + l.Cell;
             }
-            l.W = l.Pad + (int)Math.Ceiling(Math.Max(l.Label.Width, x - l.Pad)) + l.Pad;
             if (n > 0) l.Ends[n - 1] = float.MaxValue;
             return l;
         }
 
         public static Bitmap Pill(List<Machine> ms, bool dark, float scale, bool hover)
         {
-            using (Font lf = new Font("Segoe UI", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (Font cf = new Font("Segoe UI Semibold", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font cf = new Font("Segoe UI Semibold", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (StringFormat mid = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
-                PillLayout lay = LayOut(ms, scale, lf, cf);
-                SizeF ls = lay.Label; float ch = lay.CodeHeight, dot = lay.Dot;
-                int h = lay.H, pad = lay.Pad, w = lay.W;
+                PillLayout lay = LayOut(ms, scale);
+                float pad = lay.Pad, cell = lay.Cell;
+                int h = lay.H, w = lay.W;
                 Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 using (Graphics g = Graphics.FromImage(b))
                 {
                     Setup(g); g.Clear(Color.Transparent);
-                    RectangleF r = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
-                    using (GraphicsPath p = Round(r, 8 * scale))
+                    RectangleF r = new RectangleF(0.75f, 0.75f, w - 1.5f, h - 1.5f);
+                    using (GraphicsPath p = Round(r, r.Height / 2))
                     {
-                        Color top = dark ? (hover ? Color.FromArgb(255, 66, 66, 70) : Color.FromArgb(255, 50, 50, 54)) : (hover ? Color.FromArgb(255, 240, 242, 246) : Color.FromArgb(255, 255, 255, 255));
-                        Color bottom = dark ? (hover ? Color.FromArgb(255, 52, 52, 56) : Color.FromArgb(255, 36, 36, 40)) : (hover ? Color.FromArgb(255, 228, 231, 236) : Color.FromArgb(255, 241, 243, 246));
+                        Color top = dark ? Color.FromArgb(255, 50, 50, 56) : Color.FromArgb(255, 255, 255, 255);
+                        Color bottom = dark ? Color.FromArgb(255, 30, 30, 35) : Color.FromArgb(255, 238, 241, 246);
                         using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, w, h + 1), top, bottom, LinearGradientMode.Vertical)) g.FillPath(br, p);
-                        using (Pen pen = new Pen(Palette.Edge(dark), 1f)) g.DrawPath(pen, p);
-                    }
-                    float total = ls.Height + ch - 1 * scale, y = (h - total) / 2f;
-                    using (SolidBrush br = new SolidBrush(Palette.Muted(dark))) g.DrawString(PillLabel, lf, br, pad, y, StringFormat.GenericTypographic);
-                    float ry = y + ls.Height - 1 * scale;
-                    using (SolidBrush tb = new SolidBrush(Palette.Text(dark)))
+                        if (hover) using (SolidBrush hb = new SolidBrush(dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(14, 15, 23, 42))) g.FillPath(hb, p);
+                        g.SetClip(p);
                         for (int i = 0; i < ms.Count; i++)
                         {
-                            Dot(g, ms[i].Level, lay.DotX[i] + dot / 2, ry + ch / 2f + 0.5f * scale, dot, false);
-                            g.DrawString(ms[i].Code, cf, tb, lay.CodeX[i], ry, StringFormat.GenericTypographic);
+                            Color c = Palette.Dot(ms[i].Level);
+                            RectangleF cr = new RectangleF(pad + i * cell - (i == 0 ? pad : 0), 0, cell + (i == 0 || i == ms.Count - 1 ? pad : 0), h);
+                            using (LinearGradientBrush tb = new LinearGradientBrush(new RectangleF(cr.X, -1, cr.Width, h + 2), Palette.Alpha(c, 0), Palette.Alpha(c, Palette.Tint(ms[i].Level, dark)), LinearGradientMode.Vertical))
+                                g.FillRectangle(tb, cr);
+                        }
+                        g.ResetClip();
+                        using (Pen hl = new Pen(dark ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(200, 255, 255, 255), 1f))
+                            g.DrawLine(hl, r.X + r.Height / 2, r.Y + 1.2f, r.Right - r.Height / 2, r.Y + 1.2f);
+                        Color edge = hover ? (dark ? Color.FromArgb(140, 255, 255, 255) : Color.FromArgb(95, 0, 0, 0)) : Palette.Edge(dark);
+                        using (Pen pen = new Pen(edge, 1f)) g.DrawPath(pen, p);
+                    }
+                    using (Pen sep = new Pen(Palette.Sep(dark), 1f))
+                    using (SolidBrush tb = new SolidBrush(Palette.Text(dark))) using (SolidBrush mb = new SolidBrush(Palette.Alpha(Palette.Muted(dark), 210)))
+                        for (int i = 0; i < ms.Count; i++)
+                        {
+                            float x = pad + i * cell;
+                            if (i > 0) g.DrawLine(sep, x, 9 * scale, x, h - 9 * scale);
+                            bool off = ms[i].Level == "red";
+                            g.DrawString(ms[i].Code, cf, off ? mb : tb, new RectangleF(x - 2 * scale, 3.5f * scale, cell + 4 * scale, 17 * scale), mid);
+                            Mark(g, ms[i].Level, new RectangleF(x + 6 * scale, 23.5f * scale, cell - 12 * scale, 3.2f * scale), scale);
                         }
                 }
                 return b;
             }
         }
 
-        // Where each machine's cell ends on the pill, in pixels from its left edge: halfway between one code and the next
-        // dot, the last one at the right edge. Measured exactly as Pill() lays them out, so hover finds the right machine.
-        public static float[] PillCellEnds(List<Machine> ms, float scale)
-        {
-            using (Font lf = new Font("Segoe UI", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (Font cf = new Font("Segoe UI Semibold", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-                return LayOut(ms, scale, lf, cf).Ends;
-        }
+        // Where each machine's cell ends on the pill, in pixels from its left edge (the hairline between cells), the last
+        // one at the right edge. The same layout Pill() draws, so hover finds the right machine.
+        public static float[] PillCellEnds(List<Machine> ms, float scale) { return LayOut(ms, scale).Ends; }
 
         // The machine under a point x pixels from the pill's left edge.
         public static int PillCellAt(float[] ends, float x)
         {
             for (int i = 0; i < ends.Length; i++) if (x < ends[i]) return i;
             return ends.Length - 1;
+        }
+
+        // ------------------------------------------------ god monograms (vector, in a unit box scaled to s)
+        static PointF P(float x, float y, float ox, float oy, float s) { return new PointF(ox + x * s, oy + y * s); }
+
+        static void Glyph(Graphics g, string name, Color c, float ox, float oy, float s)
+        {
+            using (SolidBrush br = new SolidBrush(c))
+            using (Pen pen = new Pen(c, Math.Max(1.2f, s * 0.11f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                switch (name)
+                {
+                    case "Zeus":   // thunderbolt
+                        g.FillPolygon(br, new PointF[] { P(0.62f, 0f, ox, oy, s), P(0.16f, 0.58f, ox, oy, s), P(0.46f, 0.58f, ox, oy, s), P(0.34f, 1f, ox, oy, s), P(0.86f, 0.40f, ox, oy, s), P(0.55f, 0.40f, ox, oy, s), P(0.70f, 0f, ox, oy, s) });
+                        break;
+                    case "Hades":  // helm, with the T-shaped visor cut out
+                        using (GraphicsPath hp = new GraphicsPath(FillMode.Alternate))
+                        {
+                            hp.AddArc(ox + 0.12f * s, oy + 0.04f * s, 0.76f * s, 0.76f * s, 180, 180);
+                            hp.AddLine(ox + 0.88f * s, oy + 0.42f * s, ox + 0.88f * s, oy + 0.96f * s);
+                            hp.AddLine(ox + 0.88f * s, oy + 0.96f * s, ox + 0.12f * s, oy + 0.96f * s);
+                            hp.CloseFigure();
+                            hp.AddRectangle(new RectangleF(ox + 0.24f * s, oy + 0.42f * s, 0.52f * s, 0.13f * s));
+                            hp.AddRectangle(new RectangleF(ox + 0.43f * s, oy + 0.55f * s, 0.14f * s, 0.41f * s));
+                            g.FillPath(br, hp);
+                        }
+                        break;
+                    case "Poseidon":   // trident
+                        g.DrawLine(pen, P(0.5f, 0.06f, ox, oy, s), P(0.5f, 0.98f, ox, oy, s));
+                        using (GraphicsPath tp = new GraphicsPath())
+                        {
+                            tp.AddLine(P(0.16f, 0.08f, ox, oy, s), P(0.16f, 0.30f, ox, oy, s));
+                            tp.AddArc(ox + 0.16f * s, oy + 0.08f * s, 0.68f * s, 0.44f * s, 180, -180);
+                            tp.AddLine(P(0.84f, 0.30f, ox, oy, s), P(0.84f, 0.08f, ox, oy, s));
+                            g.DrawPath(pen, tp);
+                        }
+                        break;
+                    case "Helios":   // sun
+                        g.FillEllipse(br, ox + 0.30f * s, oy + 0.30f * s, 0.40f * s, 0.40f * s);
+                        for (int i = 0; i < 8; i++)
+                        {
+                            double a = i * Math.PI / 4; float cx = (float)Math.Cos(a), cy = (float)Math.Sin(a);
+                            g.DrawLine(pen, P(0.5f + cx * 0.32f, 0.5f + cy * 0.32f, ox, oy, s), P(0.5f + cx * 0.47f, 0.5f + cy * 0.47f, ox, oy, s));
+                        }
+                        break;
+                    default:   // Ares: sword
+                        g.FillPolygon(br, new PointF[] { P(0.5f, 0f, ox, oy, s), P(0.6f, 0.14f, ox, oy, s), P(0.6f, 0.66f, ox, oy, s), P(0.4f, 0.66f, ox, oy, s), P(0.4f, 0.14f, ox, oy, s) });
+                        Fill(g, c, new RectangleF(ox + 0.2f * s, oy + 0.66f * s, 0.6f * s, 0.1f * s), 0.05f * s);
+                        g.FillRectangle(br, ox + 0.45f * s, oy + 0.74f * s, 0.1f * s, 0.16f * s);
+                        g.FillEllipse(br, ox + 0.42f * s, oy + 0.88f * s, 0.16f * s, 0.12f * s);
+                        break;
+                }
+            }
+        }
+
+        // A rounded badge with the machine's monogram, tinted by its state; offline is an outline.
+        static void Badge(Graphics g, Machine m, RectangleF r, bool dark, float scale)
+        {
+            Color c = Palette.Dot(m.Level);
+            if (m.Level == "red")
+            {
+                Outline(g, Palette.Alpha(c, 210), RectangleF.Inflate(r, -0.7f * scale, -0.7f * scale), 7 * scale, 1.3f * scale);
+                Glyph(g, m.Name, Palette.Muted(dark), r.X + r.Width * 0.19f, r.Y + r.Height * 0.19f, r.Width * 0.62f);
+                return;
+            }
+            if (m.Level == "green") Fill(g, Palette.Alpha(c, dark ? 36 : 28), RectangleF.Inflate(r, 2.5f * scale, 2.5f * scale), 9 * scale);
+            Fill(g, Palette.Alpha(c, Palette.Tint(m.Level, dark) + 10), r, 7 * scale);
+            Glyph(g, m.Name, Palette.Ink(m.Level, dark), r.X + r.Width * 0.19f, r.Y + r.Height * 0.19f, r.Width * 0.62f);
         }
 
         static string Gb(double bytes) { double g = bytes / 1073741824.0; return g >= 1000 ? (g / 1024).ToString("0.0", CultureInfo.InvariantCulture) + " TB" : Math.Round(g).ToString(CultureInfo.InvariantCulture) + " GB"; }
@@ -1417,11 +1564,40 @@ if ($auth) {
             else if (m.MemTotal.HasValue) p.Add("RAM " + Gb(m.MemTotal.Value));
             if (m.Disks.Count == 1) p.Add("Disk " + Rules.Pct(m.Disks[0][0] / m.Disks[0][1] * 100) + " of " + Gb(m.Disks[0][1]));
             else if (m.Disks.Count > 1) { List<string> d = new List<string>(); foreach (double[] x in m.Disks) d.Add(Rules.Pct(x[0] / x[1] * 100)); p.Add("Disks " + string.Join(", ", d.ToArray())); }
+            string rest = PowerAndUptime(m);
+            if (rest.Length > 0) p.Add(rest);
+            return string.Join(" · ", p.ToArray());
+        }
+
+        static string PowerAndUptime(Machine m)
+        {
+            List<string> p = new List<string>();
             if (m.OnAc == false) p.Add("on battery" + (m.Battery.HasValue ? " " + Rules.Pct(m.Battery.Value) : ""));
             else if (m.Battery.HasValue && m.Battery.Value < 100) p.Add("AC, battery " + Rules.Pct(m.Battery.Value));
             else if (m.OnAc == true) p.Add("AC power");
             if (m.Uptime.HasValue) p.Add("up " + Rules.Ago(m.Uptime.Value / 60).Replace(" ago", ""));
             return string.Join(" · ", p.ToArray());
+        }
+
+        // The meters: label, percent (or null for a value with no bar) and the value as text.
+        sealed class Meter { public string Label, Value, Suffix; public double? Pct; }
+
+        static List<Meter> Meters(Machine m)
+        {
+            List<Meter> l = new List<Meter>();
+            if (m.Cpu.HasValue) l.Add(new Meter { Label = "CPU", Pct = m.Cpu.Value, Value = Rules.Pct(m.Cpu.Value), Suffix = "" });
+            double? mem = Rules.MemPercent(m);
+            if (mem.HasValue) l.Add(new Meter { Label = "RAM", Pct = mem.Value, Value = Rules.Pct(mem.Value), Suffix = m.MemTotal.HasValue ? " of " + Gb(m.MemTotal.Value) : "" });
+            else if (m.MemTotal.HasValue) l.Add(new Meter { Label = "RAM", Value = Gb(m.MemTotal.Value), Suffix = "" });
+            if (m.Disks.Count == 1) l.Add(new Meter { Label = "Disk", Pct = m.Disks[0][0] / m.Disks[0][1] * 100, Value = Rules.Pct(m.Disks[0][0] / m.Disks[0][1] * 100), Suffix = " of " + Gb(m.Disks[0][1]) });
+            else if (m.Disks.Count > 1)
+            {
+                // The fullest disk gets the bar; every disk's percentage stays in the text.
+                double top = 0; List<string> d = new List<string>();
+                foreach (double[] x in m.Disks) { double v = x[0] / x[1] * 100; top = Math.Max(top, v); d.Add(Rules.Pct(v)); }
+                l.Add(new Meter { Label = "Disks", Pct = top, Value = string.Join(", ", d.ToArray()), Suffix = "" });
+            }
+            return l;
         }
 
         public static string ClaudeLine(Machine m)
@@ -1461,12 +1637,15 @@ if ($auth) {
             List<string> sum = new List<string>();
             if (work > 0) sum.Add(work + " working"); if (idle > 0) sum.Add(idle + " idle"); if (off > 0) sum.Add(off + " offline");
             rows.Add(new Row("title", "Machines", string.Join(" · ", sum.ToArray())));
+            rows.Add(new Row("strip", "", ""));
             for (int mi = 0; mi < s.Machines.Count; mi++)
             {
                 Machine m = s.Machines[mi];
-                rows.Add(new Row("div", "", ""));
-                Row head = new Row("head", m.Name, m.State); head.Sub = m.Os + (m.Kind == "local" ? " · this PC" : ""); head.Level = m.Level; rows.Add(head);
-                // Problems first: they are what needs acting on, and the dot colour no longer shows them.
+                bool off2 = m.Level == "red";
+                rows.Add(new Row("gap", "", ""));
+                Row ts = new Row("tstart", "", ""); ts.Level = m.Level; ts.M = m; rows.Add(ts);
+                Row head = new Row("head", m.Name, m.State); head.Sub = m.Os + (m.Kind == "local" ? " · this PC" : "") + (m.Hb && PowerAndUptime(m).Length > 0 ? " · " + PowerAndUptime(m) : ""); head.Level = m.Level; head.M = m; rows.Add(head);
+                // Problems first: they are what needs acting on, and the colour does not show them.
                 foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = m.Level == "red" ? "red" : "yellow"; rows.Add(w); }
                 if (focus >= 0 && mi != focus)
                 {
@@ -1479,28 +1658,31 @@ if ($auth) {
                             (m.Sessions.Count > 1 ? "+" + (m.Sessions.Count - 1).ToString(CultureInfo.InvariantCulture) + " more · " : "") + Age(f.AgeMinutes));
                         one.Level = f.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow"; rows.Add(one);
                     }
+                    rows.Add(new Row("tend", "", ""));
                     continue;
                 }
-                Row hw = new Row("text", Hardware(m), ""); hw.Muted = !m.Hb; rows.Add(hw);
-                rows.Add(new Row("text", ClaudeLine(m), ""));
+                if (m.Hb) { Row mr = new Row("meter", "", ""); mr.M = m; mr.Muted = off2; rows.Add(mr); }
+                else { Row hw = new Row("text", Hardware(m), ""); hw.Muted = true; rows.Add(hw); }
+                Row cl = new Row("text", ClaudeLine(m), ""); cl.Muted = off2; rows.Add(cl);
                 for (int i = 0; i < m.Sessions.Count && i < cap; i++)
                 {
                     SessionInfo x = m.Sessions[i];
                     string left = x.Project + (x.Title.Length > 0 ? " · " + x.Title : "") + (x.Entry.StartsWith("sdk", StringComparison.Ordinal) ? " (automated)" : "");
                     Row sr = new Row("sess", left, (x.Agents > 0 ? "+" + N(x.Agents, "agent", "agents") + " · " : "") + Age(x.AgeMinutes));
                     sr.Level = x.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow"; rows.Add(sr);
-                    if (x.HasPlan) { Row st = new Row("step", x.Step, x.Done + "/" + x.Total + " done"); st.Muted = true; rows.Add(st); }
+                    if (x.HasPlan) { Row st = new Row("step", x.Step, x.Done + "/" + x.Total + " done"); st.Muted = true; st.Done = x.Done; st.Total = x.Total; rows.Add(st); }
                 }
                 if (m.Sessions.Count > cap) { Row more = new Row("sess", "+" + N(m.Sessions.Count - cap, "more session", "more sessions"), ""); more.Muted = true; rows.Add(more); }
-                rows.Add(new Row("text", GhLine(m), ""));
+                Row gh = new Row("text", GhLine(m), ""); gh.Muted = off2; rows.Add(gh);
                 if (m.CiBusyNames.Count > 0) { Row ci = new Row("text", "Busy runners: " + string.Join(", ", m.CiBusyNames.ToArray()), ""); ci.Muted = true; rows.Add(ci); }
+                rows.Add(new Row("tend", "", ""));
             }
+            rows.Add(new Row("gap", "", ""));
+            if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer") + "): hardware may be out of date", ""); a.Level = "yellow"; rows.Add(a); }
             double age = (now - s.At).TotalMinutes;
             string foot = (checking ? "Checking now… · last update " : "Updated ") + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
                 + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · every 60 s · sign-in every 10 min"
-                + (s.OlympusOk ? "" : " · Olympus: " + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer"))
                 + (pinned ? " · pinned" : focus >= 0 ? " · point at a machine · click to pin" : " · click to pin") + " · right-click for the menu";
-            rows.Add(new Row("div", "", ""));
             rows.Add(new Row("foot", foot, ""));
             return rows;
         }
@@ -1512,13 +1694,33 @@ if ($auth) {
         {
             switch (kind)
             {
-                case "title": return R(34 * scale);
-                case "head": return R(28 * scale);
-                case "div": return R(11 * scale);
+                case "title": return R(28 * scale);
+                case "strip": return R(12 * scale);
+                case "gap": return R(5 * scale);
+                case "tstart": return R(4 * scale);
+                case "tend": return R(5 * scale);
+                case "head": return R(29 * scale);
+                case "meter": return R(20 * scale);
                 case "step": return R(19 * scale);
-                case "foot": return R(24 * scale);
+                case "warn": return R(22 * scale);
+                case "alert": return R(28 * scale);
+                case "foot": return R(20 * scale);
                 default: return R(20 * scale);
             }
+        }
+
+        static void Callout(Graphics g, string level, RectangleF band, string text, Font f, StringFormat one, bool dark, float scale)
+        {
+            Color c = Palette.Dot(level);
+            Fill(g, Palette.Alpha(c, dark ? 30 : 24), band, 6 * scale);
+            float d = 13 * scale, cx = band.X + 6 * scale, cy = band.Y + (band.Height - d) / 2;
+            Fill(g, c, new RectangleF(cx, cy, d, d), d / 2);
+            using (Font bf = new Font("Segoe UI", 10f * scale, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (SolidBrush wb = new SolidBrush(level == "yellow" ? Color.FromArgb(255, 40, 30, 0) : Color.White))
+            using (StringFormat mid = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                g.DrawString("!", bf, wb, new RectangleF(cx - 2 * scale, cy - 0.5f * scale, d + 4 * scale, d + 1 * scale), mid);
+            float tx = cx + d + 7 * scale;
+            using (SolidBrush tb = new SolidBrush(Palette.Ink(level, dark))) g.DrawString(text, f, tb, new RectangleF(tx, band.Y, band.Right - tx - 6 * scale, band.Height), one);
         }
 
         public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int maxHeight)
@@ -1528,7 +1730,7 @@ if ($auth) {
 
         public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int maxHeight, int focus, bool checking, DateTimeOffset now)
         {
-            int w = R(640 * scale), pad = R(18 * scale), ind = R(17 * scale);
+            int w = R(640 * scale), pad = R(16 * scale);
             List<Row> rows = null; int h = 0;
             // One machine in full has room for every session it has; fall back to fewer when the screen is short.
             foreach (int cap in focus >= 0 ? new int[] { 99, 12, 8, 6, 4, 3, 2, 1, 0 } : new int[] { 4, 3, 2, 1, 0 })
@@ -1542,20 +1744,23 @@ if ($auth) {
             foreach (Machine m in s.Machines) if (m.Level == "green") accentLevel = "green";
             foreach (Machine m in s.Machines) if (m.Level == "red") accentLevel = "red";
             Color text = Palette.Text(dark), muted = Palette.Muted(dark), accent = Palette.Dot(accentLevel);
+            float tileL = pad, tileR = w - pad, cx = tileL + 12 * scale, badge = 24 * scale, ind = cx + badge + 10 * scale, right = tileR - 12 * scale;
             Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using (Font tf = new Font("Segoe UI Semibold", 16f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (Font nf = new Font("Segoe UI Semibold", 14.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font chf = new Font("Segoe UI Semibold", 11.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (Font f = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (Font sf = new Font("Segoe UI", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (Graphics g = Graphics.FromImage(b))
             using (SolidBrush tb = new SolidBrush(text)) using (SolidBrush mb = new SolidBrush(muted))
             using (StringFormat one = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter, LineAlignment = StringAlignment.Center })
             using (StringFormat far = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
+            using (StringFormat mid = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 Setup(g); g.Clear(Color.Transparent);
-                using (GraphicsPath p = Round(new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 10 * scale))
+                using (GraphicsPath p = Round(new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 12 * scale))
                 {
-                    using (SolidBrush br = new SolidBrush(dark ? Color.FromArgb(255, 30, 30, 33) : Color.FromArgb(255, 252, 252, 253))) g.FillPath(br, p);
+                    using (SolidBrush br = new SolidBrush(Palette.Card(dark))) g.FillPath(br, p);
                     g.SetClip(p);
                     using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, w, R(70 * scale)), Color.FromArgb(dark ? 46 : 30, accent), Color.FromArgb(0, accent), LinearGradientMode.Vertical))
                         g.FillRectangle(br, 0, 0, w, R(70 * scale));
@@ -1563,50 +1768,152 @@ if ($auth) {
                     g.ResetClip();
                     using (Pen pen = new Pen(Palette.Edge(dark), 1f)) g.DrawPath(pen, p);
                 }
-                float y = pad, inner = w - pad * 2;
+                // Tiles first: one raised surface per machine, from its tstart row to its tend row, with a state rail.
+                {
+                    float ty = pad; float start = -1; Row tsRow = null;
+                    foreach (Row r in rows)
+                    {
+                        if (r.Kind == "tstart") { start = ty; tsRow = r; }
+                        ty += Height(r.Kind, scale);
+                        if (r.Kind == "tend" && tsRow != null)
+                        {
+                            RectangleF tr = new RectangleF(tileL, start, tileR - tileL, ty - start);
+                            using (GraphicsPath tp = Round(tr, 9 * scale))
+                            {
+                                using (SolidBrush br = new SolidBrush(Palette.Tile(dark))) g.FillPath(br, tp);
+                                g.SetClip(tp);
+                                using (SolidBrush br = new SolidBrush(tsRow.Level == "red" ? Palette.Alpha(Palette.Dot("red"), 150) : Palette.Dot(tsRow.Level))) g.FillRectangle(br, tr.X, tr.Y, 3 * scale, tr.Height);
+                                g.ResetClip();
+                                using (Pen pen = new Pen(Palette.TileEdge(dark), 1f)) g.DrawPath(pen, tp);
+                            }
+                            tsRow = null;
+                        }
+                    }
+                }
+                float y = pad;
                 foreach (Row r in rows)
                 {
                     int rh = Height(r.Kind, scale);
-                    RectangleF full = new RectangleF(pad, y, inner, rh);
                     switch (r.Kind)
                     {
                         case "title":
-                            g.DrawString(r.Left, tf, tb, new RectangleF(pad, y, inner * 0.4f, rh), one);
-                            using (SolidBrush ab = new SolidBrush(accentLevel == "green" ? muted : Palette.Ink(accentLevel, dark))) g.DrawString(r.Right, f, ab, new RectangleF(pad + inner * 0.4f, y, inner * 0.6f, rh), far);
+                        {
+                            g.DrawString(r.Left, tf, tb, new RectangleF(pad, y, w * 0.4f, rh), one);
+                            // One count per state, each with its mark, right-aligned.
+                            float x = w - pad;
+                            string[] lv = new string[] { "red", "yellow", "green" };
+                            foreach (string l in lv)
+                            {
+                                int n = 0; foreach (Machine m in s.Machines) if (m.Level == l) n++;
+                                if (n == 0) continue;
+                                string t = n + " " + Rules.Word(l);
+                                float tw = g.MeasureString(t, f).Width;
+                                using (SolidBrush ib = new SolidBrush(l == "green" ? text : Palette.Ink(l, dark))) g.DrawString(t, f, ib, new RectangleF(x - tw, y, tw, rh), far);
+                                x -= tw + 1 * scale;
+                                Dot(g, l, x - 4 * scale, y + rh / 2f, 8 * scale, scale);
+                                x -= 18 * scale;
+                            }
                             break;
-                        case "div":
-                            using (Pen div = new Pen(Palette.Edge(dark), 1f)) g.DrawLine(div, pad, y + rh / 2f, w - pad, y + rh / 2f);
+                        }
+                        case "strip":
+                        {
+                            // One segment per machine, in the pill's order: the fleet in one look.
+                            int n = s.Machines.Count; float gapx = 6 * scale, sw = (w - pad * 2 - gapx * (n - 1)) / n;
+                            for (int i = 0; i < n; i++)
+                                Mark(g, s.Machines[i].Level, new RectangleF(pad + i * (sw + gapx), y + 4 * scale, sw, 5 * scale), scale);
                             break;
+                        }
                         case "head":
                         {
-                            Dot(g, r.Level, pad + 5 * scale, y + rh / 2f, 9 * scale, true);
+                            Machine m = r.M;
+                            Badge(g, m, new RectangleF(cx, y + (rh - badge) / 2f, badge, badge), dark, scale);
                             // Measured with the same (padded) format they are drawn with, so neither gets cut short.
                             float nw = g.MeasureString(r.Left, nf).Width + 2;
-                            g.DrawString(r.Left, nf, tb, new RectangleF(pad + ind, y, nw, rh), one);
-                            float rw = Math.Min(inner * 0.5f, g.MeasureString(r.Right, f).Width + 4 * scale);
-                            float sx = pad + ind + nw + 4 * scale;
-                            g.DrawString(r.Sub, sf, mb, new RectangleF(sx, y + 1 * scale, Math.Max(0, w - pad - rw - sx), rh), one);
-                            using (SolidBrush ab = new SolidBrush(r.Level == "green" ? muted : Palette.Ink(r.Level, dark))) g.DrawString(r.Right, f, ab, new RectangleF(w - pad - rw, y, rw, rh), far);
+                            g.DrawString(r.Left, nf, tb, new RectangleF(ind - 2 * scale, y, nw, rh), one);
+                            // The state as a chip, with "seen ..." beside it.
+                            string st = r.Right, word = st, seen = "";
+                            int dot = st.IndexOf(" · ", StringComparison.Ordinal);
+                            if (dot > 0) { word = st.Substring(0, dot); seen = st.Substring(dot + 3); }
+                            word = word.Length > 0 ? char.ToUpper(word[0]) + word.Substring(1) : word;
+                            Color c = Palette.Dot(r.Level);
+                            float chw = g.MeasureString(word, chf).Width + 14 * scale, chh = 20 * scale;
+                            RectangleF chip = new RectangleF(right - chw, y + (rh - chh) / 2f, chw, chh);
+                            if (r.Level == "red") Outline(g, Palette.Alpha(c, 200), RectangleF.Inflate(chip, -0.6f * scale, -0.6f * scale), chh / 2, 1.2f * scale);
+                            else Fill(g, Palette.Alpha(c, Palette.Tint(r.Level, dark)), chip, chh / 2);
+                            using (SolidBrush cb = new SolidBrush(Palette.Ink(r.Level, dark))) g.DrawString(word, chf, cb, chip, mid);
+                            float sw2 = Math.Min(w * 0.3f, g.MeasureString(seen, sf).Width + 4 * scale);
+                            float sx2 = chip.X - 8 * scale - sw2;
+                            if (seen.Length > 0) g.DrawString(seen, sf, mb, new RectangleF(sx2, y, sw2, rh), far);
+                            float ox = ind - 2 * scale + nw + 4 * scale;
+                            g.DrawString(r.Sub, sf, mb, new RectangleF(ox, y + 1 * scale, Math.Max(0, sx2 - ox - 6 * scale), rh), one);
+                            break;
+                        }
+                        case "meter":
+                        {
+                            float x = ind;
+                            Color barC = r.Muted ? Palette.Alpha(muted, 150) : (dark ? Color.FromArgb(255, 148, 163, 184) : Color.FromArgb(255, 100, 116, 139));
+                            // Typographic measuring and drawing, so the label, bar and value sit at exact gaps.
+                            using (StringFormat typo = new StringFormat(StringFormat.GenericTypographic))
+                            {
+                                typo.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces; typo.LineAlignment = StringAlignment.Center;
+                                foreach (Meter mt in Meters(r.M))
+                                {
+                                    float lw = g.MeasureString(mt.Label, sf, PointF.Empty, typo).Width;
+                                    g.DrawString(mt.Label, sf, mb, new RectangleF(x, y, lw + 2, rh), typo);
+                                    x += lw + 6 * scale;
+                                    if (mt.Pct.HasValue)
+                                    {
+                                        float bw = 36 * scale, bh = 4 * scale, by = y + (rh - bh) / 2f + 0.5f * scale;
+                                        Fill(g, Palette.Track(dark), new RectangleF(x, by, bw, bh), bh / 2);
+                                        double v = Math.Max(0, Math.Min(100, mt.Pct.Value));
+                                        // Yellow at the problem threshold (RAM and disks; CPU load is never a problem).
+                                        Color fc = v >= Rules.FullPercent && mt.Label != "CPU" && !r.Muted ? Palette.Dot("yellow") : barC;
+                                        if (v > 0) Fill(g, fc, new RectangleF(x, by, Math.Max(bh, (float)(bw * v / 100)), bh), bh / 2);
+                                        x += bw + 6 * scale;
+                                    }
+                                    float vw = g.MeasureString(mt.Value, f, PointF.Empty, typo).Width;
+                                    g.DrawString(mt.Value, f, r.Muted ? mb : tb, new RectangleF(x, y, vw + 2, rh), typo);
+                                    x += vw;
+                                    if (mt.Suffix.Length > 0) { float xw = g.MeasureString(mt.Suffix, sf, PointF.Empty, typo).Width; g.DrawString(mt.Suffix, sf, mb, new RectangleF(x, y + 0.5f * scale, xw + 2, rh), typo); x += xw; }
+                                    x += 16 * scale;
+                                }
+                            }
+                            if (r.Right.Length > 0 && x < right) g.DrawString(r.Right, sf, mb, new RectangleF(x - 3 * scale, y + 0.5f * scale, right - x + 3 * scale, rh), one);
                             break;
                         }
                         case "warn":
+                            Callout(g, r.Level, new RectangleF(ind - 6 * scale, y + 2 * scale, right - ind + 6 * scale, rh - 4 * scale), r.Left, f, one, dark, scale);
+                            break;
+                        case "alert":
+                            Callout(g, r.Level, new RectangleF(pad, y + 2 * scale, w - pad * 2, rh - 6 * scale), r.Left, f, one, dark, scale);
+                            break;
+                        case "foot":
                         {
-                            Dot(g, r.Level, pad + ind + 3 * scale, y + rh / 2f, 6 * scale, false);
-                            using (SolidBrush wb = new SolidBrush(Palette.Ink(r.Level, dark))) g.DrawString(r.Left, f, wb, new RectangleF(pad + ind + 11 * scale, y, inner - ind - 11 * scale, rh), one);
+                            float rw = g.MeasureString(r.Right, sf).Width + 4 * scale;
+                            g.DrawString(r.Left, sf, mb, new RectangleF(pad, y, w - pad * 2 - rw, rh), one);
+                            g.DrawString(r.Right, sf, mb, new RectangleF(w - pad - rw, y, rw, rh), far);
                             break;
                         }
-                        case "foot":
-                            g.DrawString(r.Left, sf, mb, full, one);
+                        case "gap": case "tstart": case "tend":
                             break;
                         default:
                         {
-                            float x = pad + (r.Kind == "sess" ? ind + 10 * scale : r.Kind == "step" ? ind + 24 * scale : ind);
+                            float x = r.Kind == "sess" ? ind + 12 * scale : r.Kind == "step" ? ind + 24 * scale : ind;
                             Font font = r.Kind == "step" ? sf : f;
-                            float rw = r.Right.Length > 0 ? Math.Min(inner * 0.3f, g.MeasureString(r.Right, sf).Width + 4 * scale) : 0;
-                            if (r.Kind == "sess" && r.Level.Length > 0) Dot(g, r.Level, x - 7 * scale, y + rh / 2f, 5 * scale, false);
+                            float bar = r.Kind == "step" && r.Total > 0 ? 36 * scale : 0;
+                            float rw = r.Right.Length > 0 ? Math.Min((right - ind) * 0.34f, g.MeasureString(r.Right, sf).Width + 4 * scale) : 0;
+                            if (r.Kind == "sess" && r.Level.Length > 0) Dot(g, r.Level, x - 8 * scale, y + rh / 2f, 6 * scale, scale);
                             string left = r.Kind == "step" && r.Right.Length > 0 ? "→ " + r.Left : r.Left;
-                            g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y, w - pad - rw - x, rh), one);
-                            if (rw > 0) g.DrawString(r.Right, sf, mb, new RectangleF(w - pad - rw, y, rw, rh), far);
+                            g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y, right - rw - bar - x - (bar > 0 ? 8 * scale : 0), rh), one);
+                            if (rw > 0) g.DrawString(r.Right, sf, mb, new RectangleF(right - rw, y, rw, rh), far);
+                            if (bar > 0)
+                            {
+                                // The task list's progress as a bar before its "k/n done".
+                                float bh = 4 * scale, bx = right - rw - bar - 4 * scale, by = y + (rh - bh) / 2f;
+                                Fill(g, Palette.Track(dark), new RectangleF(bx, by, bar, bh), bh / 2);
+                                float frac = Math.Max(0, Math.Min(1, r.Done / (float)r.Total));
+                                if (frac > 0) Fill(g, Palette.Dot("green"), new RectangleF(bx, by, Math.Max(bh, bar * frac), bh), bh / 2);
+                            }
                             break;
                         }
                     }
@@ -1680,7 +1987,7 @@ if ($auth) {
             outside.Interval = 50; outside.Tick += OutsideTick;
         }
 
-        static Snapshot Placeholder()
+        internal static Snapshot Placeholder()
         {
             Snapshot s = new Snapshot(); s.Machines = Machine.All(); s.At = DateTimeOffset.Now; s.OlympusOk = true;
             // Until the first round ends: this PC is up (idle), the others are not reachable yet (offline).
@@ -1993,20 +2300,20 @@ if ($auth) {
         void ShowMenu(int at)
         {
             Machine m = at >= 0 && at < shown.Machines.Count ? shown.Machines[at] : null;
-            ContextMenuStrip menu = new ContextMenuStrip();
-            menu.ShowImageMargin = false;
+            ContextMenuStrip menu = BuildMenu(dark, scale,
+                delegate { collector.RefreshNow(); if (card.Shown2) ShowCard(); },
+                delegate { try { Process.Start(OlympusMachines); } catch { } },
+                delegate { Open(File.Exists(Log.FilePath) ? Log.FilePath : Log.Dir); },
+                delegate { cfg.OffsetFromRight = -1; cfg.Save(); Housekeep(); },
+                delegate { Quit(); });
             if (m != null && !string.IsNullOrEmpty(m.Alias))
             {
                 string alias = m.Alias;
-                menu.Items.Add(MenuLabels(m)[0], null, delegate { OpenTerminal(alias); });
-                menu.Items.Add(new ToolStripSeparator());
+                ToolStripItem t = new ToolStripMenuItem(MenuLabels(m)[0], null, delegate { OpenTerminal(alias); });
+                t.Padding = menu.Items[0].Padding;
+                menu.Items.Insert(0, t);
+                menu.Items.Insert(1, new ToolStripSeparator());
             }
-            menu.Items.Add("Refresh now", null, delegate { collector.RefreshNow(); if (card.Shown2) ShowCard(); });
-            menu.Items.Add("Open Olympus Machines", null, delegate { try { Process.Start(OlympusMachines); } catch { } });
-            menu.Items.Add("Open the log", null, delegate { Open(File.Exists(Log.FilePath) ? Log.FilePath : Log.Dir); });
-            menu.Items.Add("Reset position", null, delegate { cfg.OffsetFromRight = -1; cfg.Save(); Housekeep(); });
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Close until the next sign-in", null, delegate { Quit(); });
             menu.Closed += delegate { menuOpen = false; menuClosed = DateTime.UtcNow; menu.Dispose(); };
             menuOpen = true;
             menu.Show(Cursor.Position);
@@ -2017,6 +2324,32 @@ if ($auth) {
         {
             try { Process.Start(new ProcessStartInfo("wt.exe", "ssh " + alias) { UseShellExecute = true }); return; } catch { }
             try { Process.Start(new ProcessStartInfo("cmd.exe", "/k ssh " + alias) { UseShellExecute = true }); } catch { }
+        }
+
+        // The menu in the widget's theme: the card's colours, Segoe UI at the taskbar's scale, roomier items and
+        // Windows 11's rounded corners. --render-sample draws it with no handlers.
+        internal static ContextMenuStrip BuildMenu(bool dark, float scale, EventHandler refresh, EventHandler olympus, EventHandler log, EventHandler reset, EventHandler close)
+        {
+            ContextMenuStrip menu = new ContextMenuStrip();
+            menu.ShowImageMargin = false;
+            menu.Renderer = new MenuRenderer(dark);
+            menu.BackColor = Palette.Tile(dark); menu.ForeColor = Palette.Text(dark);
+            menu.Font = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+            menu.Padding = new Padding(0, (int)Math.Round(4 * scale), 0, (int)Math.Round(4 * scale));
+            menu.Items.Add("Refresh now", null, refresh);
+            menu.Items.Add("Open Olympus Machines", null, olympus);
+            menu.Items.Add("Open the log", null, log);
+            menu.Items.Add("Reset position", null, reset);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Close until the next sign-in", null, close);
+            foreach (ToolStripItem it in menu.Items)
+                if (!(it is ToolStripSeparator)) it.Padding = new Padding((int)Math.Round(6 * scale), (int)Math.Round(5 * scale), (int)Math.Round(14 * scale), (int)Math.Round(5 * scale));
+            menu.HandleCreated += delegate
+            {
+                int round = 3;   // DWMWCP_ROUNDSMALL; ignored before Windows 11
+                try { Native.DwmSetWindowAttribute(menu.Handle, 33, ref round, 4); } catch { }
+            };
+            return menu;
         }
 
         static void Open(string target)
@@ -2114,7 +2447,7 @@ if ($auth) {
             Action<string, List<Row>> dump = delegate(string name, List<Row> rows)
             {
                 sb.Append("## " + name + "\n");
-                foreach (Row r in rows) if (r.Kind != "div") sb.Append(r.Kind + " | " + r.Left + (r.Right.Length > 0 ? " | " + r.Right : "") + "\n");
+                foreach (Row r in rows) if (r.Kind != "div" && r.Kind != "gap" && r.Kind != "strip" && r.Kind != "tstart" && r.Kind != "tend") sb.Append(r.Kind + " | " + r.Left + (r.Right.Length > 0 ? " | " + r.Right : "") + "\n");
             };
             dump("focus Zeus", Painter.CardRows(s, 99, false, 0, false, now));
             dump("focus Poseidon, pinned", Painter.CardRows(s, 99, true, 2, false, now));
@@ -2128,10 +2461,8 @@ if ($auth) {
             sb.Append("cells: " + string.Join(" ", hits.ToArray()) + "\n");
             foreach (float sc in new float[] { 1f, 1.25f })
                 using (Bitmap pb = Painter.Pill(s.Machines, true, sc, false))
-                using (Font lf = new Font("Segoe UI", 10f * sc, FontStyle.Regular, GraphicsUnit.Pixel))
-                using (Font cf = new Font("Segoe UI Semibold", 10f * sc, FontStyle.Regular, GraphicsUnit.Pixel))
                 {
-                    Painter.PillLayout lay = Painter.LayOut(s.Machines, sc, lf, cf);
+                    Painter.PillLayout lay = Painter.LayOut(s.Machines, sc);
                     bool inside = true; for (int i = 0; i + 1 < lay.Ends.Length; i++) inside &= lay.Ends[i] > lay.CodeX[i] + lay.CodeWidth[i] && lay.Ends[i] < lay.DotX[i + 1];
                     sb.Append("pill layout at " + sc.ToString(CultureInfo.InvariantCulture) + ": width matches drawn pill " + (lay.W == pb.Width ? "yes" : "no") + ", cell edges between codes " + (inside ? "yes" : "no") + "\n");
                 }
@@ -2176,13 +2507,84 @@ if ($auth) {
             Directory.CreateDirectory(dir);
             Snapshot s = new Collector().Collect(null);
             Collector.Save(s, Path.Combine(dir, "status.json"));
+            Draw(s, dir);
+            return 0;
+        }
+
+        // The pill (plain and hovered) and the card, dark and light, at the owner's 2 screens: the laptop (125 %, so
+        // scale 1.25, a 960 px tall work area) and the monitor (100 %, scale 1, 1440 px tall).
+        static void Draw(Snapshot s, string dir)
+        {
+            foreach (float scale in new float[] { 1.25f, 1f })
+                foreach (bool dark in new bool[] { true, false })
+                {
+                    string t = (scale == 1f ? "monitor-" : "laptop-") + (dark ? "dark" : "light");
+                    int maxH = (int)((scale == 1f ? 1440 - 48 : 960 - 48) * scale) - 12;
+                    using (Bitmap b = Painter.Pill(s.Machines, dark, scale, false)) b.Save(Path.Combine(dir, "pill-" + t + ".png"));
+                    using (Bitmap b = Painter.Pill(s.Machines, dark, scale, true)) b.Save(Path.Combine(dir, "pill-hover-" + t + ".png"));
+                    using (Bitmap b = Painter.Card(s, false, dark, scale, maxH)) b.Save(Path.Combine(dir, "card-" + t + ".png"));
+                }
+        }
+
+        // Only for the sample: the first-run state (before the first round ends), a card squeezed by a short screen
+        // and the right-click menu.
+        static void DrawExtras(string dir)
+        {
+            Snapshot first = Widget.Placeholder();
             foreach (bool dark in new bool[] { true, false })
             {
                 string t = dark ? "dark" : "light";
-                using (Bitmap b = Painter.Pill(s.Machines, dark, 1.25f, false)) b.Save(Path.Combine(dir, "pill-" + t + ".png"));
-                using (Bitmap b = Painter.Card(s, false, dark, 1.25f, 1140)) b.Save(Path.Combine(dir, "card-" + t + ".png"));
+                using (Bitmap b = Painter.Pill(first.Machines, dark, 1.25f, false)) b.Save(Path.Combine(dir, "first-run-pill-laptop-" + t + ".png"));
+                using (Bitmap b = Painter.Card(first, false, dark, 1.25f, 1128)) b.Save(Path.Combine(dir, "first-run-card-laptop-" + t + ".png"));
+                using (Bitmap b = Painter.Card(Sample(), true, dark, 1.25f, 640)) b.Save(Path.Combine(dir, "squeezed-card-laptop-" + t + ".png"));
+                foreach (float scale in new float[] { 1.25f, 1f })
+                    using (ContextMenuStrip menu = Widget.BuildMenu(dark, scale, null, null, null, null, null))
+                    {
+                        Size sz = menu.GetPreferredSize(Size.Empty);
+                        menu.Size = sz;
+                        menu.Items[1].Select();   // shows the hover highlight on the second item
+                        using (Bitmap b = new Bitmap(sz.Width, sz.Height))
+                        {
+                            menu.DrawToBitmap(b, new Rectangle(Point.Empty, sz));
+                            b.Save(Path.Combine(dir, "menu-" + (scale == 1f ? "monitor-" : "laptop-") + t + ".png"));
+                        }
+                    }
             }
-            return 0;
+        }
+
+        // --render-sample <dir>: the same images from fixed sample data that shows every state: working (a session, and
+        // a claude -p run), idle with a stale heartbeat and a signed-out gh, offline (ssh failed) and offline (not
+        // checked yet), with Olympus not answering. Needs no network.
+        public static Snapshot Sample()
+        {
+            DateTimeOffset now = new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
+            Snapshot s = new Snapshot(); s.Machines = Machine.All(); s.At = now; s.OlympusOk = false; s.OlympusError = "timed out";
+            foreach (Machine m in s.Machines)
+            {
+                m.HbKnown = true; m.Hb = true; m.LastSeen = now.AddMinutes(-2); m.ProbeOk = true; m.GhExit = 0; m.ClaudeIn = true;
+                m.Cpu = 23; m.MemTotal = 34359738368; m.MemUsed = 17179869184; m.Disks.Add(new double[] { 300e9, 1000e9 });
+                m.OnAc = true; m.Uptime = 2 * 86400; m.ClaudeProcs = 1; m.Headless = 0; m.DockerState = "not_installed";
+            }
+            Machine ze = s.Machines[0], ha = s.Machines[1], po = s.Machines[2], he = s.Machines[3], ar = s.Machines[4];
+            ze.ClaudeProcs = 4; ze.Battery = 80; ze.DockerState = "running"; ze.Containers = 5; ze.DockerRunners = 3; ze.DockerRunnersUp = 3;
+            ze.CiKnown = true; ze.CiTotal = 4; ze.CiOnline = 4; ze.CiBusy = 1; ze.CiBusyNames.Add("runner-1");
+            ze.Sessions.Add(SampleSession("demo-app", "Demo app · sample session", "Run the sample checks", 2, 6, 0.4, 2));
+            ze.Sessions.Add(SampleSession("website", "Website · sample session", "", 0, 0, 3, 0));
+            ha.Headless = 1; ha.Cpu = 71;
+            ha.Sessions.Add(SampleSession("demo-api", "Demo API · sample run", "Write the sample report", 4, 9, 1, 1));
+            po.LastSeen = now.AddMinutes(-9); po.GhExit = 1; po.Disks[0] = new double[] { 930e9, 1000e9 };
+            // A failed probe leaves no session data; the sign-in results stay from the last check.
+            he.ProbeOk = false; he.ProbeError = "Connection timed out"; he.ClaudeProcs = null; he.Headless = null;
+            ar.ProbeOk = null; ar.HbKnown = false; ar.Hb = false; ar.ClaudeProcs = null; ar.Headless = null; ar.GhExit = null; ar.ClaudeIn = null;
+            foreach (Machine m in s.Machines) Rules.Classify(m, now);
+            return s;
+        }
+
+        static SessionInfo SampleSession(string project, string title, string step, int done, int total, double age, int agents)
+        {
+            SessionInfo x = new SessionInfo(); x.Project = project; x.Title = title; x.Entry = "claude-desktop";
+            x.HasPlan = total > 0; x.Step = step; x.Done = done; x.Total = total; x.AgeMinutes = age; x.Agents = agents;
+            return x;
         }
 
         [STAThread]
@@ -2193,6 +2595,7 @@ if ($auth) {
             if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
             if (args.Length == 2 && args[0] == "--test-ux") return TestUx(args[1]);
             if (args.Length == 2 && args[0] == "--render-focus") return RenderFocus(args[1]);
+            if (args.Length == 2 && args[0] == "--render-sample") { Directory.CreateDirectory(args[1]); Snapshot s = Sample(); Collector.Save(s, Path.Combine(args[1], "status.json")); Draw(s, args[1]); DrawExtras(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--test-probe")
             {
                 // The ssh command lines for the Windows probe: cmd.exe on the far side refuses more than 8191 characters.
