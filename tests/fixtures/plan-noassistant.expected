@@ -3,3 +3,4 @@ project=home
 assistant=no
 step=
 done=0/0
+prompt=hi

@@ -17,6 +17,7 @@ warn | GitHub CLI (gh) is signed out
 head | Helios | offline · seen just now
 warn | Offline: ssh failed (Connection timed out)
 head | Ares | idle · seen just now
+button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
 ## focus Poseidon, pinned
 title | Machines | 1 working · 3 idle · 1 offline
@@ -31,6 +32,7 @@ text | gh: signed out
 head | Helios | offline · seen just now
 warn | Offline: ssh failed (Connection timed out)
 head | Ares | idle · seen just now
+button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · pinned · right-click for the menu
 ## all, cap 2
 title | Machines | 1 working · 3 idle · 1 offline
@@ -60,14 +62,110 @@ head | Ares | idle · seen just now
 meter | 
 text | Claude Code: signed in · no active session · 1 process
 text | gh: signed in
+button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · click to pin · right-click for the menu
 checking: Checking now… · last update hh:mm · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
 old: Updated hh:mm (7 min ago) · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
-menu ZE: Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
-menu HA: Open a terminal on Hades / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
-menu PO: Open a terminal on Poseidon / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
-menu HE: Open a terminal on Helios / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
-menu AR: Open a terminal on Ares / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
+menu ZE: Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
+menu HA: Open a terminal on Hades / Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
+menu PO: Open a terminal on Poseidon / Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
+menu HE: Open a terminal on Helios / Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
+menu AR: Open a terminal on Ares / Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
+work parse: ok True, runs 1, run 2026-11-23-01-07-0708 running 26/32 left 1 h 20 min, next task 27 "Add the export test", headless 70.2;62.1, containers 2, prompt Fix the login bug, key [hidden]
+work parse cut off: ok False, runs 1, error the work check's answer was cut off
+command prompt: /my-work-hours mixed until hh:mm go api
+details button at 1.25: inside the card
+details window at 1.25: picture fits the width yes, taller than the view yes, scrolls yes; after a resize: picture fits the width yes, taller than the view yes, scrolls yes
+details button at 1: inside the card
+details window at 1: picture fits the width yes, taller than the view yes, scrolls yes; after a resize: picture fits the width yes, taller than the view yes, scrolls yes
+## details
+title | All work
+head | Zeus | working · seen just now
+meter | 
+sect | Claude Code sessions | 6
+sess | p1 | 1 min ago
+prompt | Last prompt: “prompt for p1”
+step | Run the checks | 2/5 done
+sess | p2 (automated) | 2 min ago
+prompt | Last prompt: “prompt for p2”
+step | no task list
+sess | p3 | 3 min ago
+prompt | Last prompt: “prompt for p3”
+step | no task list
+sess | p4 | 4 min ago
+prompt | Last prompt: “prompt for p4”
+step | no task list
+sess | p5 | 5 min ago
+prompt | Last prompt: “prompt for p5”
+step | no task list
+sess | p6 | 6 min ago
+prompt | Last prompt: “prompt for p6”
+step | no task list
+sect | claude -p and work-hours runs | 0 claude -p runs
+text | Collecting work-hours runs, run times and containers…
+sect | CI runners and containers | runner list unavailable
+text | GitHub runners: list unavailable
+text | Docker: unknown (no heartbeat)
+sect | Sign-in and processes
+text | Claude Code: signed in · 6 active sessions · 1 process
+text | GitHub CLI (gh): signed in
+head | Hades | idle · seen just now
+meter | 
+sect | Claude Code sessions | 1
+sess | api (automated) | 1 min ago
+prompt | Last prompt: “Fix the login bug, key [hidden]”
+step | no task list
+sect | claude -p and work-hours runs | 2 claude -p runs · 1 work-hours run
+sess | claude -p run | running 1 h 10 min
+sess | claude -p run | running 1 h 02 min
+sess | work-hours run 2026-11-23-01-07-0708 · running | 26/32 tasks · 1 h 20 min left
+prompt | Next: task 27 "Add the export test"
+step | 4 h 10 min of 5.5 h worked | 26/32 done
+sect | CI runners and containers | runner list unavailable · 2 containers running
+text | GitHub runners: list unavailable
+text | Docker: unknown (no heartbeat)
+sess | hades-01 | Up 3 hours
+sess | old-db | Exited (0) 2 days ago
+sect | Sign-in and processes
+text | Claude Code: signed in · 1 active session · 1 claude -p run · 1 process
+text | GitHub CLI (gh): signed in
+head | Poseidon | idle · seen just now
+warn | GitHub CLI (gh) is signed out
+meter | 
+sect | Claude Code sessions | 0
+text | None active in the last 15 min
+sect | claude -p and work-hours runs | 0 claude -p runs
+warn | Work check failed: the work check's answer was cut off
+sect | CI runners and containers | runner list unavailable
+text | GitHub runners: list unavailable
+text | Docker: unknown (no heartbeat)
+sect | Sign-in and processes
+text | Claude Code: signed in · no active session · 1 process
+text | GitHub CLI (gh): signed out
+head | Helios | offline · seen just now
+warn | Offline: ssh failed (Connection timed out)
+meter | 
+sect | Claude Code sessions | unknown while offline
+sect | claude -p and work-hours runs | unknown while offline
+sect | CI runners and containers | runner list unavailable
+text | GitHub runners: list unavailable
+text | Docker: unknown (no heartbeat)
+sect | Sign-in and processes
+text | Claude Code: signed in · sessions unknown · 1 process
+text | GitHub CLI (gh): signed in
+head | Ares | idle · seen just now
+meter | 
+sect | Claude Code sessions | 0
+text | None active in the last 15 min
+sect | claude -p and work-hours runs | 0 claude -p runs
+text | Collecting work-hours runs, run times and containers…
+sect | CI runners and containers | runner list unavailable
+text | GitHub runners: list unavailable
+text | Docker: unknown (no heartbeat)
+sect | Sign-in and processes
+text | Claude Code: signed in · no active session · 1 process
+text | GitHub CLI (gh): signed in
+foot | Updated hh:mm · every 60 s while this view is open · scroll for more
 cells: ZE ZE HA AR AR
 pill layout at 1: width matches drawn pill yes, cell edges between codes yes
 pill layout at 1.25: width matches drawn pill yes, cell edges between codes yes

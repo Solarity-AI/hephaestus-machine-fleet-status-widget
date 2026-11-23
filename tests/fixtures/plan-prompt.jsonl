@@ -1,0 +1,9 @@
+{"type":"custom-title","customTitle":"Prompt check","sessionId":"s9"}
+{"parentUuid":null,"isSidechain":false,"cwd":"D:\Work\Demo","entrypoint":"claude-desktop","type":"user","message":{"role":"user","content":"first prompt, replaced later"}}
+{"parentUuid":"a","isSidechain":false,"cwd":"D:\Work\Demo","entrypoint":"claude-desktop","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]}}
+{"parentUuid":"b","isSidechain":false,"cwd":"D:\Work\Demo","entrypoint":"claude-desktop","type":"user","message":{"role":"user","content":[{"type":"text","text":"Deploy   the app\nwith Bearer abc123 key ZmFrZWZha2VmYWtlZmFrZWZha2VmYWtlZmFrZWZha2U and password=hunter2 now"}]}}
+{"parentUuid":"c","isSidechain":false,"cwd":"D:\Work\Demo","entrypoint":"claude-desktop","type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"tool output, not a prompt"}]}}
+{"parentUuid":"d","isSidechain":false,"cwd":"D:\Work\Demo","entrypoint":"claude-desktop","type":"user","message":{"role":"user","content":"Stop hook feedback: write the handoff"}}
+{"parentUuid":"e","isSidechain":false,"isMeta":true,"cwd":"D:\Work\Demo","entrypoint":"claude-desktop","type":"user","message":{"role":"user","content":"meta line, not a prompt"}}
+{"parentUuid":"f","isSidechain":false,"cwd":"D:\Work\Demo","entrypoint":"claude-desktop","type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>"}}
+{"parentUuid":"g","isSidechain":true,"cwd":"D:\Work\Demo","entrypoint":"claude-desktop","type":"user","message":{"role":"user","content":"subagent brief, not a prompt"}}

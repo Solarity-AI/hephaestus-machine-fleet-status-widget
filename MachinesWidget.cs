@@ -207,7 +207,7 @@ namespace MachinesWidget
     // ------------------------------------------------------------------ reads one Claude Code transcript, line by line
     internal sealed class SessionParser
     {
-        public string CustomTitle, OtherTitle, Cwd, Entry;
+        public string CustomTitle, OtherTitle, Cwd, Entry, LastPrompt;
         public bool HasAssistant;
         public readonly Plan Plan = new Plan();
         readonly HashSet<string> seen = new HashSet<string>();
@@ -230,6 +230,8 @@ namespace MachinesWidget
             int ci = line.LastIndexOf("\"cwd\":\"", StringComparison.Ordinal);
             if (ci >= 0) { string c = J.StringAt(line, ci + 6); if (!string.IsNullOrEmpty(c)) Cwd = c; }
             if (Entry == null) { int ei = line.IndexOf("\"entrypoint\":\"", StringComparison.Ordinal); if (ei >= 0) Entry = J.StringAt(line, ei + 13); }
+            // The owner's last typed prompt (tool results, hook feedback and other injected lines are skipped).
+            if (line.IndexOf("\"type\":\"user\"", StringComparison.Ordinal) >= 0 && line.IndexOf("\"type\":\"assistant\"", StringComparison.Ordinal) < 0) { string pr = Prompts.Of(line); if (pr != null) LastPrompt = pr; return; }
             if (line.IndexOf("\"type\":\"assistant\"", StringComparison.Ordinal) < 0) return;
             HasAssistant = true;
             if (line.Length > 400000) return;
@@ -256,7 +258,7 @@ namespace MachinesWidget
 
     internal sealed class SessionInfo
     {
-        public string Project = "", Title = "", Entry = "", Step = "", File = "";
+        public string Project = "", Title = "", Entry = "", Step = "", File = "", Prompt = "";
         public int Done, Total, Agents;
         public double AgeMinutes;
         public bool HasPlan;
@@ -265,7 +267,7 @@ namespace MachinesWidget
         {
             SessionInfo s = new SessionInfo();
             s.File = file; s.AgeMinutes = Math.Max(0, ageMinutes); s.Agents = agents;
-            s.Project = ProjectName(p.Cwd, file); s.Title = p.Title; s.Entry = p.Entry ?? "";
+            s.Project = ProjectName(p.Cwd, file); s.Title = p.Title; s.Entry = p.Entry ?? ""; s.Prompt = p.LastPrompt ?? "";
             s.HasPlan = p.Plan.Seen && p.Plan.Total > 0;
             s.Done = p.Plan.Done; s.Total = p.Plan.Total;
             string cur = p.Plan.Current;
@@ -296,6 +298,173 @@ namespace MachinesWidget
         static string Last(string path) { int i = path.LastIndexOf('/'); return i >= 0 ? path.Substring(i + 1) : path; }
     }
 
+    // ------------------------------------------------------------------ the owner's last prompt in a session
+    internal static class Prompts
+    {
+        public const int MaxLength = 300;
+        // Text Claude Code or a hook puts into the user's turn, not something the owner typed.
+        static readonly string[] Injected = { "<", "Stop hook feedback", "[Request interrupted", "[Your previous response", "Caveat:", "This session is being continued", "Base directory for this skill" };
+
+        // The prompt text of a transcript's user line, cleaned and masked; null for tool results, meta and injected
+        // lines. Works on a line the probe cut short (its JSON then does not parse) by reading the string loosely.
+        public static string Of(string line)
+        {
+            // A line a tail cut into starts mid-way: never read as a prompt.
+            if (!line.StartsWith("{", StringComparison.Ordinal)) return null;
+            if (line.IndexOf("\"tool_use_id\"", StringComparison.Ordinal) >= 0 || line.IndexOf("\"isMeta\":true", StringComparison.Ordinal) >= 0
+                || line.IndexOf("\"isSidechain\":true", StringComparison.Ordinal) >= 0) return null;
+            string text = null;
+            object o = line.Length < 300000 ? J.Parse(line) : null;
+            if (o != null)
+            {
+                if (J.Str(J.Get(o, "type")) != "user") return null;
+                object c = J.At(o, "message", "content");
+                text = c as string;
+                if (text == null)
+                {
+                    StringBuilder sb = new StringBuilder();
+                    foreach (object b in J.Arr(c))
+                    {
+                        string t = J.Str(J.Get(b, "text"));
+                        if (J.Str(J.Get(b, "type")) != "text" || t == null || t.TrimStart().StartsWith("<", StringComparison.Ordinal)) continue;
+                        if (sb.Length > 0) sb.Append(' ');
+                        sb.Append(t);
+                    }
+                    text = sb.ToString();
+                }
+            }
+            else text = Loose(line, "\"content\":\"") ?? Loose(line, "\"type\":\"text\",\"text\":\"");
+            return Clean(text);
+        }
+
+        // A JSON string's text from just after its opening quote, up to its closing quote or the end of the line.
+        static string Loose(string line, string key)
+        {
+            int i = line.IndexOf(key, StringComparison.Ordinal);
+            if (i < 0) return null;
+            StringBuilder sb = new StringBuilder();
+            for (i += key.Length; i < line.Length && sb.Length < 4000; i++)
+            {
+                char ch = line[i];
+                if (ch == '"') break;
+                if (ch != '\\' || i + 1 >= line.Length) { sb.Append(ch); continue; }
+                char e = line[++i];
+                if (e == 'n' || e == 'r' || e == 't') sb.Append(' ');
+                else if (e == 'u' && i + 4 < line.Length) { int cp; if (int.TryParse(line.Substring(i + 1, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out cp)) sb.Append((char)cp); i += 4; }
+                else sb.Append(e);
+            }
+            return sb.ToString();
+        }
+
+        static readonly Regex Command = new Regex("^<command-message>.*?<command-name>(/[^<]+)</command-name>");
+        static readonly Regex Args = new Regex("<command-args>(.*?)</command-args>");
+
+        public static string Clean(string text)
+        {
+            if (text == null) return null;
+            string t = Regex.Replace(text, "\\s+", " ").Trim();
+            if (t.Length == 0) return null;
+            // A slash command the owner typed is stored as tags: show it as typed ("/my-work-hours mixed 6 go").
+            Match cmd = Command.Match(t);
+            if (cmd.Success) t = (cmd.Groups[1].Value.Trim() + " " + Args.Match(t).Groups[1].Value.Trim()).Trim();
+            foreach (string p in Injected) if (t.StartsWith(p, StringComparison.Ordinal)) return null;
+            t = Mask(t);
+            return t.Length > MaxLength ? t.Substring(0, MaxLength - 1) + "…" : t;
+        }
+
+        // Token shapes are hidden before a prompt reaches the screen or status.json.
+        static readonly Regex[] Secret = {
+            new Regex("(?i)\\bbearer\\s+\\S+"),
+            new Regex("(?i)\\b(password|passwd|pwd|token|secret|api[_-]?key)\\s*[:=]\\s*\\S+"),
+            new Regex("\\b(gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|sk-[A-Za-z0-9_\\-]{16,}|omcp_\\S+|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,})"),
+            new Regex("[A-Za-z0-9+/_\\-]{40,}={0,2}") };
+
+        public static string Mask(string t)
+        {
+            t = Secret[0].Replace(t, "Bearer [hidden]");
+            t = Secret[1].Replace(t, "$1=[hidden]");
+            t = Secret[2].Replace(t, "[hidden]");
+            return Secret[3].Replace(t, "[hidden]");
+        }
+    }
+
+    // ------------------------------------------------------------------ everything a machine is running (extended view)
+    internal sealed class WorkRun { public string Id = "", Status = "", Worked = "", Hours = "", Left = "", Next = ""; public int Done, Total; }
+
+    // Collected only while the extended view is open: work-hours runs, how long each `claude -p` run has been going,
+    // and the Docker containers; the last prompts land on the sessions themselves.
+    internal sealed class WorkInfo
+    {
+        public List<WorkRun> Runs = new List<WorkRun>();
+        public List<double> HeadlessMinutes = new List<double>();
+        public List<string[]> Containers = new List<string[]>();   // name, status
+        public bool Ok;
+        public string Error = "";
+
+        // Line 1 of `work-hours.js status <id>`: "Run <id> · <status> · <worked> of <h> h worked[, <left> left (hard
+        // end ...)] · <done>/<total> tasks done".
+        static readonly Regex RunLine = new Regex("^Run (\\S+) · (\\S+) · (.+?) of ([0-9.]+) h worked(?:, (.+?) left(?: \\(hard end .*?\\))?)? · (\\d+)/(\\d+) tasks done");
+
+        public static WorkRun ParseRun(string line)
+        {
+            Match x = RunLine.Match(line ?? "");
+            if (!x.Success) return null;
+            WorkRun r = new WorkRun();
+            r.Id = x.Groups[1].Value; r.Status = x.Groups[2].Value; r.Worked = x.Groups[3].Value; r.Hours = x.Groups[4].Value;
+            r.Left = x.Groups[5].Success ? x.Groups[5].Value : "";
+            r.Done = int.Parse(x.Groups[6].Value, CultureInfo.InvariantCulture); r.Total = int.Parse(x.Groups[7].Value, CultureInfo.InvariantCulture);
+            return r;
+        }
+
+        // Seconds ("4210", Windows) or ps's elapsed time ("[[dd-]hh:]mm:ss", Linux and macOS), as minutes.
+        public static double? Minutes(string s)
+        {
+            s = (s ?? "").Trim(); double v;
+            if (s.IndexOf(':') < 0) return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v / 60 : (double?)null;
+            int days = 0, dash = s.IndexOf('-');
+            if (dash > 0) { if (!int.TryParse(s.Substring(0, dash), out days)) return null; s = s.Substring(dash + 1); }
+            string[] p = s.Split(':'); double sec = 0;
+            foreach (string part in p) { int n; if (!int.TryParse(part, out n)) return null; sec = sec * 60 + n; }
+            return days * 1440 + sec / 60;
+        }
+
+        // The work lines of a probe's answer: @@WSESS <session file> then its last user lines, @@WRUN <status line 1>,
+        // @@WNEXT <its "Next:" line>, @@WHEAD <elapsed>, @@WDOCK <name>|<status>, @@WEND. Last prompts found under
+        // @@WSESS go to the matching session.
+        public static WorkInfo Parse(string output, List<SessionInfo> sessions)
+        {
+            WorkInfo w = new WorkInfo();
+            SessionParser cur = null; string key = null;
+            Action flush = delegate
+            {
+                if (cur != null && cur.LastPrompt != null)
+                    foreach (SessionInfo s in sessions) if (s.File == key) s.Prompt = cur.LastPrompt;
+                cur = null;
+            };
+            foreach (string raw in (output ?? "").Split('\n'))
+            {
+                string line = raw.TrimEnd('\r');
+                if (!line.StartsWith("@@", StringComparison.Ordinal)) { if (cur != null) cur.Feed(line); continue; }
+                int sp = line.IndexOf(' ');
+                string tag = sp < 0 ? line : line.Substring(0, sp), rest = sp < 0 ? "" : line.Substring(sp + 1).Trim();
+                if (tag.StartsWith("@@W", StringComparison.Ordinal)) flush();
+                switch (tag)
+                {
+                    case "@@WSESS": cur = new SessionParser(); key = rest; break;
+                    case "@@WRUN": { WorkRun r = ParseRun(rest); if (r != null) w.Runs.Add(r); break; }
+                    case "@@WNEXT": if (w.Runs.Count > 0) w.Runs[w.Runs.Count - 1].Next = rest.StartsWith("Next: ", StringComparison.Ordinal) ? rest.Substring(6) : rest; break;
+                    case "@@WHEAD": { double? m = Minutes(rest); if (m.HasValue) w.HeadlessMinutes.Add(m.Value); break; }
+                    case "@@WDOCK": { string[] p = rest.Split(new char[] { '|' }, 2); if (p[0].Length > 0) w.Containers.Add(new string[] { p[0], p.Length > 1 ? p[1] : "" }); break; }
+                    case "@@WEND": w.Ok = true; break;
+                }
+            }
+            flush();
+            w.HeadlessMinutes.Sort(); w.HeadlessMinutes.Reverse();
+            if (!w.Ok) w.Error = "the work check's answer was cut off";
+            return w;
+        }
+    }
+
     // ------------------------------------------------------------------ one machine: what it is and what was found
     internal sealed class Machine
     {
@@ -317,6 +486,7 @@ namespace MachinesWidget
         public int? Headless;   // running `claude -p` / `claude --print` processes (work-hours and other scripted runs)
         public double? MacMemFree;
         public List<SessionInfo> Sessions = new List<SessionInfo>();
+        public WorkInfo Work;   // null when not collected (the extended view is closed)
         // sign-in (checked every 10 minutes); GhExit -1 = gh not installed
         public int? GhExit;
         public bool? ClaudeIn;
@@ -535,6 +705,8 @@ namespace MachinesWidget
     {
         // POSIX sh (Hades: bash, Helios: zsh as login shell), read from stdin: `ssh host sh -s [-- auth]`.
         public const string Unix = @"PATH=""$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH""; export PATH
+A=; W=; for a in ""$@""; do case $a in auth) A=1;; work) W=1;; esac; done
+sk='""content"":""(This session is being continued|Stop hook feedback|Caveat:|\[Request interrupted)'
 if [ ""$(uname)"" = Darwin ]; then
   n=$(ps -axo comm= | grep -cE '(^|/)claude$|/claude/versions/[^/]+$')
   echo ""@@MEMFREE $(sysctl -n kern.memorystatus_level 2>/dev/null)""
@@ -563,9 +735,27 @@ grep '^{""type"":""custom-title""' ""$f"" | tail -n 1 | cut -c1-4000
 grep -E '^\{""type"":""(ai-title|summary)""' ""$f"" | tail -n 1 | cut -c1-4000
 tail -c 400000 ""$f"" | grep -o '""cwd"":""[^""]*""' | tail -n 1
 grep -E '""name"":""(mcp__ccd_turn__update_plan|mcp__ccd_turn__wrap_up|TodoWrite)"",""input""' ""$f"" | grep -v '^{""type"":""api-request' | grep -F '""type"":""assistant""' | awk 'length($0)<60000' | awk '(/update_plan"",""input""/ && /""items"":\[/) || /""name"":""TodoWrite"",""input""/ {n=0} {b[n++]=$0} END {for(i=0;i<n;i++) print b[i]}'
+{ head -c 400000 ""$f"" | grep -F '""type"":""user""' | grep -vF -e tool_use_id -e '""isMeta"":true' | grep -vE ""$sk"" | head -n 2; tail -c 3000000 ""$f"" | grep -F '""type"":""user""' | grep -vF -e tool_use_id -e '""isMeta"":true' | grep -vE ""$sk"" | tail -n 3; } | sed 's/""data"":""[^""]*""/""data"":""""/g' | cut -c1-20000
 done
 fi
-if [ ""$1"" = auth ]; then
+if [ -n ""$W"" ]; then
+for d in ""$HOME""/.nvm/versions/node/*/bin; do [ -d ""$d"" ] && PATH=""$d:$PATH""; done
+js=""$HOME/.claude/hooks/work-hours.js""
+if [ -f ""$js"" ] && command -v node >/dev/null 2>&1; then
+for x in ""$HOME""/.claude/work-hours/*.json; do
+[ -f ""$x"" ] || continue
+head -n 6 ""$x"" | grep -qE '^  ""status"": ""(planned|running|paused|reporting|stalled)""' || continue
+o=$(node ""$js"" status ""$(basename ""$x"" .json)"" 2>/dev/null)
+[ -n ""$o"" ] || continue
+echo ""@@WRUN $(printf '%s\n' ""$o"" | head -n 1)""
+printf '%s\n' ""$o"" | grep '^Next: ' | head -n 1 | sed 's/^/@@WNEXT /'
+done
+fi
+ps -eo etime=,args= 2>/dev/null | grep -E '^ *[0-9:-]+ ([^ ]*/)?claude( .*)? (-p|--print)( |$)' | awk '{print ""@@WHEAD "" $1}'
+command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}|{{.Status}}' 2>/dev/null | sed 's/^/@@WDOCK /'
+echo ""@@WEND""
+fi
+if [ -n ""$A"" ]; then
 gh auth status -h github.com >/dev/null 2>&1; g=$?
 command -v gh >/dev/null 2>&1 || g=missing
 c=$(claude auth status 2>/dev/null | grep -oE '""loggedIn"": *(true|false)' | grep -oE '(true|false)$')
@@ -637,10 +827,55 @@ if ($auth) {
         // spaces are dropped to keep the command under cmd.exe's 8191-character limit (Remote checks it).
         public static readonly string WinCommand = EncodeWin(false), WinCommandAuth = EncodeWin(true);
 
-        static string EncodeWin(bool auth)
+        // The extended view's work check on a Windows machine: its own ssh call (the main probe has no room left under
+        // cmd.exe's limit), run beside the main probe only while the view is open. The same @@W lines as the Unix probe,
+        // plus @@WSESS <session file> with that session's last user lines, since the main probe sends none.
+        public const string WinWork = @"$ErrorActionPreference = 'SilentlyContinue'
+$d = Join-Path $env:USERPROFILE '.claude\projects'; $cut = (Get-Date).AddMinutes(-15); $keys = @{}
+$skip = '""content"":""(This session is being continued|Stop hook feedback|Caveat:|\[Request interrupted)'
+foreach ($x in @(Get-ChildItem $d -Recurse -Depth 3 -Filter *.jsonl -File | Where-Object { $_.LastWriteTime -gt $cut })) {
+  if ($x.Directory.Name -eq 'subagents') { $k = $x.Directory.Parent.FullName + '.jsonl' } elseif ($x.Directory.Parent.FullName -eq $d) { $k = $x.FullName } else { continue }
+  $keys[$k] = 1
+}
+foreach ($k in @($keys.Keys)) {
+  if (-not (Test-Path -LiteralPath $k)) { continue }
+  $f = Get-Item -LiteralPath $k; $u = New-Object Collections.Generic.List[string]
+  '@@WSESS ' + $f.Directory.Name + '/' + $f.Name
+  foreach ($tail in $false, $true) {
+    $fs = New-Object IO.FileStream($k, 'Open', 'Read', 'ReadWrite')
+    if ($tail -and $fs.Length -gt 3MB) { [void]$fs.Seek(-3MB, 'End') }
+    $r = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8); $u.Clear(); $n = 0
+    while ($null -ne ($l = $r.ReadLine())) {
+      $n += $l.Length; if (-not $tail -and ($n -gt 400KB -or $u.Count -ge 2)) { break }
+      if ($l.Contains('""type"":""user""') -and -not $l.Contains('tool_use_id') -and -not $l.Contains('""isMeta"":true') -and $l -notmatch $skip) {
+        $l = $l -replace '""data"":""[^""]*""', '""data"":""""'
+        if ($l.Length -gt 20000) { $l = $l.Substring(0, 20000) }
+        $u.Add($l); if ($u.Count -gt 3) { $u.RemoveAt(0) }
+      }
+    }
+    $r.Close(); $u
+  }
+}
+$js = Join-Path $env:USERPROFILE '.claude\hooks\work-hours.js'
+if ((Test-Path $js) -and (Get-Command node)) {
+  foreach ($x in @(Get-ChildItem (Join-Path $env:USERPROFILE '.claude\work-hours') -Filter *.json -File)) {
+    if (-not ((Get-Content $x.FullName -TotalCount 6) -match '^  ""status"": ""(planned|running|paused|reporting|stalled)""')) { continue }
+    $o = @(& node $js status $x.BaseName 2>$null)
+    if ($o.Count) { '@@WRUN ' + $o[0]; $o | Where-Object { $_ -like 'Next: *' } | Select-Object -First 1 | ForEach-Object { '@@WNEXT ' + $_ } }
+  }
+}
+Get-CimInstance Win32_Process -Filter ""Name='claude.exe'"" | Where-Object { $_.CommandLine -match '\s(-p|--print)(\s|$)' } | ForEach-Object { '@@WHEAD ' + [int]((Get-Date) - $_.CreationDate).TotalSeconds }
+if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | ForEach-Object { '@@WDOCK ' + $_ } }
+'@@WEND'
+";
+
+        public static readonly string WinWorkCommand = Encode(WinWork);
+
+        static string EncodeWin(bool auth) { return Encode((auth ? "$auth = $true\n" : "") + Win); }
+
+        static string Encode(string body)
         {
-            string script = "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8\n" +
-                (auth ? "$auth = $true\n" : "") + Win;
+            string script = "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8\n" + body;
             script = Regex.Replace(script.Replace("\r", ""), "(?m)^[ \t]+", "");
             return "powershell -NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         }
@@ -715,6 +950,11 @@ if ($auth) {
 
         public void RefreshNow() { authNow = true; Busy = true; wake.Set(); }
 
+        // True while the extended view is open: each round then also collects every machine's work (WorkInfo).
+        public volatile bool WantWork;
+        // Starts a round now without the sign-in checks (the extended view just opened).
+        public void Wake() { Busy = true; wake.Set(); }
+
         // True while a round runs (and from a Refresh now click until its round ends), so the card can say so.
         public volatile bool Busy;
 
@@ -735,6 +975,7 @@ if ($auth) {
             Stopwatch sw = Stopwatch.StartNew();
             DateTimeOffset now = DateTimeOffset.Now;
             bool force = authNow; authNow = false;
+            bool withWork = WantWork;
             Snapshot snap = new Snapshot();
             snap.Machines = Machine.All();
             // Sign-in state carries over between rounds; each machine is checked again after 10 minutes.
@@ -771,7 +1012,7 @@ if ($auth) {
                 bool auth = force || !mm.AuthAt.HasValue || now - mm.AuthAt.Value >= TimeSpan.FromMinutes(10);
                 tasks.Add(part(mm.Code + (auth ? "+sign-in" : ""), delegate
                 {
-                    try { if (mm.Kind == "local") Local(mm, auth); else Remote(mm, auth); }
+                    try { if (mm.Kind == "local") Local(mm, auth, withWork); else Remote(mm, auth, withWork); }
                     catch (Exception e) { mm.ProbeOk = false; mm.ProbeError = Short(e); }
                 }));
             }
@@ -961,21 +1202,25 @@ if ($auth) {
         }
 
         // ------------------------------------------------ a remote machine over ssh
-        static void Remote(Machine m, bool auth)
+        static void Remote(Machine m, bool auth, bool work)
         {
             string ssh = Ssh;
             if (ssh == null) { m.ProbeOk = false; m.ProbeError = "ssh.exe not found"; return; }
             string args = "-o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR " + m.Alias + " ";
             string input = null;
+            ProcResult wr = null; Task wt = null;
             if (m.Kind == "win")
             {
                 string cmd = auth ? Probes.WinCommandAuth : Probes.WinCommand;
                 if (cmd.Length > 8000) { m.ProbeOk = false; m.ProbeError = "probe too long for cmd.exe (" + cmd.Length + " characters)"; return; }
+                // The work check is a second ssh call, run beside the main probe so the round takes no longer.
+                if (work) { string wa = "-n " + args + "\"" + Probes.WinWorkCommand + "\""; wt = Proc.Spawn(delegate { wr = Proc.Run(ssh, wa, null, 25000); }); }
                 args = "-n " + args + "\"" + cmd + "\"";
             }
-            else { args += "sh -s" + (auth ? " -- auth" : ""); input = Probes.Unix.Replace("\r", ""); }
-            int timeout = auth ? 20000 : 10000;
+            else { args += "sh -s" + (auth || work ? " --" : "") + (auth ? " auth" : "") + (work ? " work" : ""); input = Probes.Unix.Replace("\r", ""); }
+            int timeout = (auth ? 20000 : 10000) + (work && m.Kind != "win" ? 10000 : 0);
             ProcResult r = Proc.Run(ssh, args, input, timeout);
+            if (wt != null) { try { wt.Wait(30000); } catch { } }
             if (r.TimedOut) { m.ProbeOk = false; m.ProbeError = "no answer in " + (timeout / 1000) + " s"; return; }
             if (r.Out.IndexOf("@@END", StringComparison.Ordinal) < 0)
             {
@@ -985,6 +1230,16 @@ if ($auth) {
                 return;
             }
             ParseProbe(m, r.Out, DateTimeOffset.Now);
+            if (!work) return;
+            // A failed work check never marks the machine offline: the extended view says the work could not be read.
+            string wo = m.Kind == "win" ? (wr != null ? wr.Out : "") : r.Out;
+            if (wo.IndexOf("@@WEND", StringComparison.Ordinal) >= 0) m.Work = WorkInfo.Parse(wo, m.Sessions);
+            else
+            {
+                m.Work = new WorkInfo();
+                m.Work.Error = wr == null && m.Kind == "win" ? "no answer" : wr != null && wr.TimedOut ? "no answer in 25 s"
+                    : wr != null && Proc.FirstLine(wr.Err).Length > 0 ? Proc.FirstLine(wr.Err) : "the work check did not finish";
+            }
         }
 
         // Reads the probe's lines: @@PROCS n, @@MEMFREE n, @@FILE ageSeconds agents path, @@META hasAssistant
@@ -1043,7 +1298,65 @@ if ($auth) {
         }
 
         // ------------------------------------------------ this PC
-        void Local(Machine m, bool auth)
+        void Local(Machine m, bool auth, bool work)
+        {
+            Task tw = work ? Proc.Spawn(delegate { m.Work = LocalWork(); }) : null;
+            try { LocalMain(m, auth); }
+            finally { if (tw != null) { try { tw.Wait(30000); } catch { } } }
+        }
+
+        // This PC's work for the extended view, the same @@W lines the remote probes send, built here: open work-hours
+        // runs (through work-hours.js status), how long each claude -p run has gone, and the Docker containers.
+        static WorkInfo LocalWork()
+        {
+            StringBuilder sb = new StringBuilder();
+            try
+            {
+                string js = Path.Combine(Home, ".claude\\hooks\\work-hours.js"), dir = Path.Combine(Home, ".claude\\work-hours");
+                string node = Proc.Find("node.exe", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs\\node.exe"));
+                if (File.Exists(js) && node != null && Directory.Exists(dir))
+                    foreach (string f in SafeFiles(dir, "*.json"))
+                    {
+                        bool open = false; int n = 0;
+                        try { foreach (string l in File.ReadLines(f)) { if (++n > 6) break; if (OpenRun.IsMatch(l)) open = true; } } catch { }
+                        if (!open) continue;
+                        ProcResult r = Proc.Run(node, "\"" + js + "\" status " + Path.GetFileNameWithoutExtension(f), null, 15000);
+                        string first = Proc.FirstLine(r.Out);
+                        if (first.Length == 0) continue;
+                        // FirstLine shortens to 140 characters; the whole line 1 is needed for the parse.
+                        string[] lines = r.Out.Replace("\r", "").Split('\n');
+                        sb.Append("@@WRUN " + lines[0].Trim() + "\n");
+                        foreach (string l in lines) if (l.StartsWith("Next: ", StringComparison.Ordinal)) { sb.Append("@@WNEXT " + l.Trim() + "\n"); break; }
+                    }
+            }
+            catch (Exception e) { Log.Write("work-hours check failed: " + e.Message); }
+            try
+            {
+                using (System.Management.ManagementObjectSearcher q = new System.Management.ManagementObjectSearcher("SELECT CommandLine, CreationDate FROM Win32_Process WHERE Name='claude.exe'"))
+                using (System.Management.ManagementObjectCollection all = q.Get())
+                    foreach (System.Management.ManagementBaseObject p in all)
+                        using (p)
+                        {
+                            string c = p["CommandLine"] as string, cd = p["CreationDate"] as string;
+                            if (c == null || !HeadlessArg.IsMatch(c) || cd == null) continue;
+                            DateTime started = System.Management.ManagementDateTimeConverter.ToDateTime(cd);
+                            sb.Append("@@WHEAD " + ((int)(DateTime.Now - started).TotalSeconds).ToString(CultureInfo.InvariantCulture) + "\n");
+                        }
+            }
+            catch (Exception e) { Log.Write("claude -p scan failed: " + e.Message); }
+            string docker = Proc.Find("docker.exe", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Docker\\Docker\\resources\\bin\\docker.exe"));
+            if (docker != null)
+            {
+                ProcResult r = Proc.Run(docker, "ps --format \"{{.Names}}|{{.Status}}\"", null, 15000);
+                if (!r.TimedOut && r.Exit == 0) foreach (string l in r.Out.Split('\n')) if (l.Trim().Length > 0) sb.Append("@@WDOCK " + l.Trim() + "\n");
+            }
+            sb.Append("@@WEND\n");
+            return WorkInfo.Parse(sb.ToString(), new List<SessionInfo>());
+        }
+
+        static readonly Regex OpenRun = new Regex("^  \"status\": \"(planned|running|paused|reporting|stalled)\"");
+
+        void LocalMain(Machine m, bool auth)
         {
             int procs = 0;
             foreach (Process p in Process.GetProcessesByName("claude"))
@@ -1193,7 +1506,26 @@ if ($auth) {
                         Dictionary<string, object> d = new Dictionary<string, object>();
                         d["project"] = x.Project; d["title"] = x.Title; d["step"] = x.Step; d["done"] = x.Done; d["total"] = x.Total;
                         d["minutesSinceChange"] = Math.Round(x.AgeMinutes, 1); d["subagents"] = x.Agents; d["entrypoint"] = x.Entry; d["file"] = x.File;
+                        d["lastPrompt"] = x.Prompt;   // cleaned, cut to 300 characters, token shapes masked
                         ss.Add(d);
+                    }
+                    object work = null;
+                    if (m.Work != null)
+                    {
+                        Dictionary<string, object> w = new Dictionary<string, object>();
+                        List<object> runs = new List<object>();
+                        foreach (WorkRun r in m.Work.Runs)
+                        {
+                            Dictionary<string, object> rd = new Dictionary<string, object>();
+                            rd["id"] = r.Id; rd["status"] = r.Status; rd["worked"] = r.Worked; rd["hours"] = r.Hours; rd["left"] = r.Left;
+                            rd["tasksDone"] = r.Done; rd["tasksTotal"] = r.Total; rd["next"] = r.Next;
+                            runs.Add(rd);
+                        }
+                        List<object> heads = new List<object>(); foreach (double h in m.Work.HeadlessMinutes) heads.Add(Math.Round(h, 1));
+                        List<object> cons = new List<object>();
+                        foreach (string[] c in m.Work.Containers) { Dictionary<string, object> cd = new Dictionary<string, object>(); cd["name"] = c[0]; cd["status"] = c[1]; cons.Add(cd); }
+                        w["ok"] = m.Work.Ok; w["error"] = m.Work.Error; w["workHoursRuns"] = runs; w["headlessRunMinutes"] = heads; w["containers"] = cons;
+                        work = w;
                     }
                     Dictionary<string, object> o = new Dictionary<string, object>();
                     o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["status"] = Rules.Word(m.Level); o["state"] = m.State;
@@ -1208,6 +1540,7 @@ if ($auth) {
                     o["signInCheckedAt"] = m.AuthAt.HasValue ? m.AuthAt.Value.ToString("o") : null;
                     o["dockerState"] = m.DockerState; o["containersRunning"] = m.Containers; o["dockerRunners"] = m.DockerRunners; o["dockerRunnersRunning"] = m.DockerRunnersUp;
                     o["ciRunners"] = m.CiTotal; o["ciOnline"] = m.CiOnline; o["ciBusy"] = m.CiBusy; o["ciBusyNames"] = m.CiBusyNames;
+                    o["work"] = work;   // null unless the extended view is open
                     ms.Add(o);
                 }
                 Dictionary<string, object> root = new Dictionary<string, object>();
@@ -1679,6 +2012,7 @@ if ($auth) {
             }
             rows.Add(new Row("gap", "", ""));
             if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer") + "): hardware may be out of date", ""); a.Level = "yellow"; rows.Add(a); }
+            rows.Add(new Row("button", DetailsLabel, "all work on every machine"));
             double age = (now - s.At).TotalMinutes;
             string foot = (checking ? "Checking now… · last update " : "Updated ") + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
                 + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · every 60 s · sign-in every 10 min"
@@ -1689,6 +2023,109 @@ if ($auth) {
 
         // The footer adds how old the result is once it is this old (a round normally lands every 60 s).
         public const double StaleFootMinutes = 3;
+
+        public const string DetailsLabel = "Show more details";
+
+        static string Dur(double minutes)
+        {
+            if (minutes < 1) return "under 1 min";
+            int m = (int)minutes;
+            return m < 60 ? m + " min" : (m / 60) + " h " + (m % 60).ToString("00", CultureInfo.InvariantCulture) + " min";
+        }
+
+        static string SessionLabel(SessionInfo x)
+        {
+            string kind = x.Entry.StartsWith("sdk", StringComparison.Ordinal) ? " (automated)" : x.Entry == "cli" ? " (CLI)" : "";
+            return x.Project + (x.Title.Length > 0 ? " · " + x.Title : "") + kind;
+        }
+
+        // The extended view: every machine with all its work, nothing summarised: every session in the last 15 min with
+        // its last prompt, plan progress and current step; every claude -p run and work-hours run; GitHub runners,
+        // Docker runner containers and every running container; sign-in and process counts.
+        public static List<Row> DetailRows(Snapshot s, bool checking, DateTimeOffset now)
+        {
+            List<Row> rows = new List<Row>();
+            rows.Add(new Row("title", "All work", ""));
+            rows.Add(new Row("strip", "", ""));
+            foreach (Machine m in s.Machines)
+            {
+                bool off = m.Level == "red";
+                rows.Add(new Row("gap", "", ""));
+                Row ts = new Row("tstart", "", ""); ts.Level = m.Level; ts.M = m; rows.Add(ts);
+                Row head = new Row("head", m.Name, m.State); head.Sub = m.Os + (m.Kind == "local" ? " · this PC" : "") + (m.Hb && PowerAndUptime(m).Length > 0 ? " · " + PowerAndUptime(m) : ""); head.Level = m.Level; head.M = m; rows.Add(head);
+                foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = off ? "red" : "yellow"; rows.Add(w); }
+                if (m.Hb) { Row mr = new Row("meter", "", ""); mr.M = m; mr.Muted = off; rows.Add(mr); }
+                else { Row hw = new Row("text", Hardware(m), ""); hw.Muted = true; rows.Add(hw); }
+
+                // Claude Code sessions
+                bool known = m.ProbeOk == true;
+                rows.Add(new Row("sect", "Claude Code sessions", known ? m.Sessions.Count.ToString(CultureInfo.InvariantCulture) : "unknown while offline"));
+                if (known && m.Sessions.Count == 0) { Row n = new Row("text", "None active in the last 15 min", ""); n.Muted = true; rows.Add(n); }
+                foreach (SessionInfo x in m.Sessions)
+                {
+                    Row sr = new Row("sess", SessionLabel(x), (x.Agents > 0 ? "+" + N(x.Agents, "agent", "agents") + " · " : "") + Age(x.AgeMinutes));
+                    sr.Level = x.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow"; rows.Add(sr);
+                    if (x.Prompt.Length > 0) rows.Add(new Row("prompt", "Last prompt: “" + x.Prompt + "”", ""));
+                    if (x.HasPlan) { Row st = new Row("step", x.Step, x.Done + "/" + x.Total + " done"); st.Muted = true; st.Done = x.Done; st.Total = x.Total; rows.Add(st); }
+                    else { Row np = new Row("step", "no task list", ""); np.Muted = true; rows.Add(np); }
+                }
+
+                // Headless and work-hours runs
+                WorkInfo wk = m.Work;
+                int heads = wk != null && wk.Ok && wk.HeadlessMinutes.Count > 0 ? wk.HeadlessMinutes.Count : m.Headless ?? 0, runs = wk != null ? wk.Runs.Count : 0;
+                rows.Add(new Row("sect", "claude -p and work-hours runs", known ? N(heads, "claude -p run", "claude -p runs") + (wk != null && wk.Ok ? " · " + N(runs, "work-hours run", "work-hours runs") : "") : "unknown while offline"));
+                if (known && wk == null) { Row c = new Row("text", "Collecting work-hours runs, run times and containers…", ""); c.Muted = true; rows.Add(c); }
+                else if (wk != null && !wk.Ok) { Row e = new Row("warn", "Work check failed: " + wk.Error, ""); e.Level = "yellow"; rows.Add(e); }
+                if (wk != null && wk.Ok)
+                {
+                    foreach (double h in wk.HeadlessMinutes) { Row hr = new Row("sess", "claude -p run", "running " + Dur(h)); hr.Level = "green"; rows.Add(hr); }
+                    foreach (WorkRun r in wk.Runs)
+                    {
+                        Row rr = new Row("sess", "work-hours run " + r.Id + " · " + r.Status, r.Done + "/" + r.Total + " tasks" + (r.Left.Length > 0 ? " · " + r.Left + " left" : ""));
+                        rr.Level = r.Status == "running" || r.Status == "reporting" ? "green" : "yellow"; rows.Add(rr);
+                        if (r.Next.Length > 0) rows.Add(new Row("prompt", "Next: " + r.Next, ""));
+                        Row st = new Row("step", r.Worked + " of " + r.Hours + " h worked", r.Done + "/" + r.Total + " done");
+                        st.Muted = true; st.Done = r.Done; st.Total = r.Total; rows.Add(st);
+                    }
+                    if (heads > 0 && wk.HeadlessMinutes.Count == 0) { Row hr = new Row("sess", N(heads, "claude -p run", "claude -p runs"), "running"); hr.Level = "green"; rows.Add(hr); }
+                    if (wk.HeadlessMinutes.Count == 0 && heads == 0 && wk.Runs.Count == 0) { Row n = new Row("text", "No claude -p or open work-hours run", ""); n.Muted = true; rows.Add(n); }
+                }
+                else if (wk == null && heads > 0) { Row hr = new Row("sess", N(heads, "claude -p run", "claude -p runs"), "running"); hr.Level = "green"; rows.Add(hr); }
+
+                // CI runners and containers
+                int cons = wk != null ? wk.Containers.Count : 0;
+                rows.Add(new Row("sect", "CI runners and containers", (m.CiKnown ? m.CiBusy + " of " + m.CiTotal + " GitHub runners busy" : "runner list unavailable") + (wk != null && wk.Ok ? " · " + N(cons, "container", "containers") + " running" : "")));
+                Row ci = new Row("text", !m.CiKnown ? "GitHub runners: list unavailable" : m.CiTotal == 0 ? "GitHub runners: none registered"
+                    : "GitHub runners: " + m.CiOnline + "/" + m.CiTotal + " online, " + m.CiBusy + " busy", "");
+                ci.Muted = off; rows.Add(ci);
+                if (m.CiBusyNames.Count > 0) rows.Add(new Row("prompt", "Busy runners: " + string.Join(", ", m.CiBusyNames.ToArray()), ""));
+                string dock = !m.Hb || m.DockerState.Length == 0 ? "Docker: unknown (no heartbeat)" : m.DockerState == "not_installed" ? "Docker: not installed"
+                    : m.DockerState != "running" ? "Docker: " + m.DockerState.Replace('_', ' ')
+                    : "Docker: " + (m.Containers.HasValue ? N(m.Containers.Value, "container", "containers") + " up" : "running") + (m.DockerRunners > 0 ? " · runner containers " + m.DockerRunnersUp + "/" + m.DockerRunners + " running" : "");
+                Row dr = new Row("text", dock, ""); dr.Muted = off; rows.Add(dr);
+                if (wk != null && wk.Ok)
+                    foreach (string[] c in wk.Containers) { Row cr = new Row("sess", c[0], c[1]); cr.Level = c[1].StartsWith("Up", StringComparison.Ordinal) ? "green" : "yellow"; rows.Add(cr); }
+
+                // Sign-in and processes
+                rows.Add(new Row("sect", "Sign-in and processes", ""));
+                Row cl = new Row("text", ClaudeLine(m), ""); cl.Muted = off; rows.Add(cl);
+                string gh = !m.GhExit.HasValue ? "not checked yet" : m.GhExit.Value == 0 ? "signed in" : m.GhExit.Value < 0 ? "not installed" : "signed out";
+                Row gr = new Row("text", "GitHub CLI (gh): " + gh, ""); gr.Muted = off; rows.Add(gr);
+                rows.Add(new Row("tend", "", ""));
+            }
+            rows.Add(new Row("gap", "", ""));
+            if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer") + "): hardware may be out of date", ""); a.Level = "yellow"; rows.Add(a); }
+            double age = (now - s.At).TotalMinutes;
+            rows.Add(new Row("foot", (checking ? "Checking now… · last update " : "Updated ") + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
+                + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · every 60 s while this view is open · scroll for more", ""));
+            return rows;
+        }
+
+        public static Bitmap Details(Snapshot s, bool dark, float scale, int width, bool checking, DateTimeOffset now)
+        {
+            Rectangle button;
+            return Paint(s, DetailRows(s, checking, now), width, dark, scale, false, out button);
+        }
 
         static int Height(string kind, float scale)
         {
@@ -1705,6 +2142,9 @@ if ($auth) {
                 case "warn": return R(22 * scale);
                 case "alert": return R(28 * scale);
                 case "foot": return R(20 * scale);
+                case "sect": return R(25 * scale);
+                case "prompt": return R(36 * scale);
+                case "button": return R(38 * scale);
                 default: return R(20 * scale);
             }
         }
@@ -1730,6 +2170,13 @@ if ($auth) {
 
         public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int maxHeight, int focus, bool checking, DateTimeOffset now)
         {
+            Rectangle button;
+            return Card(s, pinned, dark, scale, maxHeight, focus, checking, now, out button);
+        }
+
+        // button: where the "Show more details" button is drawn, in the card's pixels, so a click on it can be told apart.
+        public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int maxHeight, int focus, bool checking, DateTimeOffset now, out Rectangle button)
+        {
             int w = R(640 * scale), pad = R(16 * scale);
             List<Row> rows = null; int h = 0;
             // One machine in full has room for every session it has; fall back to fewer when the screen is short.
@@ -1739,6 +2186,15 @@ if ($auth) {
                 h = pad * 2; foreach (Row r in rows) h += Height(r.Kind, scale);
                 if (h <= maxHeight) break;
             }
+            return Paint(s, rows, w, dark, scale, true, out button);
+        }
+
+        // Draws rows on a card (framed: rounded with an edge, for the hover card) or a plain surface (the extended view).
+        static Bitmap Paint(Snapshot s, List<Row> rows, int w, bool dark, float scale, bool framed, out Rectangle button)
+        {
+            int pad = R(16 * scale), h = pad * 2;
+            foreach (Row r in rows) h += Height(r.Kind, scale);
+            button = Rectangle.Empty;
             // The card's accent: red when any machine is offline, green when any is working, otherwise yellow.
             string accentLevel = "yellow";
             foreach (Machine m in s.Machines) if (m.Level == "green") accentLevel = "green";
@@ -1758,15 +2214,16 @@ if ($auth) {
             using (StringFormat mid = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 Setup(g); g.Clear(Color.Transparent);
-                using (GraphicsPath p = Round(new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 12 * scale))
+                using (GraphicsPath p = framed ? Round(new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 12 * scale) : new GraphicsPath())
                 {
+                    if (!framed) p.AddRectangle(new RectangleF(0, 0, w, h));
                     using (SolidBrush br = new SolidBrush(Palette.Card(dark))) g.FillPath(br, p);
                     g.SetClip(p);
                     using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, w, R(70 * scale)), Color.FromArgb(dark ? 46 : 30, accent), Color.FromArgb(0, accent), LinearGradientMode.Vertical))
                         g.FillRectangle(br, 0, 0, w, R(70 * scale));
                     using (SolidBrush br = new SolidBrush(accent)) g.FillRectangle(br, 0, 0, w, R(3 * scale));
                     g.ResetClip();
-                    using (Pen pen = new Pen(Palette.Edge(dark), 1f)) g.DrawPath(pen, p);
+                    if (framed) using (Pen pen = new Pen(Palette.Edge(dark), 1f)) g.DrawPath(pen, p);
                 }
                 // Tiles first: one raised surface per machine, from its tstart row to its tend row, with a state rail.
                 {
@@ -1896,6 +2353,36 @@ if ($auth) {
                         }
                         case "gap": case "tstart": case "tend":
                             break;
+                        case "sect":
+                        {
+                            // A section label inside a machine's tile, with a hairline above it.
+                            using (Pen sp = new Pen(Palette.Sep(dark), 1f)) g.DrawLine(sp, ind, y + 4 * scale, right, y + 4 * scale);
+                            float lw = g.MeasureString(r.Left, chf).Width;
+                            g.DrawString(r.Left, chf, tb, new RectangleF(ind - 2 * scale, y + 5 * scale, lw + 2, rh - 5 * scale), one);
+                            if (r.Right.Length > 0) g.DrawString(r.Right, sf, mb, new RectangleF(ind + lw + 4 * scale, y + 5 * scale, Math.Max(0, right - ind - lw - 4 * scale), rh - 5 * scale), one);
+                            break;
+                        }
+                        case "prompt":
+                        {
+                            // Up to 2 lines, cut with an ellipsis.
+                            float x = ind + 24 * scale;
+                            using (StringFormat two = new StringFormat() { Trimming = StringTrimming.EllipsisWord, LineAlignment = StringAlignment.Center })
+                                g.DrawString(r.Left, sf, mb, new RectangleF(x, y + 1 * scale, right - x, rh - 2 * scale), two);
+                            break;
+                        }
+                        case "button":
+                        {
+                            // The way into the extended view: a rounded button across the card's foot.
+                            float bh = 30 * scale, tw = g.MeasureString(r.Left, chf).Width, sw3 = g.MeasureString(r.Right, sf).Width;
+                            float bw = tw + sw3 + 40 * scale, bx = (w - bw) / 2, by = y + (rh - bh) / 2;
+                            RectangleF br2 = new RectangleF(bx, by, bw, bh);
+                            Fill(g, Palette.Tile(dark), br2, bh / 2);
+                            Outline(g, dark ? Color.FromArgb(90, 255, 255, 255) : Color.FromArgb(70, 0, 0, 0), br2, bh / 2, 1f);
+                            g.DrawString(r.Left, chf, tb, new RectangleF(bx + 16 * scale, by, tw + 4, bh), one);
+                            g.DrawString("· " + r.Right, sf, mb, new RectangleF(bx + 16 * scale + tw + 2 * scale, by, sw3 + 16 * scale, bh), one);
+                            button = Rectangle.Round(br2);
+                            break;
+                        }
                         default:
                         {
                             float x = r.Kind == "sess" ? ind + 12 * scale : r.Kind == "step" ? ind + 24 * scale : ind;
@@ -1949,6 +2436,77 @@ if ($auth) {
         }
     }
 
+    // ------------------------------------------------------------------ the extended view: all work, in a real window
+    // A normal, resizable window (the hover card is a fixed bitmap that cannot scroll) that shows Painter.Details in a
+    // scrolling panel. It keeps its scroll position when a new round lands and stays open until closed.
+    internal sealed class DetailsForm : Form
+    {
+        sealed class ScrollPanel : Panel
+        {
+            public ScrollPanel() { SetStyle(ControlStyles.Selectable, true); TabStop = true; AutoScroll = true; DoubleBuffered = true; }
+            // The wheel scrolls the view as soon as the pointer is over it.
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Focus(); }
+        }
+
+        readonly ScrollPanel panel = new ScrollPanel();
+        readonly PictureBox pic = new PictureBox();
+        Snapshot snap; bool dark, checking; float scale = 1f; int lastWidth;
+
+        public DetailsForm()
+        {
+            Text = "Machines · all work";
+            FormBorderStyle = FormBorderStyle.Sizable; StartPosition = FormStartPosition.Manual; ShowInTaskbar = true;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            pic.SizeMode = PictureBoxSizeMode.AutoSize; pic.Location = Point.Empty;
+            pic.MouseEnter += delegate { panel.Focus(); };
+            panel.Dock = DockStyle.Fill;
+            panel.Controls.Add(pic);
+            Controls.Add(panel);
+            Resize += delegate { if (snap != null && ContentWidth() != lastWidth) Render(); };
+        }
+
+        int ContentWidth() { return Math.Max(200, panel.ClientSize.Width - (panel.VerticalScroll.Visible ? 0 : SystemInformation.VerticalScrollBarWidth)); }
+
+        public void Display(Snapshot s, bool dark, float scale, bool checking)
+        {
+            bool themeChanged = dark != this.dark || !IsHandleCreated;
+            snap = s; this.dark = dark; this.scale = scale; this.checking = checking;
+            if (themeChanged)
+            {
+                BackColor = Palette.Card(dark); panel.BackColor = Palette.Card(dark);
+                int on = dark ? 1 : 0;   // DWMWA_USE_IMMERSIVE_DARK_MODE: a dark title bar on the dark theme
+                try { Native.DwmSetWindowAttribute(Handle, 20, ref on, 4); } catch { }
+            }
+            Render();
+        }
+
+        void Render()
+        {
+            if (snap == null) return;
+            Point at = panel.AutoScrollPosition;
+            lastWidth = ContentWidth();
+            Bitmap b = Painter.Details(snap, dark, scale, lastWidth, checking, DateTimeOffset.Now);
+            Image old = pic.Image;
+            pic.Image = b;
+            if (old != null) old.Dispose();
+            panel.AutoScrollPosition = new Point(-at.X, -at.Y);
+        }
+
+
+        // For --test-ux: whether the picture is wider than zero, taller than the visible area, and the panel scrolls.
+        public string Check()
+        {
+            Size p = pic.Image == null ? Size.Empty : pic.Image.Size;
+            return "picture fits the width " + (p.Width > 0 && p.Width <= panel.ClientSize.Width ? "yes" : "no") + ", taller than the view " + (p.Height > panel.ClientSize.Height ? "yes" : "no")
+                + ", scrolls " + (panel.VerticalScroll.Visible && panel.DisplayRectangle.Height >= p.Height ? "yes" : "no");
+        }
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            base.OnFormClosed(e);
+            if (pic.Image != null) { pic.Image.Dispose(); pic.Image = null; }
+        }
+    }
+
     // ------------------------------------------------------------------ the widget
     internal sealed class Widget : ApplicationContext
     {
@@ -1968,6 +2526,9 @@ if ($auth) {
         int trayLeft, ticks, leaveTicks, dragStartX, dragOrigX;
         int focus = -1;          // the machine whose pill cell is under the pointer: the card shows it in full
         bool cardBusy;           // whether the shown card said "Checking now"
+        Rectangle cardButton;    // the card's "Show more details" button, in screen pixels
+        DetailsForm details;     // the extended view, while open
+        bool detailsBusy;
         bool outsideWasDown;
         float scale = 1f;
         bool dark = true, hidden, hover, pinned, mouseDown, dragging;
@@ -2027,13 +2588,15 @@ if ($auth) {
             int gap = (int)Math.Round(6 * scale);
             cardBusy = collector.Busy;
             if (pinned) outside.Start(); else outside.Stop();
-            using (Bitmap b = Painter.Card(shown, pinned, dark, scale, work.Height - gap * 2, focus, cardBusy, DateTimeOffset.Now))
+            Rectangle btn;
+            using (Bitmap b = Painter.Card(shown, pinned, dark, scale, work.Height - gap * 2, focus, cardBusy, DateTimeOffset.Now, out btn))
             {
                 int x = pill.Placed.X + pill.Placed.Width / 2 - b.Width / 2;
                 x = Math.Max(work.Left + gap, Math.Min(work.Right - b.Width - gap, x));
                 int y = CardY(tb, mon, work, pill.Placed.Y, b.Height, gap);
                 card.Present(b, x, y);   // size and place it first, so it never flashes at the form's default 300 x 300 box
                 if (!card.Shown2) card.ShowQuiet();
+                cardButton = btn.IsEmpty ? Rectangle.Empty : new Rectangle(x + btn.X, y + btn.Y, btn.Width, btn.Height);
             }
         }
 
@@ -2048,13 +2611,42 @@ if ($auth) {
             return Math.Max(work.Top + gap, Math.Min(work.Bottom - cardH - gap, y));
         }
 
+        // ------------------------------------------------ the extended view
+        void ShowDetails()
+        {
+            HideCard();
+            if (details == null || details.IsDisposed)
+            {
+                details = new DetailsForm();
+                details.FormClosed += delegate { collector.WantWork = false; details = null; };
+                int gap = (int)Math.Round(8 * scale);
+                int w = Math.Min((int)(900 * scale), work.Right - work.Left - gap * 2), h = Math.Min((int)(1000 * scale), work.Bottom - work.Top - gap * 2);
+                int x = Math.Max(work.Left + gap, Math.Min(work.Right - w - gap, pill.Placed.X + pill.Placed.Width / 2 - w / 2));
+                details.MinimumSize = new Size((int)(480 * scale), (int)(320 * scale));
+                details.Bounds = new Rectangle(x, CardY(tb, mon, work, pill.Placed.Y, h, gap), w, h);
+            }
+            // The work (runs, run times, containers) is collected only while the view is open: start a round now.
+            bool have = false;
+            foreach (Machine m in shown.Machines) if (m.Work != null) have = true;
+            collector.WantWork = true;
+            if (!have) collector.Wake();
+            detailsBusy = collector.Busy;
+            details.Display(shown, dark, scale, detailsBusy);
+            if (!details.Visible) details.Show();
+            details.Activate();
+        }
+
         // ------------------------------------------------ placement
         void OnTick(object sender, EventArgs e)
         {
             ticks++;
             Snapshot s = collector.Latest;
-            if (s != null && s != shown) { shown = s; Redraw(); if (card.Shown2) ShowCard(); }
-            else if (card.Shown2 && (collector.Busy != cardBusy || ticks % 60 == 0)) ShowCard();   // "Checking now", and the age of old data
+            if (s != null && s != shown) { shown = s; Redraw(); if (card.Shown2) ShowCard(); if (details != null) { detailsBusy = collector.Busy; details.Display(shown, dark, scale, detailsBusy); } }
+            else
+            {
+                if (card.Shown2 && (collector.Busy != cardBusy || ticks % 60 == 0)) ShowCard();   // "Checking now", and the age of old data
+                if (details != null && (collector.Busy != detailsBusy || ticks % 60 == 0)) { detailsBusy = collector.Busy; details.Display(shown, dark, scale, detailsBusy); }
+            }
             if (ticks % 4 == 0) Housekeep(); else KeepAboveTaskbar();
             HoverLogic();
         }
@@ -2071,7 +2663,7 @@ if ($auth) {
 
         void Housekeep()
         {
-            if (ticks % 16 == 0) { bool d = ReadDark(); if (d != dark) { dark = d; drawn = ""; if (card.Shown2) ShowCard(); } }
+            if (ticks % 16 == 0) { bool d = ReadDark(); if (d != dark) { dark = d; drawn = ""; if (card.Shown2) ShowCard(); if (details != null) details.Display(shown, dark, scale, collector.Busy); } }
             IntPtr tray = Native.FindWindowW("Shell_TrayWnd", null);
             // The shared widget strip at the top of the primary monitor (WidgetStrip.cs): Quick Settings lifts the
             // taskbar above every always-on-top window, so the pill sits in the strip and falls back to the taskbar
@@ -2338,6 +2930,7 @@ if ($auth) {
         {
             if (e.Button == MouseButtons.Right) { ShowMenu(focus); return; }
             if (e.Button != MouseButtons.Left) return;
+            if (cardButton.Contains(Cursor.Position)) { ShowDetails(); return; }
             pinned = !pinned; ShowCard();
         }
 
@@ -2350,7 +2943,7 @@ if ($auth) {
         {
             List<string> l = new List<string>();
             if (m != null && !string.IsNullOrEmpty(m.Alias)) l.Add("Open a terminal on " + m.Name);
-            l.Add("Refresh now"); l.Add("Open Olympus Machines"); l.Add("Open the log"); l.Add("Reset position"); l.Add("-"); l.Add("Close until the next sign-in");
+            l.Add(Painter.DetailsLabel); l.Add("Refresh now"); l.Add("Open Olympus Machines"); l.Add("Open the log"); l.Add("Reset position"); l.Add("-"); l.Add("Close until the next sign-in");
             return l;
         }
 
@@ -2358,6 +2951,7 @@ if ($auth) {
         {
             Machine m = at >= 0 && at < shown.Machines.Count ? shown.Machines[at] : null;
             ContextMenuStrip menu = BuildMenu(dark, scale,
+                delegate { ShowDetails(); },
                 delegate { collector.RefreshNow(); if (card.Shown2) ShowCard(); },
                 delegate { try { Process.Start(OlympusMachines); } catch { } },
                 delegate { Open(File.Exists(Log.FilePath) ? Log.FilePath : Log.Dir); },
@@ -2385,7 +2979,7 @@ if ($auth) {
 
         // The menu in the widget's theme: the card's colours, Segoe UI at the taskbar's scale, roomier items and
         // Windows 11's rounded corners. --render-sample draws it with no handlers.
-        internal static ContextMenuStrip BuildMenu(bool dark, float scale, EventHandler refresh, EventHandler olympus, EventHandler log, EventHandler reset, EventHandler close)
+        internal static ContextMenuStrip BuildMenu(bool dark, float scale, EventHandler details, EventHandler refresh, EventHandler olympus, EventHandler log, EventHandler reset, EventHandler close)
         {
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.ShowImageMargin = false;
@@ -2393,6 +2987,7 @@ if ($auth) {
             menu.BackColor = Palette.Tile(dark); menu.ForeColor = Palette.Text(dark);
             menu.Font = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
             menu.Padding = new Padding(0, (int)Math.Round(4 * scale), 0, (int)Math.Round(4 * scale));
+            menu.Items.Add(Painter.DetailsLabel, null, details);
             menu.Items.Add("Refresh now", null, refresh);
             menu.Items.Add("Open Olympus Machines", null, olympus);
             menu.Items.Add("Open the log", null, log);
@@ -2542,6 +3137,40 @@ if ($auth) {
             List<Row> busy = Painter.CardRows(s, 0, false, 1, true, now); sb.Append("checking: " + busy[busy.Count - 1].Left + "\n");
             List<Row> old = Painter.CardRows(s, 0, false, 1, false, now.AddMinutes(7)); sb.Append("old: " + old[old.Count - 1].Left + "\n");
             foreach (Machine m in s.Machines) sb.Append("menu " + m.Code + ": " + string.Join(" / ", Widget.MenuLabels(m).ToArray()) + "\n");
+            // The extended view: a probe's work lines (with a cut-off second answer), then every machine's rows.
+            Machine ha = s.Machines[1];
+            ha.Headless = 1; SessionInfo hs = new SessionInfo(); hs.Project = "api"; hs.File = "proj/a.jsonl"; hs.Entry = "sdk-cli"; hs.AgeMinutes = 1; ha.Sessions.Add(hs);
+            string work = "@@WSESS proj/a.jsonl\n{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Fix the login bug, key sk-" + "ant-FAKEFAKEFAKEFAKEFAKE\"}}\n"
+                + "@@WRUN Run 2026-11-23-01-07-0708 · running · 4 h 10 min of 5.5 h worked, 1 h 20 min left (hard end 06:41 Dallas (UTC−6)) · 26/32 tasks done\n"
+                + "@@WNEXT Next: task 27 \"Add the export test\"\n@@WHEAD 01:02:03\n@@WHEAD 4210\n@@WDOCK hades-01|Up 3 hours\n@@WDOCK old-db|Exited (0) 2 days ago\n@@WEND\n";
+            ha.Work = WorkInfo.Parse(work, ha.Sessions);
+            WorkInfo cut = WorkInfo.Parse("@@WRUN Run x · paused · 1 h of 2 h worked · 1/3 tasks done\n", new List<SessionInfo>());
+            sb.Append("work parse: ok " + ha.Work.Ok + ", runs " + ha.Work.Runs.Count + ", run " + ha.Work.Runs[0].Id + " " + ha.Work.Runs[0].Status + " " + ha.Work.Runs[0].Done + "/" + ha.Work.Runs[0].Total
+                + " left " + ha.Work.Runs[0].Left + ", next " + ha.Work.Runs[0].Next + ", headless " + string.Join(";", ha.Work.HeadlessMinutes.ConvertAll(v => v.ToString("0.#", CultureInfo.InvariantCulture)).ToArray())
+                + ", containers " + ha.Work.Containers.Count + ", prompt " + hs.Prompt + "\n");
+            sb.Append("work parse cut off: ok " + cut.Ok + ", runs " + cut.Runs.Count + ", error " + cut.Error + "\n");
+            sb.Append("command prompt: " + Prompts.Clean("<command-message>my-work-hours</command-message>\n<command-name>/my-work-hours</command-name>\n<command-args>mixed until 06:41 go api</command-args>") + "\n");
+            // The card's Show more details button, where a click opens the view, and the view's window itself.
+            foreach (float sc in new float[] { 1.25f, 1f })
+            {
+                Rectangle btn;
+                using (Bitmap cb = Painter.Card(Sample(), false, true, sc, 1380, -1, false, now, out btn))
+                    sb.Append("details button at " + sc.ToString(CultureInfo.InvariantCulture) + ": " + (!btn.IsEmpty && new Rectangle(Point.Empty, cb.Size).Contains(btn) ? "inside the card" : "missing") + "\n");
+                using (DetailsForm f = new DetailsForm())
+                {
+                    f.Opacity = 0; f.ShowInTaskbar = false;
+                    f.Bounds = new Rectangle(0, 0, (int)(900 * sc), (int)(600 * sc));
+                    f.Show();
+                    f.Display(Sample(), sc != 1f, sc, false); Application.DoEvents();
+                    sb.Append("details window at " + sc.ToString(CultureInfo.InvariantCulture) + ": " + f.Check());
+                    f.Size = new Size((int)(640 * sc), (int)(500 * sc)); Application.DoEvents();
+                    sb.Append("; after a resize: " + f.Check() + "\n");
+                    f.Close();
+                }
+            }
+            po.Work = cut;
+            foreach (SessionInfo x in ze.Sessions) x.Prompt = "prompt for " + x.Project;
+            dump("details", Painter.DetailRows(s, false, now));
             float[] ends = Painter.PillCellEnds(s.Machines, 1f);
             List<string> hits = new List<string>();
             foreach (float x in new float[] { 0, ends[0] - 1, ends[0] + 1, ends[3] + 1, 5000 }) hits.Add(s.Machines[Painter.PillCellAt(ends, x)].Code);
@@ -2574,6 +3203,19 @@ if ($auth) {
             return 0;
         }
 
+        // --render-details <dir>: collects once with the extended view's work check on, then writes status.json and
+        // the extended view, dark at the laptop (scale 1.25) and light at the monitor (scale 1).
+        static int RenderDetails(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            Collector c = new Collector(); c.WantWork = true;
+            Snapshot s = c.Collect(null);
+            Collector.Save(s, Path.Combine(dir, "status.json"));
+            using (Bitmap b = Painter.Details(s, true, 1.25f, 1100, false, s.At)) b.Save(Path.Combine(dir, "details-laptop-dark.png"));
+            using (Bitmap b = Painter.Details(s, false, 1f, 880, false, s.At)) b.Save(Path.Combine(dir, "details-monitor-light.png"));
+            return 0;
+        }
+
         static int TestPlan(string path, string outPath)
         {
             SessionParser p = Collector.ParseFile(path);
@@ -2584,6 +3226,7 @@ if ($auth) {
             sb.Append("assistant=" + (p.HasAssistant ? "yes" : "no") + "\n");
             sb.Append("step=" + s.Step + "\n");
             sb.Append("done=" + s.Done + "/" + s.Total + "\n");
+            sb.Append("prompt=" + s.Prompt + "\n");
             for (int i = 0; i < p.Plan.Total; i++) sb.Append(p.Plan.Status[i] + " " + p.Plan.Steps[i] + "\n");
             File.WriteAllText(outPath, sb.ToString(), new UTF8Encoding(false));
             return 0;
@@ -2610,6 +3253,7 @@ if ($auth) {
                     using (Bitmap b = Painter.Pill(s.Machines, dark, scale, false)) b.Save(Path.Combine(dir, "pill-" + t + ".png"));
                     using (Bitmap b = Painter.Pill(s.Machines, dark, scale, true)) b.Save(Path.Combine(dir, "pill-hover-" + t + ".png"));
                     using (Bitmap b = Painter.Card(s, false, dark, scale, maxH)) b.Save(Path.Combine(dir, "card-" + t + ".png"));
+                    using (Bitmap b = Painter.Details(s, dark, scale, (int)(880 * scale), false, s.At)) b.Save(Path.Combine(dir, "details-" + t + ".png"));
                 }
         }
 
@@ -2625,7 +3269,7 @@ if ($auth) {
                 using (Bitmap b = Painter.Card(first, false, dark, 1.25f, 1128)) b.Save(Path.Combine(dir, "first-run-card-laptop-" + t + ".png"));
                 using (Bitmap b = Painter.Card(Sample(), true, dark, 1.25f, 640)) b.Save(Path.Combine(dir, "squeezed-card-laptop-" + t + ".png"));
                 foreach (float scale in new float[] { 1.25f, 1f })
-                    using (ContextMenuStrip menu = Widget.BuildMenu(dark, scale, null, null, null, null, null))
+                    using (ContextMenuStrip menu = Widget.BuildMenu(dark, scale, null, null, null, null, null, null))
                     {
                         Size sz = menu.GetPreferredSize(Size.Empty);
                         menu.Size = sz;
@@ -2659,6 +3303,12 @@ if ($auth) {
             ze.Sessions.Add(SampleSession("website", "Website · sample session", "", 0, 0, 3, 0));
             ha.Headless = 1; ha.Cpu = 71;
             ha.Sessions.Add(SampleSession("demo-api", "Demo API · sample run", "Write the sample report", 4, 9, 1, 1));
+            ze.Sessions[0].Prompt = "Run the sample checks on the demo app and fix what fails, then open a pull request with the results";
+            ze.Sessions[1].Prompt = "Make the landing page faster";
+            ha.Sessions[0].Prompt = "/my-work-hours mixed 6 go";
+            ze.Work = WorkInfo.Parse("@@WDOCK runner-1|Up 5 hours\n@@WDOCK runner-2|Up 5 hours\n@@WDOCK runner-3|Up 5 hours\n@@WDOCK cache|Up 2 days\n@@WDOCK db|Up 2 days\n@@WEND\n", ze.Sessions);
+            ha.Work = WorkInfo.Parse("@@WRUN Run 2026-11-22-06-00-a1b2 · running · 4 h 10 min of 6 h worked, 1 h 50 min left (hard end 12:00) · 4/9 tasks done\n@@WNEXT Next: task 5 \"Write the sample report\"\n@@WHEAD 4210\n@@WEND\n", ha.Sessions);
+            po.Work = WorkInfo.Parse("@@WEND\n", po.Sessions);
             po.LastSeen = now.AddMinutes(-9); po.GhExit = 1; po.Disks[0] = new double[] { 930e9, 1000e9 };
             // A failed probe leaves no session data; the sign-in results stay from the last check.
             he.ProbeOk = false; he.ProbeError = "Connection timed out"; he.ClaudeProcs = null; he.Headless = null;
@@ -2683,11 +3333,12 @@ if ($auth) {
             if (args.Length == 2 && args[0] == "--test-ux") return TestUx(args[1]);
             if (args.Length == 2 && args[0] == "--test-strip") return TestStrip(args[1]);
             if (args.Length == 2 && args[0] == "--render-focus") return RenderFocus(args[1]);
+            if (args.Length == 2 && args[0] == "--render-details") return RenderDetails(args[1]);
             if (args.Length == 2 && args[0] == "--render-sample") { Directory.CreateDirectory(args[1]); Snapshot s = Sample(); Collector.Save(s, Path.Combine(args[1], "status.json")); Draw(s, args[1]); DrawExtras(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--test-probe")
             {
                 // The ssh command lines for the Windows probe: cmd.exe on the far side refuses more than 8191 characters.
-                File.WriteAllText(args[1], "win " + Probes.WinCommand.Length + "\nwin-auth " + Probes.WinCommandAuth.Length + "\n");
+                File.WriteAllText(args[1], "win " + Probes.WinCommand.Length + "\nwin-auth " + Probes.WinCommandAuth.Length + "\nwin-work " + Probes.WinWorkCommand.Length + "\n");
                 return 0;
             }
 

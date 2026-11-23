@@ -1,0 +1,6 @@
+title=Prompt check
+project=Demo
+assistant=yes
+step=
+done=0/0
+prompt=Deploy the app with Bearer [hidden] key [hidden] and password=[hidden] now

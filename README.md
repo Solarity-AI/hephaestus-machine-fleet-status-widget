@@ -53,8 +53,28 @@ footer says "Checking now…" while a round runs (also right after Refresh now) 
 "Updated 14:02 (7 min ago)", once it is 3 min old. The card and the right-click menu follow the Windows light or dark
 theme, and the card shrinks the session list to fit the screen.
 
+## Show more details: all work on every machine
+
+The **Show more details** button at the bottom of the card (also the first item of the right-click menu) opens the
+extended view: a resizable window above the taskbar, up to 900 × 1000 (scaled by the screen's DPI), that scrolls
+inside when the list is longer. It lists every machine in full, nothing summarised:
+
+- **Claude Code sessions:** every session active in the last 15 min with project, title, age, running subagents, its
+  last typed prompt (slash commands as typed; hook feedback, tool results and injected text skipped; token shapes and
+  `password=`-style values shown as `[hidden]`), and its task step with progress, or "no task list"
+- **claude -p and work-hours runs:** each `claude -p` run and how long it has run, and each open work-hours run
+  (`node ~/.claude/hooks/work-hours.js status <id>`): run id, status, tasks done of total, time left and the next task
+- **CI runners and containers:** GitHub runners online and busy (with names), the Docker heartbeat line, and every
+  running container with its status (`docker ps`)
+- **Sign-in and processes:** Claude Code and gh sign-in, session and process counts
+
+The work-hours runs, run times and containers are collected only while the view is open (every 60 s, over the same
+ssh path: the Unix probe gets a `work` argument, Windows machines a second `-EncodedCommand` call beside the main probe,
+since the main one has no room left under cmd.exe's limit). A failed work check shows a warning in the view and never
+marks the machine offline.
+
 Right-click the pill or the card for: Open a terminal on <machine> (on that machine's cell, or the card showing it;
-Windows Terminal running `ssh <alias>`, not on Zeus), Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log,
+Windows Terminal running `ssh <alias>`, not on Zeus), Show more details, Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log,
 Reset position, Close until the next sign-in. Drag the pill to move it; Reset position puts it back to the left of
 the other taskbar pills.
 
@@ -69,7 +89,7 @@ held each probe's start up by 5 to 35 seconds):
    `~/.claude.json` (`mcpServers.olympus`). The token stays in memory; it is never logged or written.
 2. **Claude Code activity**: a read-only probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on Hades,
    Poseidon, Helios and Ares, and a local scan on Zeus. It reads `~/.claude/projects/*/*.jsonl` files that changed in
-   the last 15 minutes (subagent files count too) and sends back only the title, working folder and plan lines, plus
+   the last 15 minutes (subagent files count too) and sends back only the title, working folder, plan lines and a few user lines (for the last prompt, masked by the widget), plus
    the number of running `claude` processes whose arguments include `-p` or `--print`.
    Windows machines get the whole probe inside `powershell -EncodedCommand` (never on stdin: Windows OpenSSH
    sometimes never passed on the end of stdin, and PowerShell then waited for it forever); Unix machines get it on
@@ -103,7 +123,7 @@ powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machin
 
 | File | What |
 | --- | --- |
-| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state, problems, hardware, sessions, sign-in and runners (no secrets) |
+| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state, problems, hardware, sessions (with each one's masked `lastPrompt`), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) (no secrets) |
 | `%USERPROFILE%\.local\state\machines-widget\widget.log` | one line per refresh (changes in full, otherwise "unchanged"), plus a "slow round" line with each part's start and duration when a round takes over 15 s; rotates to `widget.log.1` at 512 KB |
 | `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position |
 | `%USERPROFILE%\.local\state\machines-widget\closed.txt` | written by "Close until the next sign-in" |
@@ -115,13 +135,16 @@ powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machin
 ```
 
 It builds a test copy into `tests\out` and checks the plan replay (`--test-plan`) and the 3-state colour rules
-(`--test-levels`), and the card rows with a machine in focus, the footer and the right-click menu (`--test-ux`),
+(`--test-levels`), and the card rows with a machine in focus, the footer, the right-click menu, the work-check parse
+and the extended view's rows (`--test-ux`),
 against the synthetic fixtures in `tests\fixtures`. It also runs `--render-sample` and checks that each pill fits the
 taskbar and each card fits the screen.
 
 `MachinesWidget.exe --render <folder>` collects once and writes `status.json` and PNGs of the pill (plain and
 hovered) and the card, dark and light, at the laptop (`laptop-`, 125 %) and monitor (`monitor-`, 100 %) scales;
 `--render-focus <folder>` collects once and writes the card with each machine in focus, at both scales.
+`--render-details <folder>` collects once with the work check on and writes `status.json` and the extended view
+(`details-laptop-dark.png`, `details-monitor-light.png`).
 `MachinesWidget.exe --render-sample <folder>` writes the same as `--render` from fixed sample data that shows every
 state (working, idle with problems, offline after a failed ssh, offline not checked yet, Olympus not answering), plus
 the first-run pill and card, a card squeezed by a short screen and the right-click menu. It needs no network.
