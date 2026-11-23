@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $exe = Join-Path $out 'MachinesWidget-test.exe'
-& $csc /nologo /codepage:65001 /optimize+ /target:winexe "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll (Join-Path $root 'MachinesWidget.cs')
+& $csc /nologo /codepage:65001 /optimize+ /target:winexe "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll (Join-Path $root 'MachinesWidget.cs')
 if ($LASTEXITCODE -ne 0) { Write-Host 'X build failed' -ForegroundColor Red; exit 1 }
 
 $fail = 0

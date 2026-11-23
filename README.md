@@ -10,16 +10,18 @@ Machines
 
 ## Colours
 
-| Dot | Meaning |
-| --- | --- |
-| green | online and idle |
-| blue | busy: an active Claude Code session (its transcript changed in the last 15 min) or a busy GitHub Actions runner |
-| amber | needs attention: gh or Claude Code signed out, heartbeat more than 6 and up to 15 min old, ssh failing while the heartbeat is fresh, a check still running when the 45 s round ends, a disk or memory at 90 % or more, battery under 30 % off AC |
-| red | offline: heartbeat more than 15 min old (or none on record) and ssh fails |
-| gray | not known: neither Olympus nor ssh answered (or the first check has not finished) |
+Each dot has exactly 3 states:
 
-Red wins over amber, amber over blue, blue over green. Zeus is this PC, so it is never red.
-The collectors send a heartbeat every 5 minutes, so a heartbeat up to 6 minutes old counts as fresh.
+| Dot | State | Meaning |
+| --- | --- | --- |
+| green | working | reachable, and Claude Code is doing work there: a session transcript (or one of its subagents') under `~/.claude/projects` changed in the last 5 min, or a headless `claude -p` / `claude --print` run (work-hours and other scripted runs) is going |
+| yellow | idle | reachable, with no such work |
+| red | offline | ssh fails, the check did not answer within the 45 s round, or it has not been checked yet |
+
+Zeus is this PC, so it is never red. The desktop app's own Claude Code processes run without `-p`, so an open but
+idle desktop session stays yellow. Problems (gh or Claude Code signed out, a heartbeat more than 6 min old, a disk or
+memory at 90 % or more, battery under 30 % off AC) are listed in the card but do not change the colour. Busy GitHub
+Actions runners are shown in the card and do not count as working.
 On the Mac (Helios) the memory rule uses macOS's own free-memory level (`kern.memorystatus_level`), because the
 heartbeat counts the file cache as used memory.
 
@@ -27,9 +29,9 @@ heartbeat counts the file cache as used memory.
 
 One block per machine:
 
-- name, OS, state and when Olympus last heard from it ("seen 2 min ago")
+- name, OS, state in plain words (working, idle or offline) and when Olympus last heard from it ("seen 2 min ago")
 - CPU, RAM, disk, battery or AC, uptime
-- Claude Code: signed in or out, the number of active sessions and of `claude` processes
+- Claude Code: signed in or out, the number of active sessions, of running `claude -p` runs and of `claude` processes
 - each active session: project, title, how long since it last changed, running subagents, and its current task step
   with "k/n done" (replayed from the session's `update_plan`, `wrap_up` and `TodoWrite` tool calls)
 - gh signed in or out, Docker containers and runners, GitHub runners online and busy
@@ -52,7 +54,8 @@ held each probe's start up by 5 to 35 seconds):
    `~/.claude.json` (`mcpServers.olympus`). The token stays in memory; it is never logged or written.
 2. **Claude Code activity**: a read-only probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on Hades,
    Poseidon, Helios and Ares, and a local scan on Zeus. It reads `~/.claude/projects/*/*.jsonl` files that changed in
-   the last 15 minutes (subagent files count too) and sends back only the title, working folder and plan lines.
+   the last 15 minutes (subagent files count too) and sends back only the title, working folder and plan lines, plus
+   the number of running `claude` processes whose arguments include `-p` or `--print`.
    Windows machines get the whole probe inside `powershell -EncodedCommand` (never on stdin: Windows OpenSSH
    sometimes never passed on the end of stdin, and PowerShell then waited for it forever); Unix machines get it on
    stdin through `sh -s`.
@@ -85,7 +88,7 @@ powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machin
 
 | File | What |
 | --- | --- |
-| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level, state, problems, hardware, sessions, sign-in and runners (no secrets) |
+| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state, problems, hardware, sessions, sign-in and runners (no secrets) |
 | `%USERPROFILE%\.local\state\machines-widget\widget.log` | one line per refresh (changes in full, otherwise "unchanged"), plus a "slow round" line with each part's start and duration when a round takes over 15 s; rotates to `widget.log.1` at 512 KB |
 | `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position |
 | `%USERPROFILE%\.local\state\machines-widget\closed.txt` | written by "Close until the next sign-in" |
@@ -96,6 +99,6 @@ powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machin
 powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machines-widget\tests\run-tests.ps1"
 ```
 
-It builds a test copy into `tests\out` and checks the plan replay (`--test-plan`) and the colour rules
+It builds a test copy into `tests\out` and checks the plan replay (`--test-plan`) and the 3-state colour rules
 (`--test-levels`) against the synthetic fixtures in `tests\fixtures`. `MachinesWidget.exe --render <folder>` collects
 once and writes `status.json` and pill and card PNGs (dark and light) there.
