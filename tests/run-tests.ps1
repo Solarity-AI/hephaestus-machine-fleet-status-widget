@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $exe = Join-Path $out 'MachinesWidget-test.exe'
-& $csc /nologo /codepage:65001 /optimize+ /target:winexe "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll (Join-Path $root 'MachinesWidget.cs')
+& $csc /nologo /codepage:65001 /optimize+ /target:winexe "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll (Join-Path $root 'MachinesWidget.cs') (Join-Path $root 'WidgetStrip.cs')
 if ($LASTEXITCODE -ne 0) { Write-Host 'X build failed' -ForegroundColor Red; exit 1 }
 
 $fail = 0
@@ -59,6 +59,14 @@ $p = Start-Process -FilePath $exe -ArgumentList @('--test-ux', "`"$res`"") -Wait
 $want = (Get-Content (Join-Path $fx 'ux.expected') -Encoding UTF8) -join "`n"
 $got = if (Test-Path $res) { (Get-Content $res -Encoding UTF8) -join "`n" } else { '(no output)' }
 Write-Result ($p.ExitCode -eq 0 -and $got -eq $want) 'focused card rows, footer, menu and pill cells match ux.expected' ("`n    diff: " + ((Compare-Object ($want -split "`n") ($got -split "`n") | ForEach-Object { $_.SideIndicator + ' ' + $_.InputObject }) -join ' | '))
+
+Write-Host ''
+Write-Host 'Widget strip placement' -ForegroundColor Cyan
+$res = Join-Path $out 'strip.txt'
+$p = Start-Process -FilePath $exe -ArgumentList @('--test-strip', "`"$res`"") -Wait -PassThru -WindowStyle Hidden
+$want = (Get-Content (Join-Path $fx 'strip.expected') -Encoding UTF8) -join "`n"
+$got = if (Test-Path $res) { (Get-Content $res -Encoding UTF8) -join "`n" } else { '(no output)' }
+Write-Result ($p.ExitCode -eq 0 -and $got -eq $want) 'pill in the strip, taskbar fallback, card side and shell surfaces match strip.expected' ("`n    diff: " + ((Compare-Object ($want -split "`n") ($got -split "`n") | ForEach-Object { $_.SideIndicator + ' ' + $_.InputObject }) -join ' | '))
 
 Write-Host ''
 Write-Host 'Sample render' -ForegroundColor Cyan

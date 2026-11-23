@@ -1971,6 +1971,7 @@ if ($auth) {
         bool outsideWasDown;
         float scale = 1f;
         bool dark = true, hidden, hover, pinned, mouseDown, dragging;
+        bool onStrip;            // the pill sits in the shared widget strip (WidgetStrip.cs), not on the taskbar
         Point pos;
         string drawn = "";
 
@@ -2030,14 +2031,21 @@ if ($auth) {
             {
                 int x = pill.Placed.X + pill.Placed.Width / 2 - b.Width / 2;
                 x = Math.Max(work.Left + gap, Math.Min(work.Right - b.Width - gap, x));
-                bool bottomBar = tb.Top > mon.Top + (mon.Bottom - mon.Top) / 2;
-                int y;
-                if (tb.Height > tb.Width) y = pill.Placed.Y - b.Height - gap;
-                else y = bottomBar ? tb.Top - b.Height - gap : tb.Bottom + gap;
-                y = Math.Max(work.Top + gap, Math.Min(work.Bottom - b.Height - gap, y));   // a short screen never cuts the card off
+                int y = CardY(tb, mon, work, pill.Placed.Y, b.Height, gap);
                 card.Present(b, x, y);   // size and place it first, so it never flashes at the form's default 300 x 300 box
                 if (!card.Shown2) card.ShowQuiet();
             }
+        }
+
+        // The card's top: above a bottom taskbar, below a top bar (the widget strip, or a taskbar moved to the top),
+        // above the pill on a vertical taskbar; never cut off by a short screen.
+        internal static int CardY(Native.RECT bar, Native.RECT mon, Native.RECT work, int pillY, int cardH, int gap)
+        {
+            bool bottomBar = bar.Top > mon.Top + (mon.Bottom - mon.Top) / 2;
+            int y;
+            if (bar.Height > bar.Width) y = pillY - cardH - gap;
+            else y = bottomBar ? bar.Top - cardH - gap : bar.Bottom + gap;
+            return Math.Max(work.Top + gap, Math.Min(work.Bottom - cardH - gap, y));
         }
 
         // ------------------------------------------------ placement
@@ -2065,13 +2073,23 @@ if ($auth) {
         {
             if (ticks % 16 == 0) { bool d = ReadDark(); if (d != dark) { dark = d; drawn = ""; if (card.Shown2) ShowCard(); } }
             IntPtr tray = Native.FindWindowW("Shell_TrayWnd", null);
-            bool hide = tray == IntPtr.Zero || !Native.GetWindowRect(tray, out tb);
+            // The shared widget strip at the top of the primary monitor (WidgetStrip.cs): Quick Settings lifts the
+            // taskbar above every always-on-top window, so the pill sits in the strip and falls back to the taskbar
+            // only when the strip is turned off or a full-screen app has hidden it.
+            IntPtr strip = SolarityWidgets.Strip.Ensure();
+            Native.RECT sr = new Native.RECT();
+            onStrip = strip != IntPtr.Zero && Native.GetWindowRect(strip, out sr) && sr.Width > 0 && sr.Height > 0;
+            if (onStrip) tb = sr;
+            bool hide = !onStrip && (tray == IntPtr.Zero || !Native.GetWindowRect(tray, out tb));
             if (!hide)
             {
-                Native.MONITORINFO mi = Native.Monitor(tray); mon = mi.rcMonitor; work = mi.rcWork;
-                uint dpi = 0; try { dpi = Native.GetDpiForWindow(tray); } catch { }
-                scale = dpi > 0 ? dpi / 96f : 1f;
-                hide = TaskbarAutoHidden() || ForegroundIsFullscreen(tray);
+                IntPtr bar = onStrip ? strip : tray;
+                Native.MONITORINFO mi = Native.Monitor(bar); mon = mi.rcMonitor; work = mi.rcWork;
+                // Scale from this process's view of the taskbar (the strip may belong to a process with another DPI
+                // mode); with no taskbar, from the strip's height, which is Strip.HeightDip at the monitor's scale.
+                uint dpi = 0; if (tray != IntPtr.Zero) try { dpi = Native.GetDpiForWindow(tray); } catch { }
+                scale = dpi > 0 ? dpi / 96f : onStrip ? tb.Height / (float)SolarityWidgets.Strip.HeightDip : 1f;
+                hide = (!onStrip && TaskbarAutoHidden()) || ForegroundIsFullscreen(tray);
                 if (!hide && !mouseDown)
                 {
                     Size sz;
@@ -2120,36 +2138,75 @@ if ($auth) {
             return tb.Top < mon.Top - 1 || tb.Bottom > mon.Bottom + 1 || tb.Left < mon.Left - 1 || tb.Right > mon.Right + 1;
         }
 
+        // Shell surfaces that cover the screen without being a full-screen app: the desktop, Task View, the taskbar's
+        // XAML islands and overflow, Start, Search, Quick Settings and the touch keyboard. The same lists as the
+        // PowerShell usage widget's ShellClasses / ShellProcesses, plus Quick Settings' ControlCenterWindow.
+        static readonly string[] ShellClasses = { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
+            "MultitaskingViewFrame", "XamlExplorerHostIslandWindow", "TaskListThumbnailWnd", "ForegroundStaging",
+            "Windows.UI.Input.InputSite.WindowClass", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland",
+            "ControlCenterWindow" };
+        static readonly string[] ShellProcesses = { "explorer", "StartMenuExperienceHost", "SearchHost", "SearchApp",
+            "ShellExperienceHost", "ShellHost", "TextInputHost" };
+
+        internal static bool IsShellSurface(string cls, string process)
+        {
+            if (Array.IndexOf(ShellClasses, cls) >= 0) return true;
+            foreach (string p in ShellProcesses) if (string.Equals(p, process, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        static string ProcessName(IntPtr h)
+        {
+            uint pid; Native.GetWindowThreadProcessId(h, out pid);
+            try { using (Process p = Process.GetProcessById((int)pid)) return p.ProcessName; } catch { return ""; }
+        }
+
         bool ForegroundIsFullscreen(IntPtr tray)
         {
             IntPtr fg = Native.GetForegroundWindow();
             if (fg == IntPtr.Zero || fg == tray || fg == pill.Handle || fg == card.Handle) return false;
             string cls = Native.ClassOf(fg);
-            if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return false;
+            if (Array.IndexOf(ShellClasses, cls) >= 0) return false;
             Native.RECT r;
             if (!Native.GetWindowRect(fg, out r)) return false;
             Native.MONITORINFO fm = Native.Monitor(fg);
             if (fm.rcMonitor.Left != mon.Left || fm.rcMonitor.Top != mon.Top) return false;
             if (Native.IsZoomed(fg)) return false;   // maximized, not full screen
-            return r.Left <= mon.Left && r.Top <= mon.Top && r.Right >= mon.Right && r.Bottom >= mon.Bottom;
+            if (!(r.Left <= mon.Left && r.Top <= mon.Top && r.Right >= mon.Right && r.Bottom >= mon.Bottom)) return false;
+            return !IsShellSurface(cls, ProcessName(fg));   // e.g. a shell overlay owned by explorer or ShellHost
         }
 
-        // Automatic: just left of the leftmost other taskbar pill (Claude and Codex usage, HW widget, AI Sync), with
-        // 2 px more gap than theirs so their own step-left logic never sees it as an overlap. Dragged: the saved
-        // offset, stepped left past any pill it would overlap.
+        // Automatic: just left of the leftmost other pill (Claude and Codex usage, HW widget, AI Sync), with 2 px more
+        // gap than theirs so their own step-left logic never sees it as an overlap. Dragged: the saved offset, stepped
+        // left past any pill it would overlap. In the widget strip there is no notification area: the right limit is
+        // the strip's right edge.
         Point Target(IntPtr tray, Size sz)
         {
+            if (!onStrip && tb.Height > tb.Width)   // vertical taskbar: float in the work area's bottom-right corner
+            {
+                int g = (int)Math.Round(6 * scale) + 2;
+                return new Point(work.Right - sz.Width - g * 2, work.Bottom - sz.Height - g * 2);
+            }
+            if (onStrip) trayLeft = tb.Right;
+            else
+            {
+                IntPtr notify = Native.FindWindowExW(tray, IntPtr.Zero, "TrayNotifyWnd", null);
+                Native.RECT nr;
+                trayLeft = notify != IntPtr.Zero && Native.GetWindowRect(notify, out nr) && nr.Left > tb.Left ? nr.Left : tb.Right - (int)(300 * scale);
+            }
+            return Place(tb, trayLeft, sz, scale, Obstacles(tray), cfg.OffsetFromRight);
+        }
+
+        // The pill's top-left on a horizontal bar (taskbar or strip): centred vertically, right-aligned at rightLimit,
+        // then stepped left past every obstacle (the other pills).
+        internal static Point Place(Native.RECT bar, int rightLimit, Size sz, float scale, List<Native.RECT> obs, int offsetFromRight)
+        {
+            Native.RECT tb = bar;
             int w = sz.Width, h = sz.Height, gap = (int)Math.Round(6 * scale) + 2;
-            if (tb.Height > tb.Width)   // vertical taskbar: float in the work area's bottom-right corner
-                return new Point(work.Right - w - gap * 2, work.Bottom - h - gap * 2);
-            IntPtr notify = Native.FindWindowExW(tray, IntPtr.Zero, "TrayNotifyWnd", null);
-            Native.RECT nr;
-            trayLeft = notify != IntPtr.Zero && Native.GetWindowRect(notify, out nr) && nr.Left > tb.Left ? nr.Left : tb.Right - (int)(300 * scale);
             int y = tb.Top + (tb.Height - h) / 2;
-            int maxX = trayLeft - gap - w, minX = tb.Left + gap;
-            List<Native.RECT> obs = Obstacles(tray);
+            int maxX = rightLimit - gap - w, minX = tb.Left + gap;
             int x;
-            if (cfg.OffsetFromRight >= 0) x = Math.Max(minX, Math.Min(maxX, tb.Right - (int)Math.Round(cfg.OffsetFromRight * scale)));
+            if (offsetFromRight >= 0) x = Math.Max(minX, Math.Min(maxX, tb.Right - (int)Math.Round(offsetFromRight * scale)));
             else
             {
                 x = maxX;
@@ -2363,6 +2420,7 @@ if ($auth) {
             try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(Path.Combine(Log.Dir, "closed.txt"), Program.SessionKey()); } catch { }
             Log.Write("closed until the next sign-in");
             timer.Stop(); pill.HideQuiet(); card.HideQuiet();
+            SolarityWidgets.Strip.Close();   // gives the strip's space back when this widget hosted it
             ExitThread();
         }
     }
@@ -2422,6 +2480,35 @@ if ($auth) {
                 Rules.Classify(m, now);
                 sb.Append(m.Name + " => " + m.Level + "\n");
             }
+            File.WriteAllText(outPath, sb.ToString(), new UTF8Encoding(false));
+            return 0;
+        }
+
+        // --test-strip: the pill's place in the widget strip (stacked from its right edge, centred) and on the taskbar
+        // (left of the notification area), where the card opens (below a top bar, above a bottom one), and which
+        // foreground windows count as shell surfaces rather than full-screen apps. Fixed rects; no windows.
+        static int TestStrip(string outPath)
+        {
+            Func<int, int, int, int, Native.RECT> R = delegate(int l, int t, int r, int b) { Native.RECT x = new Native.RECT(); x.Left = l; x.Top = t; x.Right = r; x.Bottom = b; return x; };
+            Native.RECT mon = R(0, 0, 1920, 1200), strip = R(0, 0, 1920, 50), task = R(0, 1140, 1920, 1200);
+            Native.RECT workStrip = R(0, 50, 1920, 1140), workTask = R(0, 0, 1920, 1140);
+            Size pill = new Size(180, 45);   // 36 DIP at 125 %
+            List<Native.RECT> none = new List<Native.RECT>();
+            List<Native.RECT> two = new List<Native.RECT>(); two.Add(R(1800, 3, 1910, 47)); two.Add(R(1600, 5, 1790, 45));
+            List<Native.RECT> onTask = new List<Native.RECT>(); onTask.Add(R(1400, 1145, 1500, 1195));
+            StringBuilder sb = new StringBuilder();
+            Action<string, Point> P = delegate(string n, Point p) { sb.Append(n + " => " + p.X + "," + p.Y + "\n"); };
+            P("strip alone", Widget.Place(strip, strip.Right, pill, 1.25f, none, -1));
+            P("strip after 2 pills", Widget.Place(strip, strip.Right, pill, 1.25f, two, -1));
+            P("strip dragged 600 DIP", Widget.Place(strip, strip.Right, pill, 1.25f, two, 600));
+            P("taskbar fallback", Widget.Place(task, 1600, pill, 1.25f, none, -1));
+            P("taskbar fallback after 1 pill", Widget.Place(task, 1600, pill, 1.25f, onTask, -1));
+            sb.Append("card below strip => " + Widget.CardY(strip, mon, workStrip, 2, 400, 8) + "\n");
+            sb.Append("card above taskbar => " + Widget.CardY(task, mon, workTask, 1147, 400, 8) + "\n");
+            string[][] shell = { new[] { "XamlExplorerHostIslandWindow", "explorer" }, new[] { "ControlCenterWindow", "ShellHost" },
+                new[] { "Windows.UI.Core.CoreWindow", "ShellHost" }, new[] { "Windows.UI.Core.CoreWindow", "StartMenuExperienceHost" },
+                new[] { "Chrome_WidgetWin_1", "chrome" }, new[] { "UnrealWindow", "Game" } };
+            foreach (string[] c in shell) sb.Append("shell " + c[0] + "/" + c[1] + " => " + Widget.IsShellSurface(c[0], c[1]) + "\n");
             File.WriteAllText(outPath, sb.ToString(), new UTF8Encoding(false));
             return 0;
         }
@@ -2594,6 +2681,7 @@ if ($auth) {
             if (args.Length == 3 && args[0] == "--test-plan") return TestPlan(args[1], args[2]);
             if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
             if (args.Length == 2 && args[0] == "--test-ux") return TestUx(args[1]);
+            if (args.Length == 2 && args[0] == "--test-strip") return TestStrip(args[1]);
             if (args.Length == 2 && args[0] == "--render-focus") return RenderFocus(args[1]);
             if (args.Length == 2 && args[0] == "--render-sample") { Directory.CreateDirectory(args[1]); Snapshot s = Sample(); Collector.Save(s, Path.Combine(args[1], "status.json")); Draw(s, args[1]); DrawExtras(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--test-probe")

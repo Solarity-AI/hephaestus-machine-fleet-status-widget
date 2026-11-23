@@ -1,0 +1,13 @@
+strip alone => 1730,2
+strip after 2 pills => 1410,2
+strip dragged 600 DIP => 1170,2
+taskbar fallback => 1410,1147
+taskbar fallback after 1 pill => 1210,1147
+card below strip => 58
+card above taskbar => 732
+shell XamlExplorerHostIslandWindow/explorer => True
+shell ControlCenterWindow/ShellHost => True
+shell Windows.UI.Core.CoreWindow/ShellHost => True
+shell Windows.UI.Core.CoreWindow/StartMenuExperienceHost => True
+shell Chrome_WidgetWin_1/chrome => False
+shell UnrealWindow/Game => False
