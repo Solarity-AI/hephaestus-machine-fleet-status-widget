@@ -3,6 +3,8 @@
 A narrow taskbar pill on Zeus (Windows 11) that shows the state of the owner's 5 computers at a glance, and what each
 one is doing. Point at a machine on it for a card with that machine's details.
 
+![The card, drawn by --render-sample from fixed sample data](docs/card.png)
+
 ```
 ( ZE | HA | PO | HE | AR )
   ▬▬   ▬▬   ▬▬   ▭▭   ▭▭
