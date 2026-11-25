@@ -8,9 +8,9 @@ What it shows and why is in [README.md](README.md).
 
 ## Build and layout
 
-- `MachinesWidget.cs`: the whole app, 1 C# file, built with Windows' own `csc.exe`
+- `src/MachinesWidget.cs`: the whole app, 1 C# file, built with Windows' own `csc.exe`
   (`%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`), no .NET SDK. Its header comment lists the test modes.
-- `WidgetStrip.cs`: shared with `Solarity-AI/ai-usage-taskbar-widgets` (`shared/WidgetStrip.cs`); keep every copy
+- `src/WidgetStrip.cs`: shared with `Solarity-AI/ai-usage-taskbar-widgets` (`shared/WidgetStrip.cs`); keep every copy
   identical, so change it there first.
 - `tests/run-tests.ps1`: builds a test copy into `tests\out` and runs the test modes (`--test-plan`, `--test-levels`,
   `--test-probe`, `--test-ux`, `--test-strip`, `--render-sample`) against `tests\fixtures`
