@@ -10,7 +10,7 @@ $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { throw "C# compiler not found at $csc" }
 
 # The widget and the shared widget strip it sits in (WidgetStrip.cs, the same file in every Solarity widget).
-$src = @((Join-Path $PSScriptRoot 'MachinesWidget.cs'), (Join-Path $PSScriptRoot 'WidgetStrip.cs'))
+$src = @((Join-Path $PSScriptRoot 'src\MachinesWidget.cs'), (Join-Path $PSScriptRoot 'src\WidgetStrip.cs'))
 # Not under AppData: run from inside the Claude desktop app (an MSIX package), writes to AppData land in the package's
 # private copy, so Task Scheduler would find no exe there.
 $dir = Join-Path $env:USERPROFILE '.local\state\machines-widget'
