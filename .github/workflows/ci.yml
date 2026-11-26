@@ -19,7 +19,9 @@ concurrency:
 
 jobs:
   windows:
-    runs-on: windows-2025
+    # Repo runner on the owner's PC, a Windows service under NETWORK SERVICE (no sign-ins, no access to the owner's
+    # files): hosted Windows is not available to this private repo.
+    runs-on: [self-hosted, Windows, machines-widget]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
