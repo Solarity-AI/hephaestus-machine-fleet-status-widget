@@ -12,10 +12,14 @@
 // `claude -p /usage` every 5 min (a Mac: the Claude usage widget's reading.json).
 // The last result goes to ~/.local/state/machines-widget/status.json, with a small rotating widget.log next to it.
 // Built by install.ps1 with Windows' own C# 5 compiler, so it uses no newer C# features.
-// Test modes (no window): --test-plan <transcript.jsonl> <out> writes the session parse; --test-levels <cases> <out>
-// writes "name => level" per case; --test-probe <out> writes the Windows probe's command lengths; --render <dir>
-// collects once and writes status.json and pill/card PNGs at both screen scales; --render-sample <dir> does the same
-// from fixed sample data with every state, plus the first-run state, a squeezed card and the menu.
+// Test modes (no window, no network; tests/run-tests.ps1 runs all 6): --test-plan <transcript.jsonl> <out> writes the
+// session parse; --test-levels <cases> <out> writes "name => level" per case; --test-probe <out> writes the Windows
+// probe's command lengths; --test-ux <out> writes the focused card rows, footer, menu and pill cells; --test-strip <out>
+// writes the widget strip placement; --render-sample <dir> writes status.json and pill/card/details PNGs at both screen
+// scales from fixed sample data with every state, plus the first-run state, a squeezed card and the menu.
+// Live modes (no window, but they collect for real: ssh to every machine and the Olympus call; never in tests or by an
+// agent): --render <dir> writes the same PNGs from a real collection; --render-focus <dir> the card with each machine
+// in focus; --render-details <dir> the extended view, with the usage checks.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
