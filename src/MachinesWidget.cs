@@ -5,6 +5,9 @@
 // Problems (signed out, old heartbeat, full disk) are listed in the card but do not change the colour.
 // Hover or left-click shows a card with each machine's state, hardware, Claude Code sessions with
 // their current task step, gh and Claude sign-in, Docker and CI runners; right-click opens the menu; drag moves it.
+// The menu, as in the AI usage widgets: a Windows notification when a machine stays offline for 5, 10, 15 or 30 min
+// (Alerts; Snooze alerts for 1 hour or until tomorrow morning), a Compact pill (state dots only) and Show on every
+// taskbar (a pill on each other monitor's taskbar too).
 // Data, collected on a background thread every 60 s (the menu's Refresh every: 1, 2, 5 or 10 min): Olympus machine heartbeats (the olympus_machines MCP tool, with
 // the Bearer token Claude Code already keeps in ~/.claude.json; never logged), one read-only ssh probe per remote
 // machine (Windows OpenSSH, no console window), this PC's own ~/.claude/projects, and the GitHub runner lists via gh.
@@ -12,11 +15,14 @@
 // `claude -p /usage` every 5 min (a Mac: the Claude usage widget's reading.json).
 // The last result goes to ~/.local/state/machines-widget/status.json, with a small rotating widget.log next to it.
 // Built by install.ps1 with Windows' own C# 5 compiler, so it uses no newer C# features.
+// Install gate (no window, no network): --selftest <report> writes one line per offline check and ends "N passed, M
+// failed"; install.ps1 keeps a new build only when it exits 0 (otherwise it puts the previous exe back).
 // Test modes (no window, no network; tests/run-tests.ps1 runs all 6): --test-plan <transcript.jsonl> <out> writes the
 // session parse; --test-levels <cases> <out> writes "name => level" per case; --test-probe <out> writes the Windows
 // probe's command lengths; --test-ux <out> writes the focused card rows, footer, menu and pill cells; --test-strip <out>
-// writes the widget strip placement; --render-sample <dir> writes status.json and pill/card/details PNGs at both screen
-// scales from fixed sample data with every state, plus the first-run state, a squeezed card and the menu.
+// writes the widget strip and other-taskbar placement; --render-sample <dir> writes status.json and pill/card/details
+// PNGs at both screen scales from fixed sample data with every state, plus the first-run state, a squeezed card, the
+// compact pill, the card while alerts are snoozed and the menu.
 // Live modes (no window, but they collect for real: ssh to every machine and the Olympus call; never in tests or by an
 // agent): --render <dir> writes the same PNGs from a real collection; --render-focus <dir> the card with each machine
 // in focus; --render-details <dir> the extended view, with the usage checks.
@@ -1242,13 +1248,20 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         // True while a round runs (and from a Refresh now click until its round ends), so the card can say so.
         public volatile bool Busy;
+        // Called on the collector's thread after each round (the offline alerts).
+        public Action<Snapshot> AfterRound;
 
         void Loop()
         {
             while (true)
             {
                 Busy = true;
-                try { Snapshot s = Collect(latest); latest = s; Save(s, StatusPath); }
+                try
+                {
+                    Snapshot s = Collect(latest); latest = s; Save(s, StatusPath);
+                    Action<Snapshot> after = AfterRound;
+                    if (after != null) after(s);
+                }
                 catch (Exception e) { Log.Write("collect failed: " + e.GetType().Name + ": " + e.Message); }
                 Busy = false;
                 wake.WaitOne(IntervalSec * 1000);
@@ -2046,7 +2059,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         static Font PillFont(float scale) { return new Font("Segoe UI Semibold", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel); }
 
-        public static PillLayout LayOut(List<Machine> ms, float scale)
+        public static PillLayout LayOut(List<Machine> ms, float scale) { return LayOut(ms, scale, false); }
+
+        // compact (the menu's Compact pill, as in the AI usage widgets): no machine codes, each cell only its state dot,
+        // so the pill is about half as wide. The cell order, tint and hover per machine stay the same.
+        public const float CompactCell = 16, CompactDot = 9;
+        public static PillLayout LayOut(List<Machine> ms, float scale, bool compact)
         {
             PillLayout l = new PillLayout(); int n = ms.Count;
             l.CodeWidth = new float[n]; l.DotX = new float[n]; l.CodeX = new float[n]; l.Ends = new float[n];
@@ -2056,23 +2074,27 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Setup(pg);
                 for (int i = 0; i < n; i++) { l.CodeWidth[i] = pg.MeasureString(ms[i].Code, cf, PointF.Empty, StringFormat.GenericTypographic).Width; cw = Math.Max(cw, l.CodeWidth[i]); }
             }
-            l.Pad = 7 * scale; l.Cell = Math.Max(26 * scale, cw + 11 * scale);
+            l.Pad = 7 * scale; l.Cell = compact ? CompactCell * scale : Math.Max(26 * scale, cw + 11 * scale);
             l.H = R(34 * scale); l.W = (int)Math.Ceiling(l.Pad * 2 + l.Cell * n);
             for (int i = 0; i < n; i++)
             {
                 float x = l.Pad + i * l.Cell;
-                l.CodeX[i] = x + (l.Cell - l.CodeWidth[i]) / 2; l.DotX[i] = x + 6 * scale; l.Ends[i] = x + l.Cell;
+                if (compact) { l.CodeWidth[i] = 0; l.CodeX[i] = x + l.Cell / 2; l.DotX[i] = x + (l.Cell - CompactDot * scale) / 2; }
+                else { l.CodeX[i] = x + (l.Cell - l.CodeWidth[i]) / 2; l.DotX[i] = x + 6 * scale; }
+                l.Ends[i] = x + l.Cell;
             }
             if (n > 0) l.Ends[n - 1] = float.MaxValue;
             return l;
         }
 
-        public static Bitmap Pill(List<Machine> ms, bool dark, float scale, bool hover)
+        public static Bitmap Pill(List<Machine> ms, bool dark, float scale, bool hover) { return Pill(ms, dark, scale, hover, false); }
+
+        public static Bitmap Pill(List<Machine> ms, bool dark, float scale, bool hover, bool compact)
         {
             using (Font cf = new Font("Segoe UI Semibold", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (StringFormat mid = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
-                PillLayout lay = LayOut(ms, scale);
+                PillLayout lay = LayOut(ms, scale, compact);
                 float pad = lay.Pad, cell = lay.Cell;
                 int h = lay.H, w = lay.W;
                 Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
@@ -2106,6 +2128,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         {
                             float x = pad + i * cell;
                             if (i > 0) g.DrawLine(sep, x, 9 * scale, x, h - 9 * scale);
+                            if (compact) { float d = CompactDot * scale; Mark(g, ms[i].Level, new RectangleF(lay.DotX[i], (h - d) / 2f, d, d), scale); continue; }
                             bool off = ms[i].Level == "red";
                             g.DrawString(ms[i].Code, cf, off ? mb : tb, new RectangleF(x - 2 * scale, 3.5f * scale, cell + 4 * scale, 17 * scale), mid);
                             Mark(g, ms[i].Level, new RectangleF(x + 6 * scale, 23.5f * scale, cell - 12 * scale, 3.2f * scale), scale);
@@ -2118,6 +2141,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // Where each machine's cell ends on the pill, in pixels from its left edge (the hairline between cells), the last
         // one at the right edge. The same layout Pill() draws, so hover finds the right machine.
         public static float[] PillCellEnds(List<Machine> ms, float scale) { return LayOut(ms, scale).Ends; }
+        public static float[] PillCellEnds(List<Machine> ms, float scale, bool compact) { return LayOut(ms, scale, compact).Ends; }
 
         // The machine under a point x pixels from the pill's left edge.
         public static int PillCellAt(float[] ends, float x)
@@ -2274,6 +2298,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // problems. -1 shows every machine in full. checking: a round is running now.
         public static List<Row> CardRows(Snapshot s, int cap, bool pinned, int focus, bool checking, DateTimeOffset now)
         {
+            return CardRows(s, cap, pinned, focus, checking, now, "");
+        }
+
+        // notice: a line above the details button, e.g. "Alerts snoozed until today 21:30" (empty = none).
+        public static List<Row> CardRows(Snapshot s, int cap, bool pinned, int focus, bool checking, DateTimeOffset now, string notice)
+        {
             List<Row> rows = new List<Row>();
             int work = 0, idle = 0, off = 0;
             foreach (Machine m in s.Machines) { if (m.Level == "green") work++; else if (m.Level == "yellow") idle++; else off++; }
@@ -2322,6 +2352,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             rows.Add(new Row("gap", "", ""));
             if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer") + "): hardware may be out of date", ""); a.Level = "yellow"; rows.Add(a); }
+            if (!string.IsNullOrEmpty(notice)) { Row nr = new Row("text", notice, ""); nr.Muted = true; rows.Add(nr); }
             rows.Add(new Row("button", DetailsLabel, "all work on every machine"));
             double age = (now - s.At).TotalMinutes;
             string foot = (checking ? "Checking now… · last update " : "Updated ") + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
@@ -2526,12 +2557,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // button: where the "Show more details" button is drawn, in the card's pixels, so a click on it can be told apart.
         public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int maxHeight, int focus, bool checking, DateTimeOffset now, out Rectangle button)
         {
+            return Card(s, pinned, dark, scale, maxHeight, focus, checking, now, "", out button);
+        }
+
+        public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int maxHeight, int focus, bool checking, DateTimeOffset now, string notice, out Rectangle button)
+        {
             int w = R(640 * scale), pad = R(16 * scale);
             List<Row> rows = null; int h = 0;
             // One machine in full has room for every session it has; fall back to fewer when the screen is short.
             foreach (int cap in focus >= 0 ? new int[] { 99, 12, 8, 6, 4, 3, 2, 1, 0 } : new int[] { 4, 3, 2, 1, 0 })
             {
-                rows = CardRows(s, cap, pinned, focus, checking, now);
+                rows = CardRows(s, cap, pinned, focus, checking, now, notice);
                 h = pad * 2; foreach (Row r in rows) h += Height(r.Kind, scale);
                 if (h <= maxHeight) break;
             }
@@ -2821,31 +2857,254 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
     {
         public int OffsetFromRight = -1;   // DIP from the taskbar's right edge; -1 = automatic (left of the other pills)
         public int IntervalSec = 60;       // seconds between rounds: one of Collector.IntervalChoices
+        // The same defaults as the AI usage widgets: alerts on, a pill on every taskbar, the full pill.
+        public bool Compact;               // the compact pill: state dots only, no machine codes
+        public bool AllTaskbars = true;    // a pill on each other monitor's taskbar too
+        public bool Alerts = true;         // a Windows notification when a machine stays offline
+        public int AlertAfterMin = 10;     // minutes offline before the alert: one of OfflineAlerts.AfterChoices
+        public long SnoozeUntil;           // Unix seconds; alerts wait until then (0 = not snoozed)
         static string FilePath { get { return Path.Combine(Log.Dir, "settings.txt"); } }
         public static Settings Load()
         {
             try { return Parse(File.ReadAllLines(FilePath)); } catch { return new Settings(); }
         }
-        // "offset=<n>" and "interval=<seconds>" lines; anything else, or an interval that is not a choice, is ignored.
-        public static Settings Parse(string[] lines)
+        // "key=<number>" lines; anything else, or a value that is not a choice, is ignored (the default stays).
+        public static Settings Parse(string[] lines) { return Parse(lines, DateTimeOffset.UtcNow.ToUnixTimeSeconds()); }
+        public static Settings Parse(string[] lines, long nowUnix)
         {
             Settings s = new Settings();
             foreach (string l in lines)
             {
-                int n; string[] kv = l.Split('=');
-                if (kv.Length != 2 || !int.TryParse(kv[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) continue;
-                if (kv[0].Trim() == "offset") s.OffsetFromRight = n;
-                else if (kv[0].Trim() == "interval" && Array.IndexOf(Collector.IntervalChoices, n) >= 0) s.IntervalSec = n;
+                long v; string[] kv = l.Split('=');
+                if (kv.Length != 2 || !long.TryParse(kv[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) continue;
+                string k = kv[0].Trim();
+                if (v < int.MinValue || v > int.MaxValue) { if (k != "snooze_until") continue; }
+                int n = (int)Math.Max(int.MinValue, Math.Min(int.MaxValue, v));
+                if (k == "offset") s.OffsetFromRight = n;
+                else if (k == "interval" && Array.IndexOf(Collector.IntervalChoices, n) >= 0) s.IntervalSec = n;
+                else if (k == "compact" && (n == 0 || n == 1)) s.Compact = n == 1;
+                else if (k == "all_taskbars" && (n == 0 || n == 1)) s.AllTaskbars = n == 1;
+                else if (k == "alerts" && (n == 0 || n == 1)) s.Alerts = n == 1;
+                else if (k == "alert_after" && Array.IndexOf(OfflineAlerts.AfterChoices, n) >= 0) s.AlertAfterMin = n;
+                // A snooze never lasts beyond the longest choice (tomorrow morning, under 2 days away); anything later is damage.
+                else if (k == "snooze_until" && v > 0 && v <= nowUnix + 2 * 86400) s.SnoozeUntil = v;
             }
             return s;
         }
         public string Serialize()
         {
-            return "offset=" + OffsetFromRight.ToString(CultureInfo.InvariantCulture) + "\r\ninterval=" + IntervalSec.ToString(CultureInfo.InvariantCulture) + "\r\n";
+            Func<string, long, string> L = delegate(string k, long v) { return k + "=" + v.ToString(CultureInfo.InvariantCulture) + "\r\n"; };
+            return L("offset", OffsetFromRight) + L("interval", IntervalSec) + L("compact", Compact ? 1 : 0) + L("all_taskbars", AllTaskbars ? 1 : 0)
+                + L("alerts", Alerts ? 1 : 0) + L("alert_after", AlertAfterMin) + L("snooze_until", SnoozeUntil);
         }
         public void Save()
         {
             try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(FilePath, Serialize()); } catch { }
+        }
+    }
+
+    // ------------------------------------------------------------------ offline alerts (Windows notifications)
+    // A machine that stays offline (its ssh check failing) for the chosen minutes gets one Windows notification, the
+    // same mechanism and wording style as the AI usage widgets: Windows PowerShell's registered app id, a snooze from
+    // the menu, and a retry 15 min later when Windows refuses the notification. "Not checked yet" never counts, and
+    // this PC is never offline. A machine is alerted once per outage: it can alert again only after it was reachable.
+    internal sealed class OfflineAlerts
+    {
+        public static readonly int[] AfterChoices = { 5, 10, 15, 30 };
+        public const int RetrySeconds = 900;
+        // After a gap this long with no round (the widget or the PC was off), an outage's start is not trusted.
+        public const int StaleSeconds = 900;
+
+        readonly object gate = new object();
+        public Dictionary<string, long> OfflineSince = new Dictionary<string, long>();   // name -> Unix seconds of the first failed check
+        public List<string> Sent = new List<string>();                                     // alerted during the current outage
+        public long RetryAt, SeenAt;
+        public string Path2 = "";   // where Save writes; empty in tests
+
+        public static string AfterLabel(int min) { return "After " + min.ToString(CultureInfo.InvariantCulture) + " minutes offline"; }
+        public static string Header(Settings s)
+        {
+            return "Alerts: " + (s.Alerts ? "on (after " + s.AlertAfterMin.ToString(CultureInfo.InvariantCulture) + " min offline)" : "off");
+        }
+
+        // Records the round: an outage starts at the first failed check and ends at the first good one.
+        public void Observe(List<Machine> ms, long now)
+        {
+            lock (gate)
+            {
+                if (SeenAt > 0 && now - SeenAt > StaleSeconds) { List<string> keys = new List<string>(OfflineSince.Keys); foreach (string k in keys) OfflineSince[k] = now; }
+                SeenAt = now;
+                foreach (Machine m in ms)
+                {
+                    if (m.Kind == "local") continue;
+                    if (m.ProbeOk == false) { if (!OfflineSince.ContainsKey(m.Name)) OfflineSince[m.Name] = now; }
+                    else if (m.ProbeOk == true) { OfflineSince.Remove(m.Name); Sent.Remove(m.Name); }
+                }
+            }
+        }
+
+        // The machines whose outage has lasted the chosen minutes and that were not alerted yet, in the pill's order.
+        public List<Machine> Due(List<Machine> ms, int afterMin, long now)
+        {
+            List<Machine> due = new List<Machine>();
+            lock (gate)
+                foreach (Machine m in ms)
+                {
+                    long since;
+                    if (OfflineSince.TryGetValue(m.Name, out since) && !Sent.Contains(m.Name) && now - since >= afterMin * 60L) due.Add(m);
+                }
+            return due;
+        }
+
+        public long Since(string name) { lock (gate) { long v; return OfflineSince.TryGetValue(name, out v) ? v : 0; } }
+
+        // One notification for every machine due together.
+        public static string[] Message(List<Machine> due, OfflineAlerts a, long now)
+        {
+            if (due.Count == 1)
+            {
+                Machine m = due[0];
+                int min = (int)((now - a.Since(m.Name)) / 60);
+                return new string[] { m.Name + " is offline", "No answer over ssh for " + min.ToString(CultureInfo.InvariantCulture) + " min"
+                    + (m.ProbeError.Length > 0 ? " (" + m.ProbeError + ")" : "") + ". Click to open Olympus Machines." };
+            }
+            List<string> names = new List<string>(); foreach (Machine m in due) names.Add(m.Name);
+            string list = string.Join(", ", names.GetRange(0, names.Count - 1).ToArray()) + " and " + names[names.Count - 1];
+            return new string[] { due.Count.ToString(CultureInfo.InvariantCulture) + " machines are offline", list + " have not answered over ssh for a while. Click to open Olympus Machines." };
+        }
+
+        // After a round: records it, then shows the notification when one is due, alerts are on and not snoozed.
+        // send returns whether Windows accepted it; a refusal is tried again 15 min later. Returns the title shown, or "".
+        public string Round(List<Machine> ms, Settings s, long now, Func<string, string, bool> send)
+        {
+            Observe(ms, now);
+            string shown = "";
+            if (s.Alerts && s.SnoozeUntil <= now && RetryAt <= now)
+            {
+                List<Machine> due = Due(ms, s.AlertAfterMin, now);
+                if (due.Count > 0)
+                {
+                    string[] msg = Message(due, this, now);
+                    bool ok = false;
+                    try { ok = send(msg[0], msg[1]); } catch { }
+                    lock (gate)
+                    {
+                        if (ok) { foreach (Machine m in due) if (!Sent.Contains(m.Name)) Sent.Add(m.Name); RetryAt = 0; shown = msg[0]; }
+                        else RetryAt = now + RetrySeconds;
+                    }
+                    if (Path2.Length > 0) Log.Write(ok ? "alert shown: " + msg[0] : "alert failed: Windows did not accept the notification; trying again in 15 min");
+                }
+            }
+            Save();
+            return shown;
+        }
+
+        public string Serialize()
+        {
+            lock (gate)
+            {
+                Dictionary<string, object> d = new Dictionary<string, object>();
+                Dictionary<string, object> since = new Dictionary<string, object>();
+                foreach (KeyValuePair<string, long> kv in OfflineSince) since[kv.Key] = kv.Value;
+                d["offline_since"] = since; d["sent"] = Sent.ToArray(); d["seen_at"] = SeenAt;
+                return J.Write(d);
+            }
+        }
+
+        public static OfflineAlerts Parse(string text)
+        {
+            OfflineAlerts a = new OfflineAlerts();
+            object o = J.Parse(text ?? "");
+            IDictionary<string, object> since = J.Get(o, "offline_since") as IDictionary<string, object>;
+            if (since != null) foreach (KeyValuePair<string, object> kv in since) { double? v = J.Num(kv.Value); if (v.HasValue && v.Value > 0) a.OfflineSince[kv.Key] = (long)v.Value; }
+            foreach (object x in J.Arr(J.Get(o, "sent"))) { string n = x as string; if (!string.IsNullOrEmpty(n) && !a.Sent.Contains(n)) a.Sent.Add(n); }
+            double? seen = J.Num(J.Get(o, "seen_at")); if (seen.HasValue && seen.Value > 0) a.SeenAt = (long)seen.Value;
+            return a;
+        }
+
+        public static OfflineAlerts Load()
+        {
+            string p = Path.Combine(Log.Dir, "alerts.json");
+            OfflineAlerts a;
+            try { a = File.Exists(p) ? Parse(File.ReadAllText(p)) : new OfflineAlerts(); } catch { a = new OfflineAlerts(); }
+            a.Path2 = p;
+            return a;
+        }
+
+        void Save()
+        {
+            if (Path2.Length == 0) return;
+            try { Directory.CreateDirectory(Log.Dir); string tmp = Path2 + ".tmp"; File.WriteAllText(tmp, Serialize()); if (File.Exists(Path2)) File.Replace(tmp, Path2, null); else File.Move(tmp, Path2); }
+            catch (Exception e) { Log.Write("could not save alerts: " + e.Message); }
+        }
+
+        // ------------------------------------------------ snooze, worded as in the AI usage widgets
+        // Unix time a snooze ends: "1h", "morning" (08:00 local, tomorrow unless it is still before 05:00), "off" (0).
+        public static long SnoozeUntil(string choice, DateTime nowLocal)
+        {
+            if (choice == "1h") return ToUnix(nowLocal) + 3600;
+            if (choice == "morning") { DateTime day = nowLocal.Hour < 5 ? nowLocal.Date : nowLocal.Date.AddDays(1); return ToUnix(day.AddHours(8)); }
+            return 0;
+        }
+
+        // "today 21:30", "tomorrow 08:00", "Wed 19:00" (24-hour, like the rest of the card).
+        public static string SnoozeEnd(long unix, DateTime nowLocal)
+        {
+            DateTime l = FromUnix(unix);
+            string hm = l.ToString("HH:mm", CultureInfo.InvariantCulture);
+            if (l.Date == nowLocal.Date) return "today " + hm;
+            if (l.Date == nowLocal.Date.AddDays(1)) return "tomorrow " + hm;
+            return l.ToString("ddd HH:mm", CultureInfo.InvariantCulture);
+        }
+
+        static long ToUnix(DateTime local) { return new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Local)).ToUnixTimeSeconds(); }
+        static DateTime FromUnix(long unix) { return DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime; }
+    }
+
+    // Shows a Windows notification by running Windows PowerShell hidden with the AI usage widgets' Show-Toast code:
+    // the WinRT toast API through PowerShell's registered app id, so nothing needs registering. Exit 0 = shown.
+    internal static class Toast
+    {
+        public const string AppId = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe";
+        public const string Attribution = "Machines widget";
+
+        static string Esc(string s) { return System.Security.SecurityElement.Escape(s ?? ""); }
+        static string Lit(string s) { return "'" + (s ?? "").Replace("'", "''") + "'"; }
+
+        // Clicking the notification opens launch; the attribution line names the widget (the app shown is PowerShell).
+        public static string Xml(string title, string text, string launch)
+        {
+            return "<toast activationType=\"protocol\" launch=\"" + Esc(launch) + "\"><visual><binding template=\"ToastGeneric\"><text>" + Esc(title)
+                + "</text><text>" + Esc(text) + "</text><text placement=\"attribution\">" + Esc(Attribution) + "</text></binding></visual></toast>";
+        }
+
+        public static string Script(string title, string text, string launch)
+        {
+            return "try {\n"
+                + "$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]\n"
+                + "$null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]\n"
+                + "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument\n"
+                + "$xml.LoadXml(" + Lit(Xml(title, text, launch)) + ")\n"
+                + "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)\n"
+                + "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier(" + Lit(AppId) + ").Show($toast)\n"
+                + "exit 0\n} catch { exit 1 }\n";
+        }
+
+        public static bool Send(string title, string text, string launch)
+        {
+            try
+            {
+                string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell\\v1.0\\powershell.exe");
+                string enc = Convert.ToBase64String(Encoding.Unicode.GetBytes(Script(title, text, launch)));
+                ProcessStartInfo psi = new ProcessStartInfo(ps, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + enc);
+                psi.CreateNoWindow = true; psi.UseShellExecute = false; psi.WindowStyle = ProcessWindowStyle.Hidden;
+                using (Process p = Process.Start(psi))
+                {
+                    if (!p.WaitForExit(30000)) { try { p.Kill(); } catch { } return false; }
+                    return p.ExitCode == 0;
+                }
+            }
+            catch (Exception e) { Log.Write("alert failed: " + e.Message); return false; }
         }
     }
 
@@ -3000,18 +3259,39 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         bool onStrip;            // the pill sits in the shared widget strip (WidgetStrip.cs), not on the taskbar
         Point pos;
         string drawn = "";
+        readonly OfflineAlerts alerts = OfflineAlerts.Load();
+
+        // A pill on another monitor's taskbar (Show on every taskbar, as in the AI usage widgets). The main pill is
+        // `pill`, in the widget strip or on the primary taskbar; these follow it and cannot be dragged.
+        internal sealed class Bar
+        {
+            public Layered Win; public IntPtr Handle; public Native.RECT Tb, Mon, Work; public float Scale = 1f;
+            public Point Pos; public bool Want; public string Drawn = "";
+        }
+        readonly List<Bar> extras = new List<Bar>();
+        Bar active;     // the pill the pointer used last: the card, the hover and the menu follow it (null = the main pill)
+        Bar hoverBar;   // the other-taskbar pill under the pointer
+        Layered AWin { get { return active != null ? active.Win : pill; } }
+        Native.RECT ATb { get { return active != null ? active.Tb : tb; } }
+        Native.RECT AMon { get { return active != null ? active.Mon : mon; } }
+        Native.RECT AWork { get { return active != null ? active.Work : work; } }
+        float AScale { get { return active != null ? active.Scale : scale; } }
 
         public Widget()
         {
             dark = ReadDark();
             Collector.IntervalSec = cfg.IntervalSec;
+            collector.AfterRound = delegate(Snapshot s)
+            {
+                alerts.Round(s.Machines, cfg, s.At.ToUnixTimeSeconds(), delegate(string title, string text) { return Toast.Send(title, text, OlympusMachines); });
+            };
             pill.MouseDown += PillMouseDown; pill.MouseMove += PillMouseMove; pill.MouseUp += PillMouseUp;
             card.MouseUp += CardMouseUp;
             shown = Placeholder();
             collector.Start();
             Housekeep();
             timer.Interval = 500; timer.Tick += OnTick; timer.Start();
-            hoverDelay.Interval = HoverDelayMs; hoverDelay.Tick += delegate { hoverDelay.Stop(); if (!mouseDown && pill.Shown2 && pill.Placed.Contains(Cursor.Position)) ShowCard(); };
+            hoverDelay.Interval = HoverDelayMs; hoverDelay.Tick += delegate { hoverDelay.Stop(); if (!mouseDown && AWin.Shown2 && AWin.Placed.Contains(Cursor.Position)) ShowCard(); };
             outside.Interval = 50; outside.Tick += OutsideTick;
         }
 
@@ -3039,27 +3319,49 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (hidden) return;
             // Show before painting: showing a layered window resets it to the form's default size, which a paint undoes.
             if (!pill.Shown2) { pill.ShowQuiet(); drawn = ""; }
-            string key = Levels() + "|" + dark + "|" + scale + "|" + hover + "|" + pos;
+            string key = Levels() + "|" + dark + "|" + scale + "|" + hover + "|" + pos + "|" + cfg.Compact;
             if (key != drawn)
             {
-                using (Bitmap b = Painter.Pill(shown.Machines, dark, scale, hover || dragging)) pill.Present(b, pos.X, pos.Y);
+                using (Bitmap b = Painter.Pill(shown.Machines, dark, scale, hover || dragging, cfg.Compact)) pill.Present(b, pos.X, pos.Y);
                 pill.Text = Speech();
                 drawn = key;
             }
         }
 
+        void RedrawExtras()
+        {
+            foreach (Bar b in extras)
+            {
+                if (!b.Want) { if (b.Win.Shown2) b.Win.HideQuiet(); continue; }
+                if (!b.Win.Shown2) { b.Win.ShowQuiet(); b.Drawn = ""; }
+                string key = Levels() + "|" + dark + "|" + b.Scale + "|" + (hoverBar == b) + "|" + b.Pos + "|" + cfg.Compact;
+                if (key == b.Drawn) continue;
+                using (Bitmap bm = Painter.Pill(shown.Machines, dark, b.Scale, hoverBar == b, cfg.Compact)) b.Win.Present(bm, b.Pos.X, b.Pos.Y);
+                b.Win.Text = Speech();
+                b.Drawn = key;
+            }
+        }
+
+        // The text under the card's last section while alerts are snoozed.
+        string Notice()
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            return cfg.Alerts && cfg.SnoozeUntil > now ? "Alerts snoozed until " + OfflineAlerts.SnoozeEnd(cfg.SnoozeUntil, DateTime.Now) : "";
+        }
+
         void ShowCard()
         {
-            if (hidden) return;
-            int gap = (int)Math.Round(6 * scale);
+            if (hidden && active == null) return;
+            float sc = AScale; Native.RECT w = AWork; Rectangle at = AWin.Placed;
+            int gap = (int)Math.Round(6 * sc);
             cardBusy = collector.Busy;
             if (pinned) outside.Start(); else outside.Stop();
             Rectangle btn;
-            using (Bitmap b = Painter.Card(shown, pinned, dark, scale, work.Height - gap * 2, focus, cardBusy, DateTimeOffset.Now, out btn))
+            using (Bitmap b = Painter.Card(shown, pinned, dark, sc, w.Height - gap * 2, focus, cardBusy, DateTimeOffset.Now, Notice(), out btn))
             {
-                int x = pill.Placed.X + pill.Placed.Width / 2 - b.Width / 2;
-                x = Math.Max(work.Left + gap, Math.Min(work.Right - b.Width - gap, x));
-                int y = CardY(tb, mon, work, pill.Placed.Y, b.Height, gap);
+                int x = at.X + at.Width / 2 - b.Width / 2;
+                x = Math.Max(w.Left + gap, Math.Min(w.Right - b.Width - gap, x));
+                int y = CardY(ATb, AMon, w, at.Y, b.Height, gap);
                 card.Present(b, x, y);   // size and place it first, so it never flashes at the form's default 300 x 300 box
                 if (!card.Shown2) card.ShowQuiet();
                 cardButton = btn.IsEmpty ? Rectangle.Empty : new Rectangle(x + btn.X, y + btn.Y, btn.Width, btn.Height);
@@ -3085,11 +3387,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 details = new DetailsForm();
                 details.FormClosed += delegate { collector.WantWork = false; details = null; };
-                int gap = (int)Math.Round(8 * scale);
-                int w = Math.Min((int)(900 * scale), work.Right - work.Left - gap * 2), h = Math.Min((int)(1000 * scale), work.Bottom - work.Top - gap * 2);
-                int x = Math.Max(work.Left + gap, Math.Min(work.Right - w - gap, pill.Placed.X + pill.Placed.Width / 2 - w / 2));
-                details.MinimumSize = new Size((int)(480 * scale), (int)(320 * scale));
-                details.Bounds = new Rectangle(x, CardY(tb, mon, work, pill.Placed.Y, h, gap), w, h);
+                float sc = AScale; Native.RECT wk = AWork; Rectangle at = AWin.Placed;
+                int gap = (int)Math.Round(8 * sc);
+                int w = Math.Min((int)(900 * sc), wk.Right - wk.Left - gap * 2), h = Math.Min((int)(1000 * sc), wk.Bottom - wk.Top - gap * 2);
+                int x = Math.Max(wk.Left + gap, Math.Min(wk.Right - w - gap, at.X + at.Width / 2 - w / 2));
+                details.MinimumSize = new Size((int)(480 * sc), (int)(320 * sc));
+                details.Bounds = new Rectangle(x, CardY(ATb, AMon, wk, at.Y, h, gap), w, h);
             }
             // The work (runs, run times, containers) is collected only while the view is open: start a round now.
             bool have = false;
@@ -3107,13 +3410,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             ticks++;
             Snapshot s = collector.Latest;
-            if (s != null && s != shown) { shown = s; Redraw(); if (card.Shown2) ShowCard(); if (details != null) { detailsBusy = collector.Busy; details.Display(shown, dark, scale, detailsBusy); } }
+            if (s != null && s != shown) { shown = s; Redraw(); RedrawExtras(); if (card.Shown2) ShowCard(); if (details != null) { detailsBusy = collector.Busy; details.Display(shown, dark, scale, detailsBusy); } }
             else
             {
                 if (card.Shown2 && (collector.Busy != cardBusy || ticks % 60 == 0)) ShowCard();   // "Checking now", and the age of old data
                 if (details != null && (collector.Busy != detailsBusy || ticks % 60 == 0)) { detailsBusy = collector.Busy; details.Display(shown, dark, scale, detailsBusy); }
             }
-            if (ticks % 4 == 0) Housekeep(); else KeepAboveTaskbar();
+            if (ticks % 4 == 0) Housekeep(); else { KeepAboveTaskbar(pill); foreach (Bar b in extras) if (b.Want) KeepAboveTaskbar(b.Win); }
             HoverLogic();
         }
 
@@ -3129,7 +3432,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         void Housekeep()
         {
-            if (ticks % 16 == 0) { bool d = ReadDark(); if (d != dark) { dark = d; drawn = ""; if (card.Shown2) ShowCard(); if (details != null) details.Display(shown, dark, scale, collector.Busy); } }
+            if (ticks % 16 == 0) { bool d = ReadDark(); if (d != dark) { dark = d; drawn = ""; foreach (Bar b in extras) b.Drawn = ""; if (card.Shown2) ShowCard(); if (details != null) details.Display(shown, dark, scale, collector.Busy); } }
             IntPtr tray = Native.FindWindowW("Shell_TrayWnd", null);
             // The shared widget strip at the top of the primary monitor (WidgetStrip.cs): Quick Settings lifts the
             // taskbar above every always-on-top window, so the pill sits in the strip and falls back to the taskbar
@@ -3151,30 +3454,116 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 if (!hide && !mouseDown)
                 {
                     Size sz;
-                    using (Bitmap b = Painter.Pill(shown.Machines, dark, scale, false)) sz = b.Size;
+                    using (Bitmap b = Painter.Pill(shown.Machines, dark, scale, false, cfg.Compact)) sz = b.Size;
                     pos = Target(tray, sz);
                 }
             }
             if (hide != hidden)
             {
                 hidden = hide;
-                if (hide) { pill.HideQuiet(); HideCard(); }
+                if (hide) { pill.HideQuiet(); if (active == null) HideCard(); }
             }
             if (!hide)
             {
                 if (pos != pill.Placed.Location || !pill.Shown2) { drawn = ""; Redraw(); }
                 else { Redraw(); Native.SetWindowPos(pill.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE); }
             }
+            UpdateExtras(tray);
         }
 
-        // Puts the pill back above the taskbar when a taskbar click has raised the taskbar over it.
-        void KeepAboveTaskbar()
+        // The other monitors' taskbars (Shell_SecondaryTrayWnd) each get a pill while Show on every taskbar is on:
+        // left of the clock area, stepped past the other widgets' pills there; hidden while that taskbar is auto-hidden,
+        // vertical, or under a full-screen app on its monitor.
+        void UpdateExtras(IntPtr tray)
         {
-            if (hidden || !pill.Shown2) return;
+            List<IntPtr> bars = new List<IntPtr>();
+            if (cfg.AllTaskbars && tray != IntPtr.Zero)
+                for (IntPtr h = Native.FindWindowExW(IntPtr.Zero, IntPtr.Zero, "Shell_SecondaryTrayWnd", null); h != IntPtr.Zero && bars.Count < 8; h = Native.FindWindowExW(IntPtr.Zero, h, "Shell_SecondaryTrayWnd", null))
+                    if (Native.IsWindowVisible(h)) bars.Add(h);
+            for (int i = extras.Count - 1; i >= 0; i--)
+                if (!bars.Contains(extras[i].Handle)) DropExtra(i);
+            bool autoHide = AutoHideOn();
+            foreach (IntPtr h in bars)
+            {
+                IntPtr hh = h;
+                Bar b = extras.Find(delegate(Bar x) { return x.Handle == hh; });
+                if (b == null)
+                {
+                    b = new Bar(); b.Handle = h; b.Win = new Layered();
+                    Bar bb = b;
+                    b.Win.MouseMove += delegate { ExtraMouseMove(bb); };
+                    b.Win.MouseUp += delegate(object o, MouseEventArgs e) { ExtraMouseUp(bb, e); };
+                    extras.Add(b);
+                }
+                Native.RECT r;
+                Native.MONITORINFO mi = Native.Monitor(h);
+                bool ok = Native.GetWindowRect(h, out r) && r.Width > 0 && r.Height > 0 && r.Width > r.Height;
+                if (ok) { b.Tb = r; b.Mon = mi.rcMonitor; b.Work = mi.rcWork; }
+                if (ok && autoHide && (r.Top < b.Mon.Top - 1 || r.Bottom > b.Mon.Bottom + 1)) ok = false;
+                if (ok && FullscreenOn(tray, b.Mon)) ok = false;
+                if (!ok) { b.Want = false; if (active == b) { HideCard(); active = null; } continue; }
+                uint dpi = 0; try { dpi = Native.GetDpiForWindow(h); } catch { }
+                b.Scale = dpi > 0 ? dpi / 96f : scale;
+                Size sz;
+                using (Bitmap bm = Painter.Pill(shown.Machines, dark, b.Scale, false, cfg.Compact)) sz = bm.Size;
+                b.Pos = Place(r, SecondaryRightLimit(r, b.Scale), sz, b.Scale, Obstacles(tray, r, b.Scale), -1);
+                b.Want = true;
+            }
+            RedrawExtras();
+            foreach (Bar b in extras) if (b.Want) Native.SetWindowPos(b.Win.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        }
+
+        // A secondary taskbar has no notification area, only the clock: the pill's right edge stays 200 DIP left of
+        // the bar's right end, as the AI usage widgets place theirs.
+        internal static int SecondaryRightLimit(Native.RECT bar, float scale) { return bar.Right - (int)Math.Round(200 * scale); }
+
+        void DropExtra(int i)
+        {
+            Bar b = extras[i];
+            if (active == b) { HideCard(); active = null; }
+            if (hoverBar == b) hoverBar = null;
+            try { b.Win.HideQuiet(); b.Win.Dispose(); } catch { }
+            extras.RemoveAt(i);
+        }
+
+        // The pointer moved onto (or used) a pill: the card, its hover look and the menu follow that pill.
+        void Activate(Bar b)
+        {
+            if (b == active) return;
+            active = b; focus = -1;
+            if (card.Shown2) ShowCard();
+        }
+
+        Bar ExtraAt(Point c)
+        {
+            foreach (Bar b in extras) if (b.Want && b.Win.Shown2 && b.Win.Placed.Contains(c)) return b;
+            return null;
+        }
+
+        void ExtraMouseMove(Bar b)
+        {
+            Activate(b);
+            PointAt(Cursor.Position);
+            if (!card.Shown2 && !hoverDelay.Enabled) hoverDelay.Start();
+        }
+
+        void ExtraMouseUp(Bar b, MouseEventArgs e)
+        {
+            Activate(b);
+            if (e.Button == MouseButtons.Right) { ShowMenu(Painter.PillCellAt(Painter.PillCellEnds(shown.Machines, b.Scale, cfg.Compact), Cursor.Position.X - b.Win.Placed.X)); return; }
+            if (e.Button != MouseButtons.Left) return;
+            PointAt(Cursor.Position);
+            if (pinned) HideCard(); else { pinned = true; ShowCard(); }
+        }
+
+        // Puts a pill back above the taskbar when a taskbar click has raised the taskbar over it.
+        void KeepAboveTaskbar(Layered win)
+        {
+            if (!win.Shown2 || (win == pill && hidden)) return;
             Native.RECT me;
-            if (!Native.GetWindowRect(pill.Handle, out me)) return;
+            if (!Native.GetWindowRect(win.Handle, out me)) return;
             int seen = 0;
-            for (IntPtr h = Native.GetWindow(pill.Handle, Native.GW_HWNDPREV); h != IntPtr.Zero && ++seen < 512; h = Native.GetWindow(h, Native.GW_HWNDPREV))
+            for (IntPtr h = Native.GetWindow(win.Handle, Native.GW_HWNDPREV); h != IntPtr.Zero && ++seen < 512; h = Native.GetWindow(h, Native.GW_HWNDPREV))
             {
                 if (!Native.IsWindowVisible(h)) continue;
                 string cls = Native.ClassOf(h);
@@ -3182,17 +3571,21 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Native.RECT r;
                 if (Native.GetWindowRect(h, out r) && r.Left < me.Right && r.Right > me.Left && r.Top < me.Bottom && r.Bottom > me.Top)
                 {
-                    Native.SetWindowPos(pill.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+                    Native.SetWindowPos(win.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
                     return;
                 }
             }
         }
 
-        bool TaskbarAutoHidden()
+        static bool AutoHideOn()
         {
             Native.APPBARDATA ab = new Native.APPBARDATA(); ab.cbSize = Marshal.SizeOf(typeof(Native.APPBARDATA));
-            long st = Native.SHAppBarMessage(4, ref ab).ToInt64();
-            if ((st & 1) == 0) return false;
+            return (Native.SHAppBarMessage(4, ref ab).ToInt64() & 1) != 0;
+        }
+
+        bool TaskbarAutoHidden()
+        {
+            if (!AutoHideOn()) return false;
             return tb.Top < mon.Top - 1 || tb.Bottom > mon.Bottom + 1 || tb.Left < mon.Left - 1 || tb.Right > mon.Right + 1;
         }
 
@@ -3219,10 +3612,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             try { using (Process p = Process.GetProcessById((int)pid)) return p.ProcessName; } catch { return ""; }
         }
 
-        bool ForegroundIsFullscreen(IntPtr tray)
+        bool ForegroundIsFullscreen(IntPtr tray) { return FullscreenOn(tray, mon); }
+
+        // Whether a full-screen app (not a maximized window, not a shell surface) covers the monitor mon.
+        bool FullscreenOn(IntPtr tray, Native.RECT mon)
         {
             IntPtr fg = Native.GetForegroundWindow();
             if (fg == IntPtr.Zero || fg == tray || fg == pill.Handle || fg == card.Handle) return false;
+            foreach (Bar b in extras) if (fg == b.Win.Handle) return false;
             string cls = Native.ClassOf(fg);
             if (Array.IndexOf(ShellClasses, cls) >= 0) return false;
             Native.RECT r;
@@ -3252,7 +3649,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Native.RECT nr;
                 trayLeft = notify != IntPtr.Zero && Native.GetWindowRect(notify, out nr) && nr.Left > tb.Left ? nr.Left : tb.Right - (int)(300 * scale);
             }
-            return Place(tb, trayLeft, sz, scale, Obstacles(tray), cfg.OffsetFromRight);
+            return Place(tb, trayLeft, sz, scale, Obstacles(tray, tb, scale), cfg.OffsetFromRight);
         }
 
         // The pill's top-left on a horizontal bar (taskbar or strip): centred vertically, right-aligned at rightLimit,
@@ -3280,7 +3677,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return new Point(Math.Max(minX, x), y);
         }
 
-        List<Native.RECT> Obstacles(IntPtr tray)
+        // The other widgets' pills on the bar: topmost, visible, small windows of other processes inside its band.
+        List<Native.RECT> Obstacles(IntPtr tray, Native.RECT tb, float scale)
         {
             List<Native.RECT> list = new List<Native.RECT>();
             uint explorerPid; Native.GetWindowThreadProcessId(tray, out explorerPid);
@@ -3310,15 +3708,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // has left both the pill and the card for a moment (so it can travel from one to the other).
         void HoverLogic()
         {
-            if (hidden || mouseDown) return;
+            if (mouseDown) return;
             Point c = Cursor.Position;
-            bool inPill = pill.Shown2 && pill.Placed.Contains(c);
+            bool inMain = !hidden && pill.Shown2 && pill.Placed.Contains(c);
+            Bar overExtra = ExtraAt(c);
+            bool inPill = inMain || overExtra != null;
             bool inCard = card.Shown2 && card.Placed.Contains(c);
-            if (inPill != hover) { hover = inPill; Redraw(); }
+            if (inMain != hover) { hover = inMain; Redraw(); }
+            if (overExtra != hoverBar) { hoverBar = overExtra; RedrawExtras(); }
             if (inPill || inCard)
             {
                 leaveTicks = 0;
-                if (inPill) { PointAt(c); if (!card.Shown2 && !hoverDelay.Enabled) hoverDelay.Start(); }
+                if (inPill) { Activate(inMain ? null : overExtra); PointAt(c); if (!card.Shown2 && !hoverDelay.Enabled) hoverDelay.Start(); }
             }
             else if (card.Shown2 && !pinned && ++leaveTicks >= 2) HideCard();
         }
@@ -3326,7 +3727,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The pointer is on the pill: the card follows the machine under it, at once when the card is open.
         void PointAt(Point screen)
         {
-            int at = Painter.PillCellAt(Painter.PillCellEnds(shown.Machines, scale), screen.X - pill.Placed.X);
+            int at = Painter.PillCellAt(Painter.PillCellEnds(shown.Machines, AScale, cfg.Compact), screen.X - AWin.Placed.X);
             if (at == focus) return;
             focus = at;
             if (card.Shown2) ShowCard();
@@ -3344,7 +3745,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 Point c = Cursor.Position;
                 // A click on a menu item lands outside the card too: ignore clicks while, or just after, the menu is open.
-                if (!pill.Placed.Contains(c) && !card.Placed.Contains(c) && !menuOpen && (DateTime.UtcNow - menuClosed).TotalMilliseconds > 400) HideCard();
+                if (!AWin.Placed.Contains(c) && !card.Placed.Contains(c) && !menuOpen && (DateTime.UtcNow - menuClosed).TotalMilliseconds > 400) HideCard();
             }
             outsideWasDown = (st & 0x8000) != 0;
         }
@@ -3361,6 +3762,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (!mouseDown)
             {
                 if (hidden) return;
+                Activate(null);
                 PointAt(Cursor.Position);
                 if (!card.Shown2 && !hoverDelay.Enabled) hoverDelay.Start();
                 return;
@@ -3377,7 +3779,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         void PillMouseUp(object sender, MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Right) { ShowMenu(Painter.PillCellAt(Painter.PillCellEnds(shown.Machines, scale), Cursor.Position.X - pill.Placed.X)); return; }
+            Activate(null);
+            if (e.Button == MouseButtons.Right) { ShowMenu(Painter.PillCellAt(Painter.PillCellEnds(shown.Machines, scale, cfg.Compact), Cursor.Position.X - pill.Placed.X)); return; }
             if (e.Button != MouseButtons.Left || !mouseDown) return;
             mouseDown = false;
             if (dragging)
@@ -3433,10 +3836,32 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Log.Write(ok ? "start with Windows " + (on ? "on" : "off") : "start with Windows: could not change the scheduled task");
                 if (!ok) MessageBox.Show("Could not change the scheduled task \"" + StartupTask.Name + "\". Run install.ps1 again if it is missing.", "Machines widget", MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
+            h.Alerts = cfg.Alerts; h.AlertAfterMin = cfg.AlertAfterMin; h.SnoozeUntil = cfg.SnoozeUntil; h.NowLocal = DateTime.Now;
+            h.Compact = cfg.Compact; h.AllTaskbars = cfg.AllTaskbars;
+            h.Snooze = delegate(string choice)
+            {
+                cfg.SnoozeUntil = OfflineAlerts.SnoozeUntil(choice, DateTime.Now); cfg.Save();
+                Log.Write(cfg.SnoozeUntil > 0 ? "alerts snoozed until " + OfflineAlerts.SnoozeEnd(cfg.SnoozeUntil, DateTime.Now) : "alerts resumed");
+                if (card.Shown2) ShowCard();
+            };
+            h.ToggleAlerts = delegate { cfg.Alerts = !cfg.Alerts; cfg.Save(); Log.Write("alerts " + (cfg.Alerts ? "on" : "off")); if (card.Shown2) ShowCard(); };
+            h.AlertAfter = delegate(int min) { cfg.AlertAfterMin = min; cfg.Save(); Log.Write("alerts after " + min + " min offline"); };
+            h.TestAlert = delegate
+            {
+                int after = cfg.AlertAfterMin;
+                Proc.Spawn(delegate
+                {
+                    bool ok = Toast.Send("Machines widget alerts work", "You will be told when a machine has been offline for " + after + " min.", OlympusMachines);
+                    Log.Write(ok ? "test alert shown" : "test alert failed");
+                    if (!ok) MessageBox.Show("Windows did not accept the notification. Check that notifications are on for Windows PowerShell (Settings > System > Notifications).", "Machines widget", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                });
+            };
+            h.ToggleCompact = delegate { cfg.Compact = !cfg.Compact; cfg.Save(); drawn = ""; foreach (Bar b in extras) b.Drawn = ""; Housekeep(); if (card.Shown2) ShowCard(); };
+            h.ToggleAllTaskbars = delegate { cfg.AllTaskbars = !cfg.AllTaskbars; cfg.Save(); Housekeep(); };
             h.About = delegate { try { Process.Start(HomeUrl); } catch { Log.Write("could not open the repo page"); } };
             h.Uninstall = delegate { Uninstall(); };
             h.Close = delegate { Quit(); };
-            ContextMenuStrip menu = BuildMenu(dark, scale, h);
+            ContextMenuStrip menu = BuildMenu(dark, AScale, h);
             if (m != null && !string.IsNullOrEmpty(m.Alias))
             {
                 string alias = m.Alias;
@@ -3482,20 +3907,38 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         internal sealed class MenuHandlers
         {
             public EventHandler Details, Refresh, Olympus, Log, DataFolder, Reset, ToggleStartup, About, Uninstall, Close;
-            public Action<int> Interval;
+            public EventHandler ToggleAlerts, TestAlert, ToggleCompact, ToggleAllTaskbars;
+            public Action<int> Interval, AlertAfter;
+            public Action<string> Snooze;   // "1h", "morning" or "off"
             public int IntervalSec = 60;
             public StartupTask.State Startup = StartupTask.State.On;
+            // The defaults of a new install, as in the AI usage widgets: alerts on, every taskbar, the full pill.
+            public bool Alerts = true, Compact, AllTaskbars = true;
+            public int AlertAfterMin = 10;
+            public long SnoozeUntil;
+            public DateTime NowLocal = DateTime.Now;
+            public bool Snoozed { get { return SnoozeUntil > new DateTimeOffset(DateTime.SpecifyKind(NowLocal, DateTimeKind.Local)).ToUnixTimeSeconds(); } }
+            public string SnoozeHeader { get { return Snoozed ? "Snoozed until " + OfflineAlerts.SnoozeEnd(SnoozeUntil, NowLocal) : "Snooze alerts"; } }
+            public string AlertsHeader { get { return "Alerts: " + (Alerts ? "on (after " + AlertAfterMin.ToString(CultureInfo.InvariantCulture) + " min offline)" : "off"); } }
         }
 
-        // The menu's labels in order ("-" = a separator; the Refresh every choices are in [ ]; a checked item starts
-        // with "x "). --test-ux prints them.
+        // The menu's labels in order ("-" = a separator; a submenu's items are in [ ]; a checked item starts with "x ").
+        // The order follows the AI usage widgets' menu: actions, alerts, the pill's options, links, then About and Exit.
+        // --test-ux prints them.
         internal static List<string> BuildLabels(MenuHandlers h)
         {
             List<string> l = new List<string>();
-            l.Add(Painter.DetailsLabel); l.Add("Refresh now");
+            l.Add(Painter.DetailsLabel); l.Add("Refresh now"); l.Add("-");
+            l.Add(h.SnoozeHeader + " [For 1 hour, Until tomorrow morning" + (h.Snoozed ? ", -, Resume alerts now" : "") + "]");
+            List<string> al = new List<string>();
+            al.Add((h.Alerts ? "x " : "") + "Show alerts"); al.Add("-");
+            foreach (int min in OfflineAlerts.AfterChoices) al.Add((min == h.AlertAfterMin ? "x " : "") + OfflineAlerts.AfterLabel(min));
+            al.Add("-"); al.Add("Send a test alert");
+            l.Add(h.AlertsHeader + " [" + string.Join(", ", al.ToArray()) + "]");
             List<string> ch = new List<string>();
             foreach (int sec in Collector.IntervalChoices) ch.Add((sec == h.IntervalSec ? "x " : "") + Collector.IntervalLabel(sec));
             l.Add("Refresh every [" + string.Join(", ", ch.ToArray()) + "]");
+            l.Add((h.Compact ? "x " : "") + "Compact pill"); l.Add((h.AllTaskbars ? "x " : "") + "Show on every taskbar"); l.Add("-");
             l.Add("Open Olympus Machines"); l.Add("Open the log"); l.Add("Open the data folder"); l.Add("Reset position");
             l.Add((h.Startup == StartupTask.State.On ? "x " : "") + "Start with Windows" + (h.Startup == StartupTask.State.Missing ? " (not installed)" : ""));
             l.Add("-"); l.Add("About (version " + Program.Version + ")"); l.Add("Uninstall..."); l.Add("-"); l.Add("Close until the next sign-in");
@@ -3513,26 +3956,60 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             menu.Font = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
             menu.Padding = new Padding(0, (int)Math.Round(4 * scale), 0, (int)Math.Round(4 * scale));
             Padding pad = new Padding((int)Math.Round(6 * scale), (int)Math.Round(5 * scale), (int)Math.Round(14 * scale), (int)Math.Round(5 * scale));
+            Func<string, ToolStripMenuItem> Sub = delegate(string text)
+            {
+                ToolStripMenuItem it = new ToolStripMenuItem(text);
+                ToolStripDropDownMenu dd = (ToolStripDropDownMenu)it.DropDown;
+                dd.ShowImageMargin = false; dd.ShowCheckMargin = true; dd.Renderer = new MenuRenderer(dark);
+                dd.BackColor = menu.BackColor; dd.ForeColor = menu.ForeColor; dd.Font = menu.Font;
+                return it;
+            };
+            Func<ToolStripMenuItem, string, bool, EventHandler, ToolStripMenuItem> Item = delegate(ToolStripMenuItem parent, string text, bool check, EventHandler click)
+            {
+                ToolStripMenuItem c = new ToolStripMenuItem(text); c.Checked = check; c.Padding = pad;
+                if (click != null) c.Click += click;
+                parent.DropDownItems.Add(c);
+                return c;
+            };
             menu.Items.Add(Painter.DetailsLabel, null, h.Details);
             menu.Items.Add("Refresh now", null, h.Refresh);
-            ToolStripMenuItem every = new ToolStripMenuItem("Refresh every");
-            ToolStripDropDownMenu sub = (ToolStripDropDownMenu)every.DropDown;
-            sub.ShowImageMargin = false; sub.ShowCheckMargin = true; sub.Renderer = new MenuRenderer(dark);
-            sub.BackColor = menu.BackColor; sub.ForeColor = menu.ForeColor; sub.Font = menu.Font;
+            menu.Items.Add(new ToolStripSeparator());
+
+            ToolStripMenuItem snooze = Sub(h.SnoozeHeader);
+            Item(snooze, "For 1 hour", false, delegate { if (h.Snooze != null) h.Snooze("1h"); });
+            Item(snooze, "Until tomorrow morning", false, delegate { if (h.Snooze != null) h.Snooze("morning"); });
+            if (h.Snoozed) { snooze.DropDownItems.Add(new ToolStripSeparator()); Item(snooze, "Resume alerts now", false, delegate { if (h.Snooze != null) h.Snooze("off"); }); }
+            snooze.Enabled = h.Alerts;   // nothing to snooze while alerts are off
+            menu.Items.Add(snooze);
+
+            ToolStripMenuItem al = Sub(h.AlertsHeader);
+            Item(al, "Show alerts", h.Alerts, h.ToggleAlerts);
+            al.DropDownItems.Add(new ToolStripSeparator());
+            foreach (int min in OfflineAlerts.AfterChoices)
+            {
+                int m2 = min;
+                Item(al, OfflineAlerts.AfterLabel(min), min == h.AlertAfterMin, delegate { if (h.AlertAfter != null) h.AlertAfter(m2); }).Enabled = h.Alerts;
+            }
+            al.DropDownItems.Add(new ToolStripSeparator());
+            Item(al, "Send a test alert", false, h.TestAlert);
+            menu.Items.Add(al);
+
+            ToolStripMenuItem every = Sub("Refresh every");
             foreach (int sec in Collector.IntervalChoices)
             {
                 int s2 = sec;
-                ToolStripMenuItem c = new ToolStripMenuItem(Collector.IntervalLabel(sec));
-                c.Checked = sec == h.IntervalSec; c.Padding = pad;
-                c.Click += delegate { if (h.Interval != null) h.Interval(s2); };
-                every.DropDownItems.Add(c);
+                Item(every, Collector.IntervalLabel(sec), sec == h.IntervalSec, delegate { if (h.Interval != null) h.Interval(s2); });
             }
             menu.Items.Add(every);
+            ToolStripMenuItem compact = new ToolStripMenuItem("Compact pill", null, h.ToggleCompact); compact.Checked = h.Compact; menu.Items.Add(compact);
+            ToolStripMenuItem bars = new ToolStripMenuItem("Show on every taskbar", null, h.ToggleAllTaskbars); bars.Checked = h.AllTaskbars; menu.Items.Add(bars);
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Open Olympus Machines", null, h.Olympus);
             menu.Items.Add("Open the log", null, h.Log);
             menu.Items.Add("Open the data folder", null, h.DataFolder);
             menu.Items.Add("Reset position", null, h.Reset);
             ToolStripMenuItem start = new ToolStripMenuItem("Start with Windows", null, h.ToggleStartup);
+            start.Name = "startup";
             start.Checked = h.Startup == StartupTask.State.On; start.Enabled = h.Startup != StartupTask.State.Missing;
             if (h.Startup == StartupTask.State.Missing) start.Text += " (not installed)";
             menu.Items.Add(start);
@@ -3562,6 +4039,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(Path.Combine(Log.Dir, "closed.txt"), Program.SessionKey()); } catch { }
             Log.Write("closed until the next sign-in");
             timer.Stop(); pill.HideQuiet(); card.HideQuiet();
+            foreach (Bar b in extras) b.Win.HideQuiet();
             SolarityWidgets.Strip.Close();   // gives the strip's space back when this widget hosted it
             ExitThread();
         }
@@ -3648,6 +4126,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             P("strip dragged 600 DIP", Widget.Place(strip, strip.Right, pill, 1.25f, two, 600));
             P("taskbar fallback", Widget.Place(task, 1600, pill, 1.25f, none, -1));
             P("taskbar fallback after 1 pill", Widget.Place(task, 1600, pill, 1.25f, onTask, -1));
+            Native.RECT second = R(1920, 1032, 3840, 1080);   // a 2nd monitor's taskbar at 100 %
+            List<Native.RECT> onSecond = new List<Native.RECT>(); onSecond.Add(R(3500, 1036, 3620, 1076));
+            Size pill1 = new Size(144, 34);
+            sb.Append("secondary right limit => " + Widget.SecondaryRightLimit(second, 1f) + " at 100 %, " + Widget.SecondaryRightLimit(second, 1.5f) + " at 150 %\n");
+            P("secondary taskbar alone", Widget.Place(second, Widget.SecondaryRightLimit(second, 1f), pill1, 1f, none, -1));
+            P("secondary taskbar after 1 pill", Widget.Place(second, Widget.SecondaryRightLimit(second, 1f), pill1, 1f, onSecond, -1));
             sb.Append("card below strip => " + Widget.CardY(strip, mon, workStrip, 2, 400, 8) + "\n");
             sb.Append("card above taskbar => " + Widget.CardY(task, mon, workTask, 1147, 400, 8) + "\n");
             string[][] shell = { new[] { "XamlExplorerHostIslandWindow", "explorer" }, new[] { "ControlCenterWindow", "ShellHost" },
@@ -3703,12 +4187,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         if (mi.HasDropDownItems)
                         {
                             List<string> ch = new List<string>();
-                            foreach (ToolStripMenuItem c in mi.DropDownItems) ch.Add((c.Checked ? "x " : "") + c.Text);
+                            foreach (ToolStripItem ci in mi.DropDownItems) { ToolStripMenuItem c = ci as ToolStripMenuItem; ch.Add(c == null ? "-" : (c.Checked ? "x " : "") + c.Text); }
                             got.Add(mi.Text + " [" + string.Join(", ", ch.ToArray()) + "]");
                         }
                         else got.Add((mi.Checked ? "x " : "") + mi.Text);
                     }
-                    sb.Append("built menu matches the labels: " + (string.Join("|", got.ToArray()) == string.Join("|", Widget.BuildLabels(mh).ToArray())) + ", Start with Windows enabled " + built.Items[7].Enabled + "\n");
+                    sb.Append("built menu matches the labels: " + (string.Join("|", got.ToArray()) == string.Join("|", Widget.BuildLabels(mh).ToArray())) + ", Start with Windows enabled " + built.Items["startup"].Enabled + "\n");
                 }
             }
             string taskOn = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers><Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><Enabled>true</Enabled></Settings></Task>";
@@ -3720,6 +4204,85 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             sb.Append("settings: offset " + cs.OffsetFromRight + ", interval " + cs.IntervalSec + ", saved text " + cs.Serialize().Replace("\r\n", ";")
                 + " round trip " + Settings.Parse(cs.Serialize().Split(new string[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries)).IntervalSec
                 + ", old file (offset only) interval " + Settings.Parse(new string[] { "offset=5" }).IntervalSec + ", bad interval " + Settings.Parse(new string[] { "interval=7" }).IntervalSec + ", text interval " + Settings.Parse(new string[] { "interval=abc" }).IntervalSec + "\n");
+            // Wave 2: the new settings lines, defaults and damage; the alert and snooze menu per state; the alerts
+            // themselves (threshold, once per outage, not while snoozed, a refused notification retried after 15 min,
+            // not checked yet never counts, this PC never alerts); the notification's XML; the compact pill.
+            long t0 = new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+            Settings sd = Settings.Parse(new string[0], t0);
+            sb.Append("settings defaults: alerts " + sd.Alerts + ", after " + sd.AlertAfterMin + ", every taskbar " + sd.AllTaskbars + ", compact " + sd.Compact + ", snooze " + sd.SnoozeUntil + "\n");
+            Settings s2 = Settings.Parse(new string[] { "compact=1", "all_taskbars=0", "alerts=0", "alert_after=30", "snooze_until=" + (t0 + 3600) }, t0);
+            sb.Append("settings set: alerts " + s2.Alerts + ", after " + s2.AlertAfterMin + ", every taskbar " + s2.AllTaskbars + ", compact " + s2.Compact + ", snooze +" + (s2.SnoozeUntil - t0) + " s"
+                + ", round trip " + (Settings.Parse(s2.Serialize().Split(new string[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries), t0).Serialize() == s2.Serialize()) + "\n");
+            Settings s3 = Settings.Parse(new string[] { "compact=2", "alerts=x", "alert_after=7", "snooze_until=" + (t0 + 30 * 86400), "all_taskbars=-1" }, t0);
+            sb.Append("settings damaged: alerts " + s3.Alerts + ", after " + s3.AlertAfterMin + ", every taskbar " + s3.AllTaskbars + ", compact " + s3.Compact + ", snooze " + s3.SnoozeUntil
+                + ", huge snooze " + Settings.Parse(new string[] { "snooze_until=99999999999999999" }, t0).SnoozeUntil + "\n");
+            DateTime evening = new DateTime(2026, 11, 22, 21, 30, 0), night = new DateTime(2026, 11, 23, 2, 0, 0);
+            sb.Append("snooze: 1 hour -> " + OfflineAlerts.SnoozeEnd(OfflineAlerts.SnoozeUntil("1h", evening), evening) + ", morning in the evening -> " + OfflineAlerts.SnoozeEnd(OfflineAlerts.SnoozeUntil("morning", evening), evening)
+                + ", morning after midnight -> " + OfflineAlerts.SnoozeEnd(OfflineAlerts.SnoozeUntil("morning", night), night) + ", off " + OfflineAlerts.SnoozeUntil("off", evening)
+                + ", in 3 days -> " + OfflineAlerts.SnoozeEnd(OfflineAlerts.SnoozeUntil("1h", evening) + 3 * 86400, evening) + "\n");
+            Widget.MenuHandlers ah = new Widget.MenuHandlers(); ah.NowLocal = evening; ah.SnoozeUntil = OfflineAlerts.SnoozeUntil("1h", evening); ah.AlertAfterMin = 30; ah.Compact = true; ah.AllTaskbars = false;
+            sb.Append("menu snoozed: " + string.Join(" / ", Widget.BuildLabels(ah).ToArray()) + "\n");
+            using (ContextMenuStrip built = Widget.BuildMenu(true, 1f, ah))
+            {
+                List<string> got = new List<string>();
+                foreach (ToolStripItem it in built.Items)
+                {
+                    ToolStripMenuItem mi = it as ToolStripMenuItem;
+                    if (mi == null) { got.Add("-"); continue; }
+                    if (!mi.HasDropDownItems) { got.Add((mi.Checked ? "x " : "") + mi.Text); continue; }
+                    List<string> ch = new List<string>();
+                    foreach (ToolStripItem ci in mi.DropDownItems) { ToolStripMenuItem c = ci as ToolStripMenuItem; ch.Add(c == null ? "-" : (c.Checked ? "x " : "") + c.Text); }
+                    got.Add(mi.Text + " [" + string.Join(", ", ch.ToArray()) + "]");
+                }
+                sb.Append("built snoozed menu matches the labels: " + (string.Join("|", got.ToArray()) == string.Join("|", Widget.BuildLabels(ah).ToArray())) + "\n");
+            }
+            ah.Alerts = false;
+            using (ContextMenuStrip built = Widget.BuildMenu(true, 1f, ah))
+            {
+                ToolStripMenuItem sn = (ToolStripMenuItem)built.Items[3], al = (ToolStripMenuItem)built.Items[4];
+                sb.Append("menu alerts off: " + al.Text + ", snooze enabled " + sn.Enabled + ", threshold enabled " + al.DropDownItems[2].Enabled + ", test alert enabled " + al.DropDownItems[al.DropDownItems.Count - 1].Enabled + "\n");
+            }
+            {
+                List<Machine> am = Machine.All();
+                Machine ze2 = am[0], ha2 = am[1], po2 = am[2], he2 = am[3], ar2 = am[4];
+                OfflineAlerts oa = new OfflineAlerts();
+                Settings on = new Settings();   // alerts on, after 10 min
+                List<string> shownT = new List<string>();
+                bool accept = true;
+                Func<string, string, bool> send = delegate(string title, string text) { shownT.Add(title + " | " + text); return accept; };
+                Action<long> round = delegate(long t)
+                {
+                    string r = oa.Round(am, on, t0 + t, send);
+                    sb.Append("  alerts at +" + (t / 60) + " min: " + (r.Length > 0 ? r : "none") + (oa.RetryAt > 0 ? " (retry at +" + ((oa.RetryAt - t0) / 60) + " min)" : "") + "\n");
+                };
+                sb.Append("alerts:\n");
+                ze2.ProbeOk = false; ha2.ProbeOk = false; ha2.ProbeError = "Connection timed out"; po2.ProbeOk = true; he2.ProbeOk = null; ar2.ProbeOk = true;
+                round(0); round(9 * 60); round(10 * 60); round(11 * 60);
+                ha2.ProbeOk = true; round(12 * 60); ha2.ProbeOk = false; round(13 * 60);
+                po2.ProbeOk = false; po2.ProbeError = "Connection refused"; ar2.ProbeOk = false; ar2.ProbeError = "";
+                on.SnoozeUntil = t0 + 40 * 60; round(23 * 60); round(30 * 60);
+                on.SnoozeUntil = 0; accept = false; round(31 * 60); round(40 * 60); accept = true; round(46 * 60);
+                on.Alerts = false; po2.ProbeOk = true; po2.ProbeOk = false; round(47 * 60);
+                OfflineAlerts back = OfflineAlerts.Parse(oa.Serialize());
+                sb.Append("  saved and read back: offline " + string.Join(",", new List<string>(back.OfflineSince.Keys).ToArray()) + ", sent " + string.Join(",", back.Sent.ToArray())
+                    + ", broken file " + OfflineAlerts.Parse("{not json").OfflineSince.Count + "\n");
+                oa.Observe(am, t0 + 47 * 60 + OfflineAlerts.StaleSeconds + 60);
+                sb.Append("  after a gap with no rounds the outage restarts at the next round: +" + ((oa.Since("Poseidon") - t0) / 60) + " min\n");
+                foreach (string t in shownT) sb.Append("  handed to Windows: " + t + "\n");
+            }
+            sb.Append("toast xml: " + Toast.Xml("A & B <x>", "It's \"down\"", "https://example.com/?a=1&b=2") + "\n");
+            string script = Toast.Script("It's", "x", "u");
+            sb.Append("toast script: apostrophe escaped " + script.Contains("<text>It&apos;s</text>") + ", app id " + script.Contains(Toast.AppId) + ", exit codes " + (script.Contains("exit 0") && script.Contains("exit 1")) + "\n");
+            foreach (float sc in new float[] { 1f, 1.25f })
+            {
+                Painter.PillLayout full = Painter.LayOut(s.Machines, sc), small = Painter.LayOut(s.Machines, sc, true);
+                bool between = true; for (int i = 0; i + 1 < small.Ends.Length; i++) between &= small.Ends[i] > small.DotX[i] + Painter.CompactDot * sc && small.Ends[i] < small.DotX[i + 1];
+                using (Bitmap cb = Painter.Pill(s.Machines, true, sc, false, true))
+                    sb.Append("compact pill at " + sc.ToString(CultureInfo.InvariantCulture) + ": width " + small.W + " of " + full.W + ", matches drawn " + (cb.Width == small.W) + ", cell edges between dots " + between
+                        + ", cells " + string.Join(" ", Array.ConvertAll(new float[] { 0, small.Ends[0] + 1, small.W - 1 }, x => s.Machines[Painter.PillCellAt(Painter.PillCellEnds(s.Machines, sc, true), x)].Code)) + "\n");
+            }
+            List<Row> snoozedRows = Painter.CardRows(s, 0, false, 1, false, now, "Alerts snoozed until today 13:00");
+            sb.Append("card notice: " + snoozedRows[snoozedRows.Count - 3].Left + " / then " + snoozedRows[snoozedRows.Count - 2].Kind + "\n");
             sb.Append("footers: " + Collector.EveryText(60) + " / " + Collector.EveryText(120) + " / " + Collector.EveryText(600) + "; labels " + string.Join(", ", Array.ConvertAll(Collector.IntervalChoices, new Converter<int, string>(Collector.IntervalLabel))) + "\n");
             // The extended view: a probe's work lines (with a cut-off second answer), then every machine's rows.
             Machine ha = s.Machines[1];
@@ -3785,6 +4348,66 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             // The footer's clock time depends on this PC's time zone.
             File.WriteAllText(outPath, Regex.Replace(sb.ToString(), "\\b\\d\\d:\\d\\d\\b", "hh:mm"), new UTF8Encoding(false));
             return 0;
+        }
+
+        // --selftest <report>: the installer's gate (install.ps1 runs it on the new exe before keeping it). Offline checks
+        // of the parts every start needs: the colour rules, settings, alerts, the pill, card, extended view and menu.
+        // Writes one "ok"/"FAIL" line per check and ends with "N passed, M failed"; exit 0 only when none failed.
+        static int SelfTest(string report)
+        {
+            int pass = 0, fail = 0;
+            StringBuilder sb = new StringBuilder();
+            Action<string, Func<bool>> check = delegate(string name, Func<bool> f)
+            {
+                bool ok = false; string why = "";
+                try { ok = f(); } catch (Exception e) { why = " (" + e.GetType().Name + ": " + e.Message + ")"; }
+                if (ok) pass++; else fail++;
+                sb.Append((ok ? "ok   " : "FAIL ") + name + why + "\r\n");
+            };
+            DateTimeOffset now = new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
+            Snapshot s = Sample();
+            check("the 5 machines are listed", delegate { return Machine.All().Count == 5; });
+            check("colour rules: working, idle, offline", delegate
+            {
+                return s.Machines[0].Level == "green" && s.Machines[1].Level == "green" && s.Machines[2].Level == "yellow" && s.Machines[3].Level == "red" && s.Machines[4].Level == "red";
+            });
+            check("this PC is never offline", delegate { Machine m = Machine.All()[0]; Rules.Classify(m, now); return m.Level != "red"; });
+            check("settings: defaults and a round trip", delegate
+            {
+                Settings d = Settings.Parse(new string[0]);
+                Settings r = Settings.Parse(d.Serialize().Split(new string[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries));
+                return d.Alerts && d.AllTaskbars && !d.Compact && d.AlertAfterMin == 10 && r.Serialize() == d.Serialize();
+            });
+            check("alerts: once per outage after the threshold", delegate
+            {
+                List<Machine> ms = Machine.All(); ms[3].ProbeOk = false;
+                OfflineAlerts a = new OfflineAlerts(); Settings on = new Settings(); int sent = 0;
+                long t = now.ToUnixTimeSeconds();
+                Func<string, string, bool> send = delegate(string x, string y) { sent++; return true; };
+                a.Round(ms, on, t, send); a.Round(ms, on, t + 9 * 60, send); a.Round(ms, on, t + 10 * 60, send); a.Round(ms, on, t + 20 * 60, send);
+                return sent == 1;
+            });
+            check("notification text is escaped", delegate { return Toast.Xml("a & b", "<x>", "u").Contains("a &amp; b") && Toast.Script("t", "x", "u").Contains(Toast.AppId); });
+            foreach (bool compact in new bool[] { false, true })
+                foreach (float sc in new float[] { 1f, 1.25f, 1.5f })
+                {
+                    bool c2 = compact; float s2 = sc;
+                    check((compact ? "compact " : "") + "pill fits the taskbar at " + sc.ToString(CultureInfo.InvariantCulture), delegate
+                    {
+                        using (Bitmap b = Painter.Pill(s.Machines, true, s2, false, c2)) return b.Height <= 48 * s2 && b.Width <= 200 * s2;
+                    });
+                }
+            check("card draws", delegate { using (Bitmap b = Painter.Card(s, false, true, 1.25f, 1128)) return b.Width > 0 && b.Height > 0 && b.Height <= 1128; });
+            check("extended view draws", delegate { using (Bitmap b = Painter.Details(s, false, 1f, 880, false, s.At)) return b.Width > 0 && b.Height > 0; });
+            check("menu matches its labels", delegate
+            {
+                Widget.MenuHandlers h = new Widget.MenuHandlers();
+                using (ContextMenuStrip m = Widget.BuildMenu(true, 1f, h)) return m.Items.Count == Widget.BuildLabels(h).Count;
+            });
+            check("first-run state", delegate { Snapshot f = Widget.Placeholder(); return f.Machines[0].Level == "yellow" && f.Machines[1].Level == "red"; });
+            sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
+            try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
+            return fail == 0 ? 0 : 1;
         }
 
         // --render-focus <dir>: collects once, then the card as it looks with each machine in focus (and with none),
@@ -3871,6 +4494,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 using (Bitmap b = Painter.Card(first, false, dark, 1.25f, 1128)) b.Save(Path.Combine(dir, "first-run-card-laptop-" + t + ".png"));
                 using (Bitmap b = Painter.Card(Sample(), true, dark, 1.25f, 640)) b.Save(Path.Combine(dir, "squeezed-card-laptop-" + t + ".png"));
                 foreach (float scale in new float[] { 1.25f, 1f })
+                    using (Bitmap b = Painter.Pill(Sample().Machines, dark, scale, false, true)) b.Save(Path.Combine(dir, "compact-pill-" + (scale == 1f ? "monitor-" : "laptop-") + t + ".png"));
+                Rectangle nb; Snapshot sn = Sample();
+                using (Bitmap b = Painter.Card(sn, false, dark, 1.25f, 1128, 3, false, sn.At, "Alerts snoozed until tomorrow 08:00", out nb)) b.Save(Path.Combine(dir, "snoozed-card-laptop-" + t + ".png"));
+                foreach (float scale in new float[] { 1.25f, 1f })
                     using (ContextMenuStrip menu = Widget.BuildMenu(dark, scale, new Widget.MenuHandlers()))
                     {
                         Size sz = menu.GetPreferredSize(Size.Empty);
@@ -3934,6 +4561,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             if (args.Length == 3 && args[0] == "--test-levels") return TestLevels(args[1], args[2]);
             if (args.Length == 3 && args[0] == "--test-plan") return TestPlan(args[1], args[2]);
+            if (args.Length == 2 && args[0] == "--selftest")
+            {
+                try { return SelfTest(args[1]); }
+                catch (Exception e) { try { File.WriteAllText(args[1], "FAIL " + e.GetType().Name + ": " + e.Message + "\r\n0 passed, 1 failed\r\n"); } catch { } return 1; }
+            }
             if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
             if (args.Length == 2 && args[0] == "--test-ux") return TestUx(args[1]);
             if (args.Length == 2 && args[0] == "--test-strip") return TestStrip(args[1]);

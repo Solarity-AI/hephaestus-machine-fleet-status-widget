@@ -66,20 +66,50 @@ button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · click to pin · right-click for the menu
 checking: Checking now… · last update hh:mm · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
 old: Updated hh:mm (7 min ago) · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
-menu ZE: Show more details / Refresh now / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
-menu HA: Open a terminal on Hades / Show more details / Refresh now / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
-menu PO: Open a terminal on Poseidon / Show more details / Refresh now / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
-menu HE: Open a terminal on Helios / Show more details / Refresh now / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
-menu AR: Open a terminal on Ares / Show more details / Refresh now / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
-menu items On, every 60 s: Show more details / Refresh now / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu ZE: Show more details / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu HA: Open a terminal on Hades / Show more details / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu PO: Open a terminal on Poseidon / Show more details / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu HE: Open a terminal on Helios / Show more details / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu AR: Open a terminal on Ares / Show more details / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu items On, every 60 s: Show more details / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
 built menu matches the labels: True, Start with Windows enabled True
-menu items Off, every 300 s: Show more details / Refresh now / Refresh every [1 minute, 2 minutes, x 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu items Off, every 300 s: Show more details / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [1 minute, 2 minutes, x 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Open the data folder / Reset position / Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
 built menu matches the labels: True, Start with Windows enabled True
-menu items Missing, every 300 s: Show more details / Refresh now / Refresh every [1 minute, 2 minutes, x 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / Start with Windows (not installed) / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu items Missing, every 300 s: Show more details / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [1 minute, 2 minutes, x 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Open the data folder / Reset position / Start with Windows (not installed) / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
 built menu matches the labels: True, Start with Windows enabled False
 task xml: on On, off Off, no setting On, trigger off only On, empty Missing, broken Missing
 task commands: /Change /TN "Machines Widget" /ENABLE | /Change /TN "Machines Widget" /DISABLE
-settings: offset 40, interval 300, saved text offset=40;interval=300; round trip 300, old file (offset only) interval 60, bad interval 60, text interval 60
+settings: offset 40, interval 300, saved text offset=40;interval=300;compact=0;all_taskbars=1;alerts=1;alert_after=10;snooze_until=0; round trip 300, old file (offset only) interval 60, bad interval 60, text interval 60
+settings defaults: alerts True, after 10, every taskbar True, compact False, snooze 0
+settings set: alerts False, after 30, every taskbar False, compact True, snooze +3600 s, round trip True
+settings damaged: alerts True, after 10, every taskbar True, compact False, snooze 0, huge snooze 0
+snooze: 1 hour -> today hh:mm, morning in the evening -> tomorrow hh:mm, morning after midnight -> today hh:mm, off 0, in 3 days -> Wed hh:mm
+menu snoozed: Show more details / Refresh now / - / Snoozed until today hh:mm [For 1 hour, Until tomorrow morning, -, Resume alerts now] / Alerts: on (after 30 min offline) [x Show alerts, -, After 5 minutes offline, After 10 minutes offline, After 15 minutes offline, x After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / x Compact pill / Show on every taskbar / - / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+built snoozed menu matches the labels: True
+menu alerts off: Alerts: off, snooze enabled False, threshold enabled False, test alert enabled True
+alerts:
+  alerts at +0 min: none
+  alerts at +9 min: none
+  alerts at +10 min: Hades is offline
+  alerts at +11 min: none
+  alerts at +12 min: none
+  alerts at +13 min: none
+  alerts at +23 min: none
+  alerts at +30 min: none
+  alerts at +31 min: none (retry at +46 min)
+  alerts at +40 min: none (retry at +46 min)
+  alerts at +46 min: 3 machines are offline
+  alerts at +47 min: none
+  saved and read back: offline Hades,Poseidon,Ares, sent Hades,Poseidon,Ares, broken file 0
+  after a gap with no rounds the outage restarts at the next round: +63 min
+  handed to Windows: Hades is offline | No answer over ssh for 10 min (Connection timed out). Click to open Olympus Machines.
+  handed to Windows: Hades is offline | No answer over ssh for 18 min (Connection timed out). Click to open Olympus Machines.
+  handed to Windows: 3 machines are offline | Hades, Poseidon and Ares have not answered over ssh for a while. Click to open Olympus Machines.
+toast xml: <toast activationType="protocol" launch="https://example.com/?a=1&amp;b=2"><visual><binding template="ToastGeneric"><text>A &amp; B &lt;x&gt;</text><text>It&apos;s &quot;down&quot;</text><text placement="attribution">Machines widget</text></binding></visual></toast>
+toast script: apostrophe escaped True, app id True, exit codes True
+compact pill at 1: width 94 of 154, matches drawn True, cell edges between dots True, cells ZE HA AR
+compact pill at 1.25: width 118 of 192, matches drawn True, cell edges between dots True, cells ZE HA AR
+card notice: Alerts snoozed until today hh:mm / then button
 footers: every 60 s / every 2 min / every 10 min; labels 1 minute, 2 minutes, 5 minutes, 10 minutes
 work parse: ok True, runs 1, run 2026-11-23-01-07-0708 running 26/32 left 1 h 20 min, next task 27 "Add the export test", headless 70.2;62.1, containers 2, prompt Fix the login bug, key [hidden]
 work parse cut off: ok False, runs 1, error the work check's answer was cut off

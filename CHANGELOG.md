@@ -7,6 +7,12 @@
 - Right-click menu: Refresh every sets how often the machines are checked (1, 2, 5 or 10 minutes, 1 minute by default) and remembers it.
 - The card's footer says the chosen refresh interval.
 - The privacy check `tools/privacy-check.sh`, a weekly Dependabot update for GitHub Actions and a bug report form.
+- Offline alerts: a Windows notification when a machine has been offline for 5, 10, 15 or 30 minutes (10 by default), once per outage; right-click menu Alerts turns them on or off, sets the time and sends a test alert.
+- Snooze alerts: for 1 hour or until tomorrow morning, with Resume alerts now; the card says until when alerts are snoozed.
+- Compact pill: the right-click menu's Compact pill shows only the state dots, so the pill takes less taskbar room.
+- Show on every taskbar: the pill also appears on the taskbars of other monitors (on by default; turn it off in the right-click menu).
+- The installer runs the new build's self-test before it replaces the installed widget, and puts the previous version back when the new one fails or does not start.
+- A release download: `tools/package.ps1` builds `machines-widget.zip` with a SHA256SUMS.txt checksum and the release notes.
 
 ## 1.0.0 (2026-11-25)
 

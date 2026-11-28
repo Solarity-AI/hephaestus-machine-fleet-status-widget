@@ -90,6 +90,14 @@ Windows Terminal running `ssh <alias>`, not on Zeus), Show more details, Refresh
 Reset position, Start with Windows (on or off: the scheduled task that starts the widget at sign-in and every 5 minutes), About (shows the version), Uninstall (asks first, then runs the installed uninstall.ps1), Close until the next sign-in. Refresh every sets how often the machines are checked: 1, 2, 5 or 10 minutes (1 minute by default; saved in settings.txt). Drag the pill to move it; Reset position puts it back to the left of
 the other taskbar pills.
 
+Offline alerts: when a machine's checks have failed for 10 minutes (Alerts sets 5, 10, 15 or 30), Windows shows a
+notification ("Helios is offline", or "2 machines are offline"), once per outage. A machine that was never checked
+and this PC never alert. **Alerts** turns them off and on and has **Send a test alert**; **Snooze alerts** holds them
+for 1 hour or until tomorrow morning (the menu then says "Snoozed until …" and has Resume alerts now, and the card
+says "Alerts snoozed until …"). **Compact pill** shows only the state dots. **Show on every taskbar** (on by default)
+puts a copy of the pill on each other monitor's taskbar; hover, click and the menu work there too, but only the main
+pill can be dragged. All of these are saved in settings.txt.
+
 ## Data sources
 
 Collected inside the widget on a background thread every 60 seconds (or the Refresh every setting), all machines in parallel, so no console window
@@ -125,6 +133,15 @@ It builds `MachinesWidget.exe` with Windows' own C# compiler (nothing is downloa
 `%USERPROFILE%\.local\state\machines-widget`, registers the scheduled task "Machines Widget" (at sign-in and every
 5 minutes, so it comes back if it stops), and starts it.
 
+An update is safe: the new build is made next to the installed one and must pass its offline self-test
+(`MachinesWidget.exe --selftest <report>`, written to `selftest.txt`) before it replaces anything. The installed exe is
+kept as `MachinesWidget.old.exe` until the new one starts and reports in within 90 s; if it does not, the previous
+version is put back and restarted.
+
+A release download is built with `powershell -ExecutionPolicy Bypass -File tools\package.ps1`: `dist\machines-widget.zip`
+(source, installer, README, CHANGELOG, LICENSE), `dist\SHA256SUMS.txt` and `dist\release-notes.md`. It checks that
+`Program.Version` matches the newest CHANGELOG heading. Check a download with `Get-FileHash .\machines-widget.zip`.
+
 ## Uninstall
 
 ```powershell
@@ -138,7 +155,8 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\uninstall.ps1"
 | `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state, problems, hardware, sessions (with each one's masked `lastPrompt`), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) and `claudeUsage` (5-hour and weekly limits, reset times, account, sync time) (no secrets) |
 | `%USERPROFILE%\.local\state\machines-widget\usage.json` | the last Claude Code usage reading per machine, so a restarted widget shows it at once |
 | `%USERPROFILE%\.local\state\machines-widget\widget.log` | one line per refresh (changes in full, otherwise "unchanged"), plus a "slow round" line with each part's start and duration when a round takes over 15 s; rotates to `widget.log.1` at 512 KB |
-| `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position |
+| `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position, the refresh interval, compact pill, every taskbar, alerts on or off, the alert time and the snooze end |
+| `%USERPROFILE%\.local\state\machines-widget\alerts.json` | when each machine went offline and which outages were already alerted, so a restart does not alert twice |
 | `%USERPROFILE%\.local\state\machines-widget\closed.txt` | written by "Close until the next sign-in" |
 
 ## Test
@@ -149,9 +167,10 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\tests\run-tests.ps1"
 
 It builds a test copy into `tests\out` and checks the plan replay (`--test-plan`) and the 3-state colour rules
 (`--test-levels`), and the card rows with a machine in focus, the footer, the right-click menu, the work-check parse
-and the extended view's rows (`--test-ux`),
-against the synthetic fixtures in `tests\fixtures`. It also runs `--render-sample` and checks that each pill fits the
-taskbar and each card fits the screen.
+and the extended view's rows, the alert and snooze rules and the menu (`--test-ux`), the strip and other-taskbar
+placement (`--test-strip`), against the synthetic fixtures in `tests\fixtures`. It also runs `--render-sample` and
+checks that each pill (the compact one too) fits the taskbar and each card fits the screen, runs the installer's
+self-test gate and safe swap on stub files in a scratch folder, and builds the release zip into `tests\out\dist`.
 
 `MachinesWidget.exe --render <folder>` collects once and writes `status.json` and PNGs of the pill (plain and
 hovered) and the card, dark and light, at the laptop (`laptop-`, 125 %) and monitor (`monitor-`, 100 %) scales;
@@ -160,4 +179,5 @@ hovered) and the card, dark and light, at the laptop (`laptop-`, 125 %) and moni
 (`details-laptop-dark.png`, `details-monitor-light.png`).
 `MachinesWidget.exe --render-sample <folder>` writes the same as `--render` from fixed sample data that shows every
 state (working, idle with problems, offline after a failed ssh, offline not checked yet, Olympus not answering), plus
-the first-run pill and card, a card squeezed by a short screen and the right-click menu. It needs no network.
+the first-run pill and card, a card squeezed by a short screen, the compact pill, the card while alerts are snoozed
+and the right-click menu. It needs no network.

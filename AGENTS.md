@@ -3,7 +3,8 @@
 Verify: `powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1` (Windows only; works the same from Bash and
 PowerShell; about 25 s; prints `All tests passed` and exits 0).
 There is no CI: run it locally before every pull request and paste its last line in the PR.
-One section while you work: add `-Only <section>` (`plan`, `levels`, `probe`, `ux`, `strip`, `render`; several as
+One section while you work: add `-Only <section>` (`plan`, `levels`, `probe`, `ux`, `strip`, `render`, `install`,
+`package`; several as
 `-Only plan,ux`). It ends `Section(s) … passed (not the full run)`, which is not PR proof.
 
 A Windows taskbar pill that shows the state of the owner's 5 computers (working, idle, offline) by running ssh checks.
@@ -25,10 +26,14 @@ What it shows and why is in [README.md](README.md).
   identical, so change it there first.
 - `tests/run-tests.ps1`: builds a test copy into `tests/out` and runs the test modes (`--test-plan`, `--test-levels`,
   `--test-probe`, `--test-ux`, `--test-strip`, `--render-sample`) against `tests/fixtures`
-  (`*.jsonl` input, `*.expected` output, `levels.txt` colour cases).
+  (`*.jsonl` input, `*.expected` output, `levels.txt` colour cases); then the installer's self-test gate and swap
+  (`tools/install-swap.ps1`, on stub files in `tests/out/install`) and the release zip (`tools/package.ps1 -Dist`).
+- `--selftest <report>`: the offline checks `install.ps1` runs on a new build before it replaces the installed one.
+- `tools/package.ps1`: builds `dist/machines-widget.zip`, `SHA256SUMS.txt` and `release-notes.md` (dist/ is ignored).
 - `install.ps1`, `uninstall.ps1`, `Install Machines Widget.cmd`: install on the owner's PC. Agents never run them. The
   widget's right-click menu turns the scheduled task on and off (Start with Windows) and runs the `uninstall.ps1` that
-  `install.ps1` copies next to the exe; its Refresh every choice is saved in `settings.txt`.
+  `install.ps1` copies next to the exe; its Refresh every, alert, snooze, compact and every-taskbar choices are saved
+  in `settings.txt`, the alert state in `alerts.json`.
 
 ## See a change
 
@@ -47,7 +52,7 @@ What it shows and why is in [README.md](README.md).
 ## Rules
 
 - Line endings follow `.gitattributes`: CRLF for `.cs`, `.ps1`, `.cmd`; LF for `.jsonl` and `.expected`.
-- Never commit `tests\out\`, `*.exe` or `*.pdb` (all in `.gitignore`).
+- Never commit `tests\out\`, `dist\`, `*.exe` or `*.pdb` (all in `.gitignore`).
 - Fixtures are synthetic: no real host names, IPs, user names or credentials.
 - Agents never ssh to the real machines and never run the installed widget against them; use the test modes.
   `--render`, `--render-focus` and `--render-details` are live modes, not test modes: they ssh to every machine and
