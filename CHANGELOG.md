@@ -13,6 +13,10 @@
 - Show on every taskbar: the pill also appears on the taskbars of other monitors (on by default; turn it off in the right-click menu).
 - The installer runs the new build's self-test before it replaces the installed widget, and puts the previous version back when the new one fails or does not start.
 - A release download: `tools/package.ps1` builds `machines-widget.zip` with a SHA256SUMS.txt checksum and the release notes.
+- config.json: list which machines to show (1 to 8, each with its name, code, ssh alias, kind, OS and runners); the widget reloads it within 5 s of a save, and a broken file keeps the last good list with the reason in the card.
+- Right-click menu: Edit config opens config.json (written from the example the first time).
+- Uptime, last 15 days: the extended view shows each machine's share of time reachable per day as 15 bars, with the 15-day total.
+- Right-click menu: Show all machines opens a list of every machine with search, state and OS filters and sortable columns (state, last seen, sessions, CPU, disk, uptime); double-click a machine to open a terminal on it.
 
 ## 1.0.0 (2026-11-25)
 

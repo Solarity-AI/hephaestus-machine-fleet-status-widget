@@ -131,6 +131,29 @@ if (Test-Section 'render') {
     foreach ($n in 'snoozed-card-laptop-dark', 'snoozed-card-laptop-light') {
         Write-Result (Test-Path (Join-Path $dir "$n.png")) "$n.png written" ''
     }
+    # Wave 3: the all-machines window (drawn while transparent and off screen) must show its rows, not a blank frame;
+    # a 3-machine config.json gives a narrower pill than the built-in 5.
+    Add-Type -AssemblyName System.Drawing
+    foreach ($n in 'all-machines', 'all-machines-filtered') {
+        $f = Join-Path $dir "$n.png"
+        if (-not (Test-Path $f)) { Write-Result $false "$n.png written" ''; continue }
+        $bmp = New-Object System.Drawing.Bitmap $f
+        try {
+            # Count dark text pixels in the list area (below the filter bar, above the hint): a blank list has none.
+            $dark = 0
+            for ($y = 95; $y -lt [Math]::Min(170, $bmp.Height); $y += 2) { for ($x = 10; $x -lt [Math]::Min(1000, $bmp.Width); $x += 2) { $c = $bmp.GetPixel($x, $y); if (($c.R + $c.G + $c.B) -lt 450) { $dark++ } } }
+            Write-Result ($dark -gt 200) "$n.png shows the list rows ($dark text pixels sampled)" ''
+        } finally { $bmp.Dispose() }
+    }
+    $f = Join-Path $dir 'config-3-pill-laptop-dark.png'; $full = Join-Path $dir 'pill-laptop-dark.png'
+    if ((Test-Path $f) -and (Test-Path $full)) {
+        $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $img.Dispose()
+        $img = [System.Drawing.Image]::FromFile($full); $fw = $img.Width; $img.Dispose()
+        Write-Result ($w -lt $fw) "config-3-pill-laptop-dark is narrower than the 5-machine pill ($w < $fw)" ''
+    } else { Write-Result $false 'config-3-pill-laptop-dark.png written' '' }
+    Write-Result (Test-Path (Join-Path $dir 'config-3-card-laptop-dark.png')) 'config-3-card-laptop-dark.png written' ''
+    $st = Get-Content (Join-Path $dir 'status.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    Write-Result (($st.machines | Where-Object { $_.uptimeDailyPercent.Count -eq 15 }).Count -eq 5 -and $st.PSObject.Properties.Name -contains 'configError') 'status.json has 15 days of uptime per machine and configError' ''
 }
 
 if (Test-Section 'install') {
