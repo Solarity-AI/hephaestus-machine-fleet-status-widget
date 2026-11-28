@@ -85,8 +85,43 @@ ssh path: the Unix probe gets a `work` argument, Windows machines a second `-Enc
 since the main one has no room left under cmd.exe's limit). A failed work check shows a warning in the view and never
 marks the machine offline.
 
+The extended view also has **Uptime, last 15 days** per machine: 15 bars, one per day (oldest left, today right),
+each filled to the share of that day the machine was reachable (green from 95 %, yellow from 80 %, red below; grey
+when unknown), with the 15-day total. The widget writes a row to `history.json` when a machine's state changes and
+at most every 5 min otherwise; a row counts for at most 15 min, so time with the widget closed or this PC asleep is
+unknown, not offline, and a day with less than 15 min on record shows grey.
+
+## Show all machines
+
+**Show all machines** (right-click menu) opens a resizable list window with one row per machine: name, state, OS,
+last seen, Claude Code sessions, CPU, disk, 15-day uptime and problems. Search matches the name, code, OS, state,
+problems, sessions and busy runners; the State filter keeps working, idle or offline machines, the OS filter Windows, Linux or macOS; a column
+title sorts by it (names A to Z; numbers largest first, missing ones last). It says how many match ("3 of 5
+machines"), updates with every round, and keeps the search, filters and sort in settings.txt. Double-click a machine to open a terminal on it.
+
+## config.json: which machines to show
+
+With no `config.json` in `%USERPROFILE%\.local\state\machines-widget` the widget shows the built-in 5 machines.
+**Edit config** (right-click menu) creates it from the example (also written there as `config.example.json`) and
+opens it:
+
+```json
+{
+  "machines": [
+    { "name": "Zeus", "code": "ZE", "kind": "local", "os": "Windows 11 Home", "runners": [] },
+    { "name": "Build box", "ssh": "build-box", "kind": "unix", "os": "Ubuntu 24.04" }
+  ]
+}
+```
+
+Each machine needs a `name` (up to 20 characters) and, unless `kind` is `local` (this PC, at most 1), an `ssh` host
+alias. `code` (1 to 3 letters or digits) defaults to the first 2 letters, `kind` (`local`, `win` or `unix`) to
+`unix`, and a built-in name keeps its built-in values for any key left out. 1 to 8 machines fit the pill. The widget
+checks the file every 5 s and before each round and uses a saved change at once. A file it cannot read or parse keeps
+the last good list and shows the reason in the card, for example "config.json: … (still using the last good config)".
+
 Right-click the pill or the card for: Open a terminal on <machine> (on that machine's cell, or the card showing it;
-Windows Terminal running `ssh <alias>`, not on Zeus), Show more details, Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log, Open the data folder,
+Windows Terminal running `ssh <alias>`, not on Zeus), Show more details, Show all machines, Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log, Edit config, Open the data folder,
 Reset position, Start with Windows (on or off: the scheduled task that starts the widget at sign-in and every 5 minutes), About (shows the version), Uninstall (asks first, then runs the installed uninstall.ps1), Close until the next sign-in. Refresh every sets how often the machines are checked: 1, 2, 5 or 10 minutes (1 minute by default; saved in settings.txt). Drag the pill to move it; Reset position puts it back to the left of
 the other taskbar pills.
 
@@ -158,6 +193,8 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\uninstall.ps1"
 | `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position, the refresh interval, compact pill, every taskbar, alerts on or off, the alert time and the snooze end |
 | `%USERPROFILE%\.local\state\machines-widget\alerts.json` | when each machine went offline and which outages were already alerted, so a restart does not alert twice |
 | `%USERPROFILE%\.local\state\machines-widget\closed.txt` | written by "Close until the next sign-in" |
+| `%USERPROFILE%\.local\state\machines-widget\config.json` | which machines to show (optional; Edit config creates it); `config.example.json` beside it is the built-in list |
+| `%USERPROFILE%\.local\state\machines-widget\history.json` | each machine's state rows for the last 15 days, for the uptime bars; a damaged file is kept as `history.json.corrupt` |
 
 ## Test
 
@@ -167,7 +204,8 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\tests\run-tests.ps1"
 
 It builds a test copy into `tests\out` and checks the plan replay (`--test-plan`) and the 3-state colour rules
 (`--test-levels`), and the card rows with a machine in focus, the footer, the right-click menu, the work-check parse
-and the extended view's rows, the alert and snooze rules and the menu (`--test-ux`), the strip and other-taskbar
+and the extended view's rows, the alert and snooze rules, config.json parsing, the uptime history, the all-machines
+filters and sort and the menu (`--test-ux`), the strip and other-taskbar
 placement (`--test-strip`), against the synthetic fixtures in `tests\fixtures`. It also runs `--render-sample` and
 checks that each pill (the compact one too) fits the taskbar and each card fits the screen, runs the installer's
 self-test gate and safe swap on stub files in a scratch folder, and builds the release zip into `tests\out\dist`.
@@ -179,5 +217,6 @@ hovered) and the card, dark and light, at the laptop (`laptop-`, 125 %) and moni
 (`details-laptop-dark.png`, `details-monitor-light.png`).
 `MachinesWidget.exe --render-sample <folder>` writes the same as `--render` from fixed sample data that shows every
 state (working, idle with problems, offline after a failed ssh, offline not checked yet, Olympus not answering), plus
-the first-run pill and card, a card squeezed by a short screen, the compact pill, the card while alerts are snoozed
-and the right-click menu. It needs no network.
+the first-run pill and card, a card squeezed by a short screen, the compact pill, the card while alerts are snoozed,
+the right-click menu, the all-machines window (all and filtered) and the pill and card from a 3-machine config.json.
+It needs no network.

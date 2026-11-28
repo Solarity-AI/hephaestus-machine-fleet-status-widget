@@ -20,8 +20,11 @@ What it shows and why is in [README.md](README.md).
     probe output and the Olympus heartbeats.
   - `SessionParser`, `Plan`, `Prompts`: reading a Claude Code transcript (task step, last prompt); `WorkInfo`,
     `UsageInfo`: the extended view's work-hours runs and Claude usage.
+  - `MachineConfig`: the machine list from `config.json` (live-reloaded; the built-in 5 when there is none);
+    `UptimeHistory`: `history.json` and the 15-day uptime bars.
   - `Painter`: drawing the pill, card, menu and extended view; `Widget`: the window, hover, menu and timers;
-    `DetailsForm`: the extended view window; `Program`: `Main`, the test modes and `Sample()` data.
+    `DetailsForm`: the extended view window; `AllMachinesForm` and `MachineFilter`: the Show all machines list;
+    `Program`: `Main`, the test modes and `Sample()` data.
 - `src/WidgetStrip.cs`: shared with `Solarity-AI/ai-weekly-usage-widgets` (`shared/WidgetStrip.cs`); keep every copy
   identical, so change it there first.
 - `tests/run-tests.ps1`: builds a test copy into `tests/out` and runs the test modes (`--test-plan`, `--test-levels`,
@@ -33,7 +36,8 @@ What it shows and why is in [README.md](README.md).
 - `install.ps1`, `uninstall.ps1`, `Install Machines Widget.cmd`: install on the owner's PC. Agents never run them. The
   widget's right-click menu turns the scheduled task on and off (Start with Windows) and runs the `uninstall.ps1` that
   `install.ps1` copies next to the exe; its Refresh every, alert, snooze, compact and every-taskbar choices are saved
-  in `settings.txt`, the alert state in `alerts.json`.
+  in `settings.txt` (with the all-machines list's search, filters and sort), the alert state in `alerts.json`; the
+  machine list in `config.json` and the uptime rows in `history.json`. Test modes never read any of these files.
 
 ## See a change
 

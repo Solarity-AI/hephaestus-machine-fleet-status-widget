@@ -1,5 +1,5 @@
 // Machines widget: a narrow capsule above the Windows taskbar on Zeus that shows the owner's 5 computers (Zeus,
-// Hades, Poseidon, Helios, Ares) as 5 cells, each a code over a state bar, with exactly 3 states: green = working (reachable, and a Claude Code
+// Hades, Poseidon, Helios, Ares; config.json in the data folder can list others, live-reloaded) as cells, each a code over a state bar, with exactly 3 states: green = working (reachable, and a Claude Code
 // transcript changed in the last 5 min or a headless `claude -p` run is going); yellow = idle (reachable, no such work);
 // red = offline (ssh fails, the check did not answer in time, or it has not been checked yet; this PC is never red).
 // Problems (signed out, old heartbeat, full disk) are listed in the card but do not change the colour.
@@ -7,7 +7,8 @@
 // their current task step, gh and Claude sign-in, Docker and CI runners; right-click opens the menu; drag moves it.
 // The menu, as in the AI usage widgets: a Windows notification when a machine stays offline for 5, 10, 15 or 30 min
 // (Alerts; Snooze alerts for 1 hour or until tomorrow morning), a Compact pill (state dots only) and Show on every
-// taskbar (a pill on each other monitor's taskbar too).
+// taskbar (a pill on each other monitor's taskbar too). Show all machines opens a searchable, sortable list; the
+// extended view has each machine's uptime over the last 15 days (history.json); Edit config opens config.json.
 // Data, collected on a background thread every 60 s (the menu's Refresh every: 1, 2, 5 or 10 min): Olympus machine heartbeats (the olympus_machines MCP tool, with
 // the Bearer token Claude Code already keeps in ~/.claude.json; never logged), one read-only ssh probe per remote
 // machine (Windows OpenSSH, no console window), this PC's own ~/.claude/projects, and the GitHub runner lists via gh.
@@ -22,7 +23,8 @@
 // probe's command lengths; --test-ux <out> writes the focused card rows, footer, menu and pill cells; --test-strip <out>
 // writes the widget strip and other-taskbar placement; --render-sample <dir> writes status.json and pill/card/details
 // PNGs at both screen scales from fixed sample data with every state, plus the first-run state, a squeezed card, the
-// compact pill, the card while alerts are snoozed and the menu.
+// compact pill, the card while alerts are snoozed, the menu, the all-machines list and a 3-machine config.
+// Test modes and --render-sample never read config.json, history.json or settings.txt.
 // Live modes (no window, but they collect for real: ssh to every machine and the Olympus call; never in tests or by an
 // agent): --render <dir> writes the same PNGs from a real collection; --render-focus <dir> the card with each machine
 // in focus; --render-details <dir> the extended view, with the usage checks.
@@ -637,6 +639,11 @@ namespace MachinesWidget
         // Level is "green" (working), "yellow" (idle) or "red" (offline); nothing else.
         public string Level = "red", State = "offline · not checked yet";
         public List<string> Problems = new List<string>();
+        // Uptime over the last 15 days (history.json): the share of each day it was reachable, oldest first (null: not
+        // known that day), the share over all of them, and the first day's date. Null when there is no history.
+        public double?[] UptimeDays;
+        public double? UptimePct;
+        public DateTime UptimeFirstDay;
 
         static Machine Make(string name, string code, string alias, string kind, string os, params string[] runners)
         {
@@ -644,8 +651,11 @@ namespace MachinesWidget
             return m;
         }
 
+        // The machines a round checks, fresh records in the configured order: config.json's list, or the built-in 5.
+        public static List<Machine> All() { return MachineConfig.Current.Fresh(); }
+
         // Runner prefixes: GitHub names (checked 2026-11-22) and the Docker container names the heartbeats report.
-        public static List<Machine> All()
+        public static List<Machine> Builtin()
         {
             List<Machine> l = new List<Machine>();
             l.Add(Make("Zeus", "ZE", null, "local", "Windows 11 Home", "solarity-pc-", "olympus-pc-", "solarity-runner-", "olympus-runner-"));
@@ -657,6 +667,332 @@ namespace MachinesWidget
         }
 
         public bool IsMac { get { return Os.StartsWith("macOS", StringComparison.Ordinal); } }
+    }
+
+    // ------------------------------------------------------------------ config.json: which machines to show (live-reloaded)
+    // %USERPROFILE%\.local\state\machines-widget\config.json, as in the CI widget: no file = the built-in 5 machines.
+    // The widget checks the file's time stamp every 5 s and before each round, and reloads it when it changed. A file
+    // that can't be read or parsed (saved half-way, locked by the editor) keeps the last good list, with the reason in
+    // the card and the log. A machine listed by a built-in name keeps that machine's values for any key left out, so
+    // { "name": "Hades", "ssh": "hades-lan" } only changes its ssh alias. Test modes and --render-sample never read it.
+    internal sealed class MachineConfig
+    {
+        public List<Machine> Machines = new List<Machine>();
+        public string Error = "";   // why the file could not be used ("" = fine)
+        public const int MaxMachines = 8;
+        static readonly Regex Alias = new Regex("^[A-Za-z0-9_][A-Za-z0-9._@-]{0,62}$");
+        static readonly Regex CodeChars = new Regex("^[A-Z0-9]{1,3}$");
+
+        // The list every round uses; the widget sets it, everything else (tests, --render-sample) keeps the default.
+        public static volatile MachineConfig Current = Default();
+        public static string FilePath { get { return Path.Combine(Log.Dir, "config.json"); } }
+
+        public static MachineConfig Default() { MachineConfig c = new MachineConfig(); c.Machines = Machine.Builtin(); return c; }
+
+        // Fresh records for a round, in the configured order.
+        public List<Machine> Fresh()
+        {
+            List<Machine> l = new List<Machine>();
+            foreach (Machine m in Machines) { Machine n = new Machine(); n.Name = m.Name; n.Code = m.Code; n.Alias = m.Alias; n.Kind = m.Kind; n.Os = m.Os; n.Runners = m.Runners; l.Add(n); }
+            return l;
+        }
+
+        // The example: the built-in list, written out so "Edit config" opens something to change.
+        public static string Example
+        {
+            get
+            {
+                StringBuilder sb = new StringBuilder("{\r\n  \"machines\": [\r\n");
+                List<Machine> b = Machine.Builtin();
+                for (int i = 0; i < b.Count; i++)
+                {
+                    Machine m = b[i];
+                    List<string> rs = new List<string>(); foreach (string r in m.Runners) rs.Add(J.Write(r));
+                    sb.Append("    { \"name\": " + J.Write(m.Name) + ", \"code\": " + J.Write(m.Code) + (m.Alias != null ? ", \"ssh\": " + J.Write(m.Alias) : "")
+                        + ", \"kind\": " + J.Write(m.Kind) + ", \"os\": " + J.Write(m.Os) + ", \"runners\": [" + string.Join(", ", rs.ToArray()) + "] }" + (i + 1 < b.Count ? "," : "") + "\r\n");
+                }
+                return sb.Append("  ]\r\n}\r\n").ToString();
+            }
+        }
+
+        public static MachineConfig Load(MachineConfig lastGood)
+        {
+            string text;
+            try
+            {
+                if (!File.Exists(FilePath)) return Default();
+                text = File.ReadAllText(FilePath, Encoding.UTF8);
+            }
+            catch (Exception ex) { return Failed(lastGood, ex.Message); }
+            return FromText(text, lastGood);
+        }
+
+        public static MachineConfig FromText(string text, MachineConfig lastGood)
+        {
+            try { return Parse(text); }
+            catch (Exception ex) { return Failed(lastGood, ex.Message); }
+        }
+
+        // The CI widget's wording; the last good list stays in use (a copy, so the shared one is never changed).
+        static MachineConfig Failed(MachineConfig lastGood, string why)
+        {
+            MachineConfig c = new MachineConfig();
+            c.Machines = lastGood != null ? lastGood.Machines : Machine.Builtin();
+            why = (why ?? "").Replace("\r", " ").Replace("\n", " ");
+            if (why.Length > 140) why = why.Substring(0, 137) + "...";
+            c.Error = "config.json: " + why + (lastGood != null ? " (still using the last good config)" : " (showing the built-in machines)");
+            return c;
+        }
+
+        public static MachineConfig Parse(string text)
+        {
+            JavaScriptSerializer js = new JavaScriptSerializer(); js.RecursionLimit = 64;
+            IDictionary<string, object> root = js.DeserializeObject(text ?? "") as IDictionary<string, object>;
+            if (root == null) throw new FormatException("the file is not a JSON object");
+            object list = J.Get(root, "machines");
+            object[] arr = list == null ? new object[0] : J.Arr(list);
+            if (arr.Length == 0) throw new FormatException("\"machines\" must list at least 1 machine");
+            if (arr.Length > MaxMachines) throw new FormatException("\"machines\" lists " + arr.Length + "; the pill has room for " + MaxMachines);
+            List<Machine> builtin = Machine.Builtin();
+            MachineConfig c = new MachineConfig();
+            for (int i = 0; i < arr.Length; i++)
+            {
+                IDictionary<string, object> e = arr[i] as IDictionary<string, object>;
+                string which = "machine " + (i + 1).ToString(CultureInfo.InvariantCulture);
+                if (e == null) throw new FormatException(which + " is not an object");
+                string name = (J.Str(J.Get(e, "name")) ?? "").Trim();
+                if (name.Length == 0) throw new FormatException(which + " has no \"name\"");
+                if (name.Length > 20) throw new FormatException("the name \"" + name.Substring(0, 20) + "…\" is longer than 20 characters");
+                string nm = name;
+                if (c.Machines.Exists(delegate(Machine x) { return string.Equals(x.Name, nm, StringComparison.OrdinalIgnoreCase); })) throw new FormatException("\"" + name + "\" is listed twice");
+                Machine b = builtin.Find(delegate(Machine x) { return string.Equals(x.Name, nm, StringComparison.OrdinalIgnoreCase); });
+                Machine m = new Machine(); m.Name = name;
+                string kind = J.Str(J.Get(e, "kind"));
+                m.Kind = kind != null ? kind.Trim().ToLowerInvariant() : b != null ? b.Kind : "unix";
+                if (m.Kind != "local" && m.Kind != "win" && m.Kind != "unix") throw new FormatException(name + ": \"kind\" must be \"local\" (this PC), \"win\" or \"unix\"");
+                string code = J.Str(J.Get(e, "code"));
+                m.Code = code != null ? code.Trim().ToUpperInvariant() : b != null ? b.Code : AutoCode(name, c.Machines);
+                if (!CodeChars.IsMatch(m.Code)) throw new FormatException(name + ": \"code\" must be 1 to 3 letters or digits");
+                string ssh = J.Str(J.Get(e, "ssh"));
+                m.Alias = ssh != null ? ssh.Trim() : b != null ? b.Alias : null;
+                if (m.Kind == "local") m.Alias = null;
+                else if (string.IsNullOrEmpty(m.Alias)) throw new FormatException(name + ": \"ssh\" (the ssh host alias) is missing");
+                else if (!Alias.IsMatch(m.Alias)) throw new FormatException(name + ": \"ssh\" must be a host alias (letters, digits, . _ - @)");
+                string os = J.Str(J.Get(e, "os"));
+                m.Os = os != null ? os.Trim() : b != null ? b.Os : "";
+                if (J.Get(e, "runners") != null)
+                {
+                    List<string> rs = new List<string>();
+                    foreach (object o in J.Arr(J.Get(e, "runners"))) { string r = o as string; if (r != null && r.Trim().Length > 0) rs.Add(r.Trim()); }
+                    m.Runners = rs.ToArray();
+                }
+                else m.Runners = b != null ? b.Runners : new string[0];
+                string cd = m.Code;
+                if (c.Machines.Exists(delegate(Machine x) { return x.Code == cd; })) throw new FormatException("the code \"" + m.Code + "\" is used twice");
+                c.Machines.Add(m);
+            }
+            if (c.Machines.FindAll(delegate(Machine x) { return x.Kind == "local"; }).Count > 1) throw new FormatException("only 1 machine can be \"local\" (this PC)");
+            return c;
+        }
+
+        // A code for a machine listed without one: its first 2 letters, else its words' initials ("Node 2" -> N2), else
+        // its first and last letter, else a number; never one already used.
+        static string AutoCode(string name, List<Machine> used)
+        {
+            string clean = Regex.Replace(name.ToUpperInvariant(), "[^A-Z0-9 ]", "");
+            string flat = clean.Replace(" ", "");
+            List<string> tries = new List<string>();
+            if (flat.Length >= 2) tries.Add(flat.Substring(0, 2));
+            StringBuilder ini = new StringBuilder();
+            foreach (string w in clean.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) if (ini.Length < 3) ini.Append(w[0]);
+            if (ini.Length >= 2) tries.Add(ini.ToString());
+            if (flat.Length >= 2) tries.Add(flat.Substring(0, 1) + flat.Substring(flat.Length - 1));
+            if (flat.Length >= 1) tries.Add(flat.Substring(0, 1));
+            for (int i = 1; i <= MaxMachines + 1; i++) tries.Add((flat.Length > 0 ? flat.Substring(0, 1) : "M") + i.ToString(CultureInfo.InvariantCulture));
+            foreach (string t in tries) if (!used.Exists(delegate(Machine x) { return x.Code == t; })) return t;
+            return "M";
+        }
+
+        // Writes the example next to the widget the first time, as the CI widget does.
+        public static void EnsureExample()
+        {
+            try
+            {
+                Directory.CreateDirectory(Log.Dir);
+                string ex = Path.Combine(Log.Dir, "config.example.json");
+                if (!File.Exists(ex)) File.WriteAllText(ex, Example, new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        public static DateTime Stamp()
+        {
+            try { return File.Exists(FilePath) ? File.GetLastWriteTimeUtc(FilePath) : DateTime.MinValue; } catch { return DateTime.MinValue; }
+        }
+
+        public string Names() { List<string> l = new List<string>(); foreach (Machine m in Machines) l.Add(m.Name); return string.Join(", ", l.ToArray()); }
+    }
+
+    // ------------------------------------------------------------------ uptime history (15 days), for the trend chart
+    // history.json: per machine, [unix seconds, level] rows (2 working, 1 idle, 0 offline): one when the level changes,
+    // otherwise at most every 5 min, and rows older than 15 days are dropped on save, as the AI usage widgets keep
+    // their 15-day history. A row counts until the next one but never past 15 min, so a gap (the widget closed, this
+    // PC asleep) is unknown, not offline. A machine not checked yet, or whose check did not answer in time, adds nothing.
+    internal sealed class UptimeHistory
+    {
+        // A day with less than 15 min on record shows as unknown rather than as a full or empty bar.
+        public const int Days = 15, SpacingSeconds = 300, GapSeconds = 900, MinKnownSeconds = 900;
+        readonly object gate = new object();
+        public readonly Dictionary<string, List<long[]>> Rows = new Dictionary<string, List<long[]>>(StringComparer.Ordinal);
+        public bool Dirty;
+        public long SavedAt;
+        public string Path2 = Path.Combine(Log.Dir, "history.json");
+
+        public static int LevelCode(Machine m) { return m.Level == "green" ? 2 : m.Level == "yellow" ? 1 : 0; }
+        // This PC is always known (it is running); another machine only after a check that answered.
+        public static bool Known(Machine m) { return m.Kind == "local" || (m.ProbeOk.HasValue && !m.Late); }
+
+        public bool Add(List<Machine> ms, long now)
+        {
+            bool added = false;
+            lock (gate)
+                foreach (Machine m in ms)
+                {
+                    if (!Known(m)) continue;
+                    List<long[]> l;
+                    if (!Rows.TryGetValue(m.Name, out l)) { l = new List<long[]>(); Rows[m.Name] = l; }
+                    // Rows dated after this round come from a clock that ran ahead; left in place they would block new ones.
+                    while (l.Count > 0 && l[l.Count - 1][0] > now + SpacingSeconds) l.RemoveAt(l.Count - 1);
+                    long lv = LevelCode(m);
+                    long[] last = l.Count > 0 ? l[l.Count - 1] : null;
+                    if (last != null && (now <= last[0] || (last[1] == lv && now - last[0] < SpacingSeconds))) continue;
+                    l.Add(new long[] { now, lv }); added = true;
+                }
+            if (added) Dirty = true;
+            return added;
+        }
+
+        // Seconds known and seconds reachable (working or idle) in each of the last `days` days, oldest first, today
+        // last; the days start at midnight in the given UTC offset.
+        public void Sums(string name, long now, TimeSpan offset, int days, out double[] up, out double[] known)
+        {
+            up = new double[days]; known = new double[days];
+            long off = (long)offset.TotalSeconds;
+            long local = now + off, today = (local >= 0 ? local / 86400 : (local - 86399) / 86400) * 86400 - off;
+            long first = today - (days - 1) * 86400L;
+            lock (gate)
+            {
+                List<long[]> l;
+                if (!Rows.TryGetValue(name, out l)) return;
+                for (int i = 0; i < l.Count; i++)
+                {
+                    long a = l[i][0], b = Math.Min(Math.Min(i + 1 < l.Count ? l[i + 1][0] : now, a + GapSeconds), now);
+                    for (long s0 = Math.Max(a, first); s0 < b; )
+                    {
+                        int di = (int)((s0 - first) / 86400);
+                        if (di >= days) break;
+                        long e = Math.Min(b, first + (di + 1) * 86400L);
+                        known[di] += e - s0; if (l[i][1] > 0) up[di] += e - s0;
+                        s0 = e;
+                    }
+                }
+            }
+        }
+
+        // The share of each day the machine was reachable (null: nothing known that day), and over all the days.
+        public double?[] Daily(string name, long now, TimeSpan offset, out double? total)
+        {
+            double[] up, known; Sums(name, now, offset, Days, out up, out known);
+            double?[] r = new double?[Days]; double u = 0, k = 0;
+            for (int i = 0; i < Days; i++) { if (known[i] >= MinKnownSeconds) r[i] = up[i] / known[i]; u += up[i]; k += known[i]; }
+            total = k >= MinKnownSeconds ? u / k : (double?)null;
+            return r;
+        }
+
+        public void Apply(List<Machine> ms, long now, TimeSpan offset)
+        {
+            DateTime first = new DateTime(1970, 1, 1).AddSeconds(now + (long)offset.TotalSeconds).Date.AddDays(-(Days - 1));
+            foreach (Machine m in ms) { double? t; m.UptimeDays = Daily(m.Name, now, offset, out t); m.UptimePct = t; m.UptimeFirstDay = first; }
+        }
+
+        // {"v":1,"m":{"Zeus":[[t,level],...]}}; rows that ended more than 15 days ago are left out.
+        public string Serialize(long now)
+        {
+            long keep = now - Days * 86400L - GapSeconds;
+            List<string> parts = new List<string>();
+            lock (gate)
+            {
+                List<string> names = new List<string>(Rows.Keys); names.Sort(StringComparer.Ordinal);
+                foreach (string n in names)
+                {
+                    List<string> rs = new List<string>();
+                    foreach (long[] r in Rows[n]) if (r[0] >= keep) rs.Add("[" + r[0].ToString(CultureInfo.InvariantCulture) + "," + r[1].ToString(CultureInfo.InvariantCulture) + "]");
+                    if (rs.Count > 0) parts.Add(J.Write(n) + ":[" + string.Join(",", rs.ToArray()) + "]");
+                }
+            }
+            return "{\"v\":1,\"m\":{" + string.Join(",", parts.ToArray()) + "}}";
+        }
+
+        // A damaged file gives an empty history; bad rows are skipped.
+        public static UptimeHistory Parse(string text)
+        {
+            UptimeHistory h = new UptimeHistory();
+            IDictionary<string, object> m = J.Get(J.Parse(text ?? ""), "m") as IDictionary<string, object>;
+            if (m == null) return h;
+            foreach (KeyValuePair<string, object> kv in m)
+            {
+                List<long[]> l = new List<long[]>();
+                foreach (object row in J.Arr(kv.Value))
+                {
+                    object[] a = J.Arr(row);
+                    double? t = a.Length == 2 ? J.Num(a[0]) : null, lv = a.Length == 2 ? J.Num(a[1]) : null;
+                    if (!t.HasValue || !lv.HasValue || lv.Value < 0 || lv.Value > 2) continue;
+                    if (l.Count > 0 && (long)t.Value <= l[l.Count - 1][0]) continue;
+                    l.Add(new long[] { (long)t.Value, (long)lv.Value });
+                }
+                if (l.Count > 0) h.Rows[kv.Key] = l;
+            }
+            return h;
+        }
+
+        public static UptimeHistory Load(string path)
+        {
+            UptimeHistory h = new UptimeHistory(); h.Path2 = path;
+            try
+            {
+                if (!File.Exists(h.Path2)) return h;
+                string text = File.ReadAllText(h.Path2, Encoding.UTF8);
+                UptimeHistory r = Parse(text); r.Path2 = path;
+                if (r.Rows.Count == 0 && text.Trim().Length > 0 && J.Parse(text) == null)
+                {
+                    // Kept for a look, as the AI usage widgets do, instead of being overwritten.
+                    try { File.Copy(h.Path2, h.Path2 + ".corrupt", true); } catch { }
+                    Log.Write("history.json unreadable; kept as history.json.corrupt, starting a new one");
+                }
+                return r;
+            }
+            catch { return h; }
+        }
+
+        // Written every 5 min while something changed, and when the widget closes; atomic, so a power cut can't leave
+        // an empty file. Drops the old rows from memory too.
+        public void Save(long now)
+        {
+            string text = Serialize(now);
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path2));
+                string tmp = Path2 + ".tmp"; File.WriteAllText(tmp, text, new UTF8Encoding(false));
+                if (File.Exists(Path2)) File.Replace(tmp, Path2, null); else File.Move(tmp, Path2);
+                UptimeHistory pruned = Parse(text);
+                lock (gate) { Rows.Clear(); foreach (KeyValuePair<string, List<long[]>> kv in pruned.Rows) Rows[kv.Key] = kv.Value; }
+                Dirty = false;
+            }
+            catch (Exception e) { Log.Write("history.json not written: " + e.Message); }
+            SavedAt = now;
+        }
+
+        public void SaveSoon(long now) { if (Dirty && now - SavedAt >= SpacingSeconds) Save(now); }
     }
 
     // ------------------------------------------------------------------ the colour rules
@@ -1082,6 +1418,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public double Seconds;
         public bool OlympusOk, CiOk;
         public string OlympusError = "";
+        public string ConfigError = "";   // why config.json could not be used ("" = fine)
     }
 
     internal sealed class LocalFile
@@ -1250,6 +1587,28 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public volatile bool Busy;
         // Called on the collector's thread after each round (the offline alerts).
         public Action<Snapshot> AfterRound;
+        // The live widget only: config.json is checked before each round and every 5 s between rounds, and the uptime
+        // history is kept. The test and render modes leave both off.
+        public bool LiveConfig;
+        public volatile bool ReloadConfig;   // Edit config: read the file again even if its time stamp looks the same
+        public UptimeHistory History;
+        DateTime cfgStamp = DateTime.MinValue, cfgSeen = DateTime.MinValue;
+
+        // As the CI widget: a changed time stamp reloads the file; a file that failed is tried again every round
+        // (its stamp is kept as MaxValue) until it parses, while the last good list stays in use.
+        public void CheckConfig()
+        {
+            DateTime stamp = MachineConfig.Stamp();
+            cfgSeen = stamp;
+            if (!ReloadConfig && stamp == cfgStamp) return;
+            ReloadConfig = false;
+            MachineConfig old = MachineConfig.Current, next = MachineConfig.Load(old);
+            cfgStamp = next.Error.Length > 0 ? DateTime.MaxValue : stamp;
+            if (next.Error.Length > 0) { if (next.Error != old.Error) Log.Write(next.Error); }
+            else Log.Write(stamp == DateTime.MinValue ? "config.json not found: the built-in machines (" + next.Names() + ")"
+                : "config.json loaded: " + next.Machines.Count + " machines (" + next.Names() + ")");
+            MachineConfig.Current = next;
+        }
 
         void Loop()
         {
@@ -1258,13 +1617,29 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Busy = true;
                 try
                 {
-                    Snapshot s = Collect(latest); latest = s; Save(s, StatusPath);
+                    if (LiveConfig) CheckConfig();
+                    Snapshot s = Collect(latest);
+                    UptimeHistory h = History;
+                    if (h != null)
+                    {
+                        long t = s.At.ToUnixTimeSeconds();
+                        h.Add(s.Machines, t); h.Apply(s.Machines, t, s.At.Offset); h.SaveSoon(t);
+                    }
+                    latest = s; Save(s, StatusPath);
                     Action<Snapshot> after = AfterRound;
                     if (after != null) after(s);
                 }
                 catch (Exception e) { Log.Write("collect failed: " + e.GetType().Name + ": " + e.Message); }
                 Busy = false;
-                wake.WaitOne(IntervalSec * 1000);
+                // The wait in 5 s slices while config.json is watched, so a saved change shows within seconds.
+                Stopwatch ws = Stopwatch.StartNew();
+                while (true)
+                {
+                    long left = IntervalSec * 1000L - ws.ElapsedMilliseconds;
+                    if (left <= 0) break;
+                    if (wake.WaitOne((int)(LiveConfig ? Math.Min(left, 5000) : left))) break;
+                    if (LiveConfig && (ReloadConfig || MachineConfig.Stamp() != cfgSeen)) break;
+                }
             }
         }
 
@@ -1275,7 +1650,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             bool force = authNow; authNow = false;
             bool withWork = WantWork;
             Snapshot snap = new Snapshot();
-            snap.Machines = Machine.All();
+            MachineConfig cfg = MachineConfig.Current;   // one list for the whole round, even if the file changes meanwhile
+            snap.Machines = cfg.Fresh(); snap.ConfigError = cfg.Error;
             // Sign-in state carries over between rounds; each machine is checked again after 10 minutes.
             foreach (Machine m in snap.Machines)
             {
@@ -1325,7 +1701,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 {
                     Machine m = snap.Machines[i];
                     if (!pending.Contains(m.Code) && !pending.Contains(m.Code + "+sign-in")) continue;
-                    if (fresh == null) fresh = Machine.All();
+                    if (fresh == null) fresh = cfg.Fresh();
                     Machine n = fresh[i];
                     Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return x.Name == n.Name; });
                     if (old != null) { n.GhExit = old.GhExit; n.ClaudeIn = old.ClaudeIn; n.AuthAt = old.AuthAt; }
@@ -1841,6 +2217,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     o["dockerState"] = m.DockerState; o["containersRunning"] = m.Containers; o["dockerRunners"] = m.DockerRunners; o["dockerRunnersRunning"] = m.DockerRunnersUp;
                     o["ciRunners"] = m.CiTotal; o["ciOnline"] = m.CiOnline; o["ciBusy"] = m.CiBusy; o["ciBusyNames"] = m.CiBusyNames;
                     o["work"] = work;   // null unless the extended view is open
+                    if (m.UptimeDays != null)
+                    {
+                        List<object> days = new List<object>(); foreach (double? d in m.UptimeDays) days.Add(d.HasValue ? (object)Math.Round(d.Value * 100, 1) : null);
+                        o["uptimePercent15d"] = m.UptimePct.HasValue ? (object)Math.Round(m.UptimePct.Value * 100, 1) : null;
+                        o["uptimeDailyPercent"] = days; o["uptimeFirstDay"] = m.UptimeFirstDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    }
                     object cu = null;
                     if (m.Usage != null)
                     {
@@ -1857,7 +2239,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 }
                 Dictionary<string, object> root = new Dictionary<string, object>();
                 root["generatedAt"] = s.At.ToString("o"); root["seconds"] = Math.Round(s.Seconds, 1);
-                root["olympusOk"] = s.OlympusOk; root["olympusError"] = s.OlympusError; root["runnerListOk"] = s.CiOk;
+                root["olympusOk"] = s.OlympusOk; root["olympusError"] = s.OlympusError; root["runnerListOk"] = s.CiOk; root["configError"] = s.ConfigError;
                 root["machines"] = ms;
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 File.WriteAllText(path, J.Write(root), new UTF8Encoding(false));
@@ -2003,6 +2385,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public bool Muted;
         public Machine M;
         public int Done, Total;
+        public double?[] Days;   // an uptime row's days
         public Row(string kind, string left, string right) { Kind = kind; Left = left ?? ""; Right = right ?? ""; Sub = ""; Level = ""; }
     }
 
@@ -2193,11 +2576,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             g.DrawLine(pen, P(0.5f + cx * 0.32f, 0.5f + cy * 0.32f, ox, oy, s), P(0.5f + cx * 0.47f, 0.5f + cy * 0.47f, ox, oy, s));
                         }
                         break;
-                    default:   // Ares: sword
+                    case "Ares":   // sword
                         g.FillPolygon(br, new PointF[] { P(0.5f, 0f, ox, oy, s), P(0.6f, 0.14f, ox, oy, s), P(0.6f, 0.66f, ox, oy, s), P(0.4f, 0.66f, ox, oy, s), P(0.4f, 0.14f, ox, oy, s) });
                         Fill(g, c, new RectangleF(ox + 0.2f * s, oy + 0.66f * s, 0.6f * s, 0.1f * s), 0.05f * s);
                         g.FillRectangle(br, ox + 0.45f * s, oy + 0.74f * s, 0.1f * s, 0.16f * s);
                         g.FillEllipse(br, ox + 0.42f * s, oy + 0.88f * s, 0.16f * s, 0.12f * s);
+                        break;
+                    default:   // a machine from config.json: its first letter
+                        using (Font lf = new Font("Segoe UI Semibold", s * 0.92f, FontStyle.Regular, GraphicsUnit.Pixel))
+                        using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                            g.DrawString(name.Length > 0 ? name.Substring(0, 1).ToUpperInvariant() : "?", lf, br, new RectangleF(ox - 0.2f * s, oy - 0.2f * s, s * 1.4f, s * 1.4f), sf);
                         break;
                 }
             }
@@ -2352,6 +2740,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             rows.Add(new Row("gap", "", ""));
             if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer") + "): hardware may be out of date", ""); a.Level = "yellow"; rows.Add(a); }
+            if (s.ConfigError.Length > 0) { Row a = new Row("alert", s.ConfigError, ""); a.Level = "yellow"; rows.Add(a); }
             if (!string.IsNullOrEmpty(notice)) { Row nr = new Row("text", notice, ""); nr.Muted = true; rows.Add(nr); }
             rows.Add(new Row("button", DetailsLabel, "all work on every machine"));
             double age = (now - s.At).TotalMinutes;
@@ -2397,6 +2786,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = off ? "red" : "yellow"; rows.Add(w); }
                 if (m.Hb) { Row mr = new Row("meter", "", ""); mr.M = m; mr.Muted = off; rows.Add(mr); }
                 else { Row hw = new Row("text", Hardware(m), ""); hw.Muted = true; rows.Add(hw); }
+                UptimeRows(rows, m);
 
                 UsageRows(rows, m, now);
 
@@ -2458,11 +2848,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             rows.Add(new Row("gap", "", ""));
             if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer") + "): hardware may be out of date", ""); a.Level = "yellow"; rows.Add(a); }
+            if (s.ConfigError.Length > 0) { Row a = new Row("alert", s.ConfigError, ""); a.Level = "yellow"; rows.Add(a); }
             double age = (now - s.At).TotalMinutes;
             rows.Add(new Row("foot", (checking ? "Checking now… · last update " : "Updated ") + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
                 + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · " + Collector.EveryText(Collector.IntervalSec) + " while this view is open · scroll for more", ""));
             return rows;
         }
+
+        // The uptime trend: one bar per day for the last 15 days, as tall as the share of the day the machine was
+        // reachable (working or idle); green from 95 %, yellow from 80 %, red below; a day with no record is an empty track.
+        public static void UptimeRows(List<Row> rows, Machine m)
+        {
+            if (m.UptimeDays == null) return;
+            rows.Add(new Row("sect", "Uptime, last 15 days", m.UptimePct.HasValue ? MachineFilter.UptimeText(m) + " up" : "no history yet"));
+            Row u = new Row("uptime", m.UptimeFirstDay.ToString("MMM d", CultureInfo.InvariantCulture), "Today"); u.Days = m.UptimeDays; u.M = m; rows.Add(u);
+        }
+
+        public static string UptimeLevel(double share) { return share >= 0.95 ? "green" : share >= 0.80 ? "yellow" : "red"; }
 
         // The machine's Claude Code plan limits: the 5-hour and the weekly limit, each with a bar and when it resets.
         static void UsageRows(List<Row> rows, Machine m, DateTimeOffset now)
@@ -2525,6 +2927,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 case "button": return R(38 * scale);
                 case "usage": return R(46 * scale);
                 case "acct": return R(30 * scale);
+                case "uptime": return R(46 * scale);
                 default: return R(20 * scale);
             }
         }
@@ -2740,6 +3143,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         }
                         case "gap": case "tstart": case "tend":
                             break;
+                        case "uptime":
+                        {
+                            double?[] d = r.Days; int n = d.Length;
+                            float gw = 3 * scale, bw = (right - ind - gw * (n - 1)) / n, top = y + 4 * scale, bh = rh - 21 * scale, bottom = top + bh;
+                            float rad = Math.Min(3 * scale, bw / 2);
+                            for (int i = 0; i < n; i++)
+                            {
+                                RectangleF tr = new RectangleF(ind + i * (bw + gw), top, bw, bh);
+                                Fill(g, Palette.Track(dark), tr, rad);
+                                if (!d[i].HasValue) continue;
+                                float fh = Math.Max(3 * scale, (float)(bh * Math.Max(0, Math.Min(1, d[i].Value))));
+                                Fill(g, Palette.Dot(UptimeLevel(d[i].Value)), new RectangleF(tr.X, bottom - fh, bw, fh), rad);
+                            }
+                            RectangleF lr = new RectangleF(ind, bottom + 2 * scale, right - ind, 15 * scale);
+                            g.DrawString(r.Left, usf, mb, lr, one);
+                            g.DrawString(r.Right, usf, mb, lr, far);
+                            break;
+                        }
                         case "sect":
                         {
                             // A section label inside a machine's tile, with a hairline above it.
@@ -2863,6 +3284,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public bool Alerts = true;         // a Windows notification when a machine stays offline
         public int AlertAfterMin = 10;     // minutes offline before the alert: one of OfflineAlerts.AfterChoices
         public long SnoozeUntil;           // Unix seconds; alerts wait until then (0 = not snoozed)
+        // The all-machines list's search, filters and sort (as the CI widget's view.* lines).
+        public string ViewSearch = "", ViewState = "", ViewOs = "", ViewSort = "";
         static string FilePath { get { return Path.Combine(Log.Dir, "settings.txt"); } }
         public static Settings Load()
         {
@@ -2875,6 +3298,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Settings s = new Settings();
             foreach (string l in lines)
             {
+                int eq = l.IndexOf('=');
+                string vk = eq > 0 ? l.Substring(0, eq).Trim() : "", vv = eq > 0 ? l.Substring(eq + 1).Trim() : "";
+                if (vk == "view.search") { s.ViewSearch = vv.Length > 200 ? vv.Substring(0, 200) : vv; continue; }
+                if (vk == "view.state") { if (vv == "working" || vv == "idle" || vv == "offline") s.ViewState = vv; continue; }
+                if (vk == "view.os") { if (vv == "windows" || vv == "linux" || vv == "macos") s.ViewOs = vv; continue; }
+                if (vk == "view.sort") { if (Array.IndexOf(MachineFilter.SortKeys, vv) >= 0) s.ViewSort = vv; continue; }
                 long v; string[] kv = l.Split('=');
                 if (kv.Length != 2 || !long.TryParse(kv[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) continue;
                 string k = kv[0].Trim();
@@ -2895,7 +3324,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             Func<string, long, string> L = delegate(string k, long v) { return k + "=" + v.ToString(CultureInfo.InvariantCulture) + "\r\n"; };
             return L("offset", OffsetFromRight) + L("interval", IntervalSec) + L("compact", Compact ? 1 : 0) + L("all_taskbars", AllTaskbars ? 1 : 0)
-                + L("alerts", Alerts ? 1 : 0) + L("alert_after", AlertAfterMin) + L("snooze_until", SnoozeUntil);
+                + L("alerts", Alerts ? 1 : 0) + L("alert_after", AlertAfterMin) + L("snooze_until", SnoozeUntil)
+                + "view.search=" + ViewSearch.Replace("\r", " ").Replace("\n", " ").Trim() + "\r\n" + "view.state=" + ViewState + "\r\n" + "view.os=" + ViewOs + "\r\n" + "view.sort=" + ViewSort + "\r\n";
         }
         public void Save()
         {
@@ -2934,6 +3364,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 if (SeenAt > 0 && now - SeenAt > StaleSeconds) { List<string> keys = new List<string>(OfflineSince.Keys); foreach (string k in keys) OfflineSince[k] = now; }
                 SeenAt = now;
+                // A machine taken out of config.json leaves no outage behind.
+                foreach (string k in new List<string>(OfflineSince.Keys)) if (!ms.Exists(delegate(Machine x) { return x.Name == k; })) OfflineSince.Remove(k);
+                Sent.RemoveAll(delegate(string k) { return !ms.Exists(delegate(Machine x) { return x.Name == k; }); });
                 foreach (Machine m in ms)
                 {
                     if (m.Kind == "local") continue;
@@ -3231,6 +3664,228 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
     }
 
+    // ------------------------------------------------------------------ "Show all machines": a sortable, filterable list
+    // As the CI widget's "Show all" window: a search box (every word must match), filters, a count, a list sorted by a
+    // click on a column title, and the choices saved in settings.txt. The filter and sort are pure, for the tests.
+    internal static class MachineFilter
+    {
+        public static readonly string[] SortKeys = { "name", "state", "os", "seen", "sessions", "cpu", "disk", "uptime" };
+
+        public static string OsFamily(Machine m)
+        {
+            if (m.IsMac) return "macOS";
+            if (m.Os.IndexOf("Windows", StringComparison.OrdinalIgnoreCase) >= 0 || m.Kind == "win") return "Windows";
+            return "Linux";
+        }
+
+        public static double? Disk(Machine m)
+        {
+            double? max = null;
+            if (!m.Hb) return null;
+            foreach (double[] d in m.Disks) if (d[1] > 0) { double p = d[0] / d[1] * 100; if (!max.HasValue || p > max.Value) max = p; }
+            return max;
+        }
+
+        // search: every word must appear in the name, code, OS, state, problems, the check's error, the sessions
+        // (project, title, step, last prompt) or the busy runners (case-insensitive). state: "", "working", "idle" or
+        // "offline". os: "", "windows", "linux" or "macos". sort: one of SortKeys, or "" for the configured order.
+        public static List<Machine> Apply(List<Machine> ms, string search, string state, string os, string sort)
+        {
+            string[] words = (search ?? "").Trim().ToLowerInvariant().Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string level = state == "working" ? "green" : state == "idle" ? "yellow" : state == "offline" ? "red" : "";
+            List<Machine> list = new List<Machine>();
+            foreach (Machine m in ms)
+            {
+                if (level.Length > 0 && m.Level != level) continue;
+                if (!string.IsNullOrEmpty(os) && !string.Equals(OsFamily(m), os, StringComparison.OrdinalIgnoreCase)) continue;
+                StringBuilder hay = new StringBuilder();
+                hay.Append(m.Name + " " + m.Code + " " + m.Os + " " + OsFamily(m) + " " + m.State + " " + Rules.Word(m.Level) + " " + m.ProbeError + " " + string.Join(" ", m.Problems.ToArray()) + " " + string.Join(" ", m.CiBusyNames.ToArray()));
+                foreach (SessionInfo x in m.Sessions) hay.Append(" " + x.Project + " " + x.Title + " " + x.Step + " " + x.Prompt);
+                string h = hay.ToString().ToLowerInvariant();
+                bool all = true;
+                foreach (string w in words) if (h.IndexOf(w, StringComparison.Ordinal) < 0) { all = false; break; }
+                if (all) list.Add(m);
+            }
+            Dictionary<Machine, int> order = new Dictionary<Machine, int>();
+            for (int i = 0; i < ms.Count; i++) order[ms[i]] = i;
+            Func<Machine, int> rank = delegate(Machine m) { return m.Level == "green" ? 0 : m.Level == "yellow" ? 1 : 2; };
+            // Numbers sort largest first (the busiest, the fullest, the oldest heartbeat); a missing number sorts last.
+            Func<double?, double?, int> desc = delegate(double? a, double? b) { return a.HasValue && b.HasValue ? b.Value.CompareTo(a.Value) : a.HasValue ? -1 : b.HasValue ? 1 : 0; };
+            Comparison<Machine> cmp;
+            switch (sort)
+            {
+                case "name": cmp = delegate(Machine a, Machine b) { return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase); }; break;
+                case "state": cmp = delegate(Machine a, Machine b) { return rank(a).CompareTo(rank(b)); }; break;
+                case "os": cmp = delegate(Machine a, Machine b) { return string.Compare(a.Os, b.Os, StringComparison.OrdinalIgnoreCase); }; break;
+                case "seen": cmp = delegate(Machine a, Machine b) { return desc(Seen(a).HasValue ? (double?)Seen(a).Value.ToUnixTimeSeconds() : null, Seen(b).HasValue ? (double?)Seen(b).Value.ToUnixTimeSeconds() : null); }; break;
+                case "sessions": cmp = delegate(Machine a, Machine b) { return b.Sessions.Count.CompareTo(a.Sessions.Count); }; break;
+                case "cpu": cmp = delegate(Machine a, Machine b) { return desc(a.Hb ? a.Cpu : null, b.Hb ? b.Cpu : null); }; break;
+                case "disk": cmp = delegate(Machine a, Machine b) { return desc(Disk(a), Disk(b)); }; break;
+                // The least reachable first: that is the one to look at.
+                case "uptime": cmp = delegate(Machine a, Machine b) { return a.UptimePct.HasValue && b.UptimePct.HasValue ? a.UptimePct.Value.CompareTo(b.UptimePct.Value) : a.UptimePct.HasValue ? -1 : b.UptimePct.HasValue ? 1 : 0; }; break;
+                default: cmp = delegate(Machine a, Machine b) { return 0; }; break;
+            }
+            // Ties keep the configured order, so the list never jumps between refreshes.
+            list.Sort(delegate(Machine a, Machine b) { int c = cmp(a, b); return c != 0 ? c : order[a].CompareTo(order[b]); });
+            return list;
+        }
+
+        // The last Olympus heartbeat, when there is one.
+        public static DateTimeOffset? Seen(Machine m) { return m.Hb ? m.LastSeen : null; }
+
+        public static string UptimeText(Machine m)
+        {
+            return m.UptimePct.HasValue ? (m.UptimePct.Value * 100).ToString("0.#", CultureInfo.InvariantCulture) + " %" : "no history yet";
+        }
+
+        public static string[] Cells(Machine m, DateTimeOffset now)
+        {
+            double? disk = Disk(m);
+            return new string[] {
+                m.Name + (m.Kind == "local" ? " (this PC)" : ""), m.State, m.Os,
+                Seen(m).HasValue ? Rules.Ago((now - Seen(m).Value).TotalMinutes) : "no heartbeat",
+                m.ProbeOk == true || m.Kind == "local" ? m.Sessions.Count.ToString(CultureInfo.InvariantCulture) : "unknown",
+                m.Hb && m.Cpu.HasValue ? Rules.Pct(m.Cpu.Value) : "", disk.HasValue ? Rules.Pct(disk.Value) : "",
+                UptimeText(m), string.Join("; ", m.Problems.ToArray()) };
+        }
+    }
+
+    internal sealed class AllMachinesForm : Form
+    {
+        readonly TextBox search = new TextBox();
+        readonly ComboBox state = new ComboBox(), os = new ComboBox();
+        readonly Label count = new Label();
+        readonly ListView list = new ListView();
+        readonly Settings settings;
+        readonly System.Windows.Forms.Timer saveSoon = new System.Windows.Forms.Timer();
+        Snapshot snap = new Snapshot();
+        string sort;
+        bool loading;
+        public bool NoSave;   // --render-sample: never write settings.txt
+
+        static readonly string[] Columns = { "Machine", "State", "OS", "Seen", "Sessions", "CPU", "Disk", "Uptime (15 days)", "Problems" };
+        static readonly string[] ColumnSort = { "name", "state", "os", "seen", "sessions", "cpu", "disk", "uptime", "" };
+        static readonly string[] StateKeys = { "", "working", "idle", "offline" };
+        static readonly string[] OsKeys = { "", "windows", "linux", "macos" };
+
+        public AllMachinesForm(Settings s)
+        {
+            settings = s;
+            sort = s.ViewSort;
+            Text = "Machines widget: all machines";
+            Font = new Font("Segoe UI", 9f);
+            StartPosition = FormStartPosition.CenterScreen;
+            Size = new Size(1100, 420);
+            MinimumSize = new Size(640, 260);
+            ShowInTaskbar = true;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+
+            FlowLayoutPanel bar = new FlowLayoutPanel();
+            bar.Dock = DockStyle.Top; bar.Height = 40; bar.Padding = new Padding(8, 8, 8, 4); bar.WrapContents = false;
+            Label sl = new Label(); sl.Text = "Search"; sl.AutoSize = true; sl.Margin = new Padding(0, 6, 4, 0);
+            search.Width = 260; search.Text = s.ViewSearch;
+            search.AccessibleName = "Search machines";
+            Label tl = new Label(); tl.Text = "State"; tl.AutoSize = true; tl.Margin = new Padding(12, 6, 4, 0);
+            state.DropDownStyle = ComboBoxStyle.DropDownList; state.Width = 120; state.AccessibleName = "State filter";
+            state.Items.AddRange(new object[] { "All", "Working", "Idle", "Offline" });
+            Label ol = new Label(); ol.Text = "OS"; ol.AutoSize = true; ol.Margin = new Padding(12, 6, 4, 0);
+            os.DropDownStyle = ComboBoxStyle.DropDownList; os.Width = 120; os.AccessibleName = "OS filter";
+            os.Items.AddRange(new object[] { "All", "Windows", "Linux", "macOS" });
+            count.AutoSize = true; count.Margin = new Padding(16, 6, 0, 0);
+            bar.Controls.AddRange(new Control[] { sl, search, tl, state, ol, os, count });
+
+            list.Dock = DockStyle.Fill; list.View = View.Details; list.FullRowSelect = true; list.HideSelection = false;
+            list.AccessibleName = "Machines";
+            for (int i = 0; i < Columns.Length; i++) list.Columns.Add(Columns[i], i == 0 ? 150 : i == 1 ? 210 : i == 2 ? 130 : i == 8 ? 230 : i == 7 ? 110 : 75);
+            list.ColumnClick += delegate(object o, ColumnClickEventArgs e) { if (ColumnSort[e.Column].Length > 0) { sort = ColumnSort[e.Column]; Save(); Fill(); } };
+            list.ItemActivate += delegate { Open(); };
+
+            Label hint = new Label();
+            hint.Dock = DockStyle.Bottom; hint.Height = 24; hint.Padding = new Padding(8, 4, 8, 0);
+            hint.Text = "Double-click a machine to open a terminal on it. Click a column title to sort.";
+            hint.ForeColor = SystemColors.GrayText;
+
+            Controls.Add(list); Controls.Add(bar); Controls.Add(hint);
+
+            loading = true;
+            state.SelectedIndex = Math.Max(0, Array.IndexOf(StateKeys, s.ViewState));
+            os.SelectedIndex = Math.Max(0, Array.IndexOf(OsKeys, s.ViewOs));
+            loading = false;
+            // Search filters at once; the setting is written once typing pauses, not on every key.
+            saveSoon.Interval = 600; saveSoon.Tick += delegate { saveSoon.Stop(); Save(); };
+            search.TextChanged += delegate { saveSoon.Stop(); saveSoon.Start(); Fill(); };
+            FormClosed += delegate { if (saveSoon.Enabled) { saveSoon.Stop(); Save(); } saveSoon.Dispose(); };
+            state.SelectedIndexChanged += delegate { if (!loading) { Save(); Fill(); } };
+            os.SelectedIndexChanged += delegate { if (!loading) { Save(); Fill(); } };
+        }
+
+        string StateKey { get { return StateKeys[Math.Max(0, state.SelectedIndex)]; } }
+        string OsKey { get { return OsKeys[Math.Max(0, os.SelectedIndex)]; } }
+
+        void Save()
+        {
+            if (loading || NoSave) return;
+            settings.ViewSearch = search.Text; settings.ViewState = StateKey; settings.ViewOs = OsKey; settings.ViewSort = sort;
+            settings.Save();
+        }
+
+        public void SetData(Snapshot s)
+        {
+            snap = s ?? new Snapshot();
+            Fill();
+        }
+
+        // The selected machine and the first visible one, by name: kept across a refill, so a refresh never loses the place.
+        public string SelectedName { get { return list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string : null; } }
+
+        void Fill()
+        {
+            // Ages as of the last round, as the State column says them.
+            DateTimeOffset now = snap.At == default(DateTimeOffset) ? DateTimeOffset.Now : snap.At;
+            List<Machine> rows = MachineFilter.Apply(snap.Machines, search.Text, StateKey, OsKey, sort);
+            string sel = SelectedName;
+            string topName = list.Items.Count > 0 && list.TopItem != null ? list.TopItem.Tag as string : null;
+            list.BeginUpdate();
+            list.Items.Clear();
+            foreach (Machine m in rows)
+            {
+                ListViewItem it = new ListViewItem(MachineFilter.Cells(m, now));
+                it.Tag = m.Name;
+                it.ForeColor = m.Level == "red" ? Color.FromArgb(185, 28, 28) : m.Level == "yellow" ? Color.FromArgb(146, 100, 0) : Color.FromArgb(21, 128, 61);
+                it.UseItemStyleForSubItems = false;
+                for (int i = 1; i < it.SubItems.Count; i++) it.SubItems[i].ForeColor = i == 1 ? it.ForeColor : SystemColors.WindowText;
+                list.Items.Add(it);
+            }
+            ListViewItem top = null;
+            foreach (ListViewItem it in list.Items)
+            {
+                string n = it.Tag as string;
+                if (sel != null && n == sel) { it.Selected = true; it.Focused = true; }
+                if (topName != null && n == topName && top == null) top = it;
+            }
+            list.EndUpdate();
+            if (top != null) try { list.TopItem = top; } catch (Exception) { top.EnsureVisible(); }
+            else if (list.SelectedItems.Count > 0) list.SelectedItems[0].EnsureVisible();
+            count.Text = rows.Count.ToString(CultureInfo.InvariantCulture) + " of " + snap.Machines.Count.ToString(CultureInfo.InvariantCulture) + (snap.Machines.Count == 1 ? " machine" : " machines");
+        }
+
+        // For --test-ux and the render: the count and the rows as shown.
+        public string Shown()
+        {
+            List<string> l = new List<string>();
+            foreach (ListViewItem it in list.Items) l.Add(it.Text);
+            return count.Text + ": " + string.Join(", ", l.ToArray());
+        }
+
+        void Open()
+        {
+            if (list.SelectedItems.Count == 0) return;
+            string name = list.SelectedItems[0].Tag as string;
+            Machine m = snap.Machines.Find(delegate(Machine x) { return x.Name == name; });
+            if (m != null && !string.IsNullOrEmpty(m.Alias)) Widget.OpenTerminal(m.Alias);
+        }
+    }
+
     // ------------------------------------------------------------------ the widget
     internal sealed class Widget : ApplicationContext
     {
@@ -3252,6 +3907,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         bool cardBusy;           // whether the shown card said "Checking now"
         Rectangle cardButton;    // the card's "Show more details" button, in screen pixels
         DetailsForm details;     // the extended view, while open
+        AllMachinesForm allView; // Show all machines, while open
         bool detailsBusy;
         bool outsideWasDown;
         float scale = 1f;
@@ -3281,6 +3937,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             dark = ReadDark();
             Collector.IntervalSec = cfg.IntervalSec;
+            // config.json (the machines to show) and the uptime history: only the running widget reads and writes them.
+            collector.LiveConfig = true; collector.CheckConfig(); MachineConfig.EnsureExample();
+            collector.History = UptimeHistory.Load(Path.Combine(Log.Dir, "history.json"));
             collector.AfterRound = delegate(Snapshot s)
             {
                 alerts.Round(s.Machines, cfg, s.At.ToUnixTimeSeconds(), delegate(string title, string text) { return Toast.Send(title, text, OlympusMachines); });
@@ -3405,12 +4064,41 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             details.Activate();
         }
 
+        void ShowAll()
+        {
+            HideCard();
+            if (allView == null || allView.IsDisposed)
+            {
+                allView = new AllMachinesForm(cfg);
+                allView.FormClosed += delegate { allView = null; };
+            }
+            allView.SetData(shown);
+            if (!allView.Visible) allView.Show();
+            allView.Activate();
+        }
+
+        // As the CI widget: creates config.json from the example the first time, opens it, and reads it again at once.
+        void EditConfig()
+        {
+            string path = MachineConfig.FilePath;
+            try
+            {
+                if (!File.Exists(path)) { Directory.CreateDirectory(Log.Dir); File.WriteAllText(path, MachineConfig.Example, new UTF8Encoding(false)); Log.Write("config.json created from the example"); }
+            }
+            catch (Exception e) { Log.Write("config.json not created: " + e.Message); }
+            try { Process.Start(path); }
+            catch { try { Process.Start("notepad.exe", "\"" + path + "\""); } catch { } }
+            collector.ReloadConfig = true;
+        }
+
         // ------------------------------------------------ placement
         void OnTick(object sender, EventArgs e)
         {
             ticks++;
             Snapshot s = collector.Latest;
-            if (s != null && s != shown) { shown = s; Redraw(); RedrawExtras(); if (card.Shown2) ShowCard(); if (details != null) { detailsBusy = collector.Busy; details.Display(shown, dark, scale, detailsBusy); } }
+            // A config.json change can make the list shorter: a pointed-at cell past its end means none.
+            if (s != null && s != shown && focus >= s.Machines.Count) focus = -1;
+            if (s != null && s != shown) { shown = s; if (allView != null) allView.SetData(shown); Redraw(); RedrawExtras(); if (card.Shown2) ShowCard(); if (details != null) { detailsBusy = collector.Busy; details.Display(shown, dark, scale, detailsBusy); } }
             else
             {
                 if (card.Shown2 && (collector.Busy != cardBusy || ticks % 60 == 0)) ShowCard();   // "Checking now", and the age of old data
@@ -3821,6 +4509,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Machine m = at >= 0 && at < shown.Machines.Count ? shown.Machines[at] : null;
             MenuHandlers h = new MenuHandlers();
             h.Details = delegate { ShowDetails(); };
+            h.All = delegate { ShowAll(); };
+            h.EditConfig = delegate { EditConfig(); };
             h.Refresh = delegate { collector.RefreshNow(); if (card.Shown2) ShowCard(); };
             h.Interval = delegate(int sec) { cfg.IntervalSec = sec; cfg.Save(); Collector.IntervalSec = sec; collector.Wake(); Log.Write("refresh every " + Collector.IntervalLabel(sec)); if (card.Shown2) ShowCard(); };
             h.IntervalSec = Collector.IntervalSec;
@@ -3897,7 +4587,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // Windows Terminal running ssh to the machine's alias; plain cmd when Windows Terminal is missing.
-        static void OpenTerminal(string alias)
+        internal static void OpenTerminal(string alias)
         {
             try { Process.Start(new ProcessStartInfo("wt.exe", "ssh " + alias) { UseShellExecute = true }); return; } catch { }
             try { Process.Start(new ProcessStartInfo("cmd.exe", "/k ssh " + alias) { UseShellExecute = true }); } catch { }
@@ -3906,7 +4596,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // What the menu does and shows; BuildMenu with an empty one draws the menu for --render-sample and the tests.
         internal sealed class MenuHandlers
         {
-            public EventHandler Details, Refresh, Olympus, Log, DataFolder, Reset, ToggleStartup, About, Uninstall, Close;
+            public EventHandler Details, All, Refresh, Olympus, Log, EditConfig, DataFolder, Reset, ToggleStartup, About, Uninstall, Close;
             public EventHandler ToggleAlerts, TestAlert, ToggleCompact, ToggleAllTaskbars;
             public Action<int> Interval, AlertAfter;
             public Action<string> Snooze;   // "1h", "morning" or "off"
@@ -3925,10 +4615,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The menu's labels in order ("-" = a separator; a submenu's items are in [ ]; a checked item starts with "x ").
         // The order follows the AI usage widgets' menu: actions, alerts, the pill's options, links, then About and Exit.
         // --test-ux prints them.
+        public const string AllLabel = "Show all machines";
+
         internal static List<string> BuildLabels(MenuHandlers h)
         {
             List<string> l = new List<string>();
-            l.Add(Painter.DetailsLabel); l.Add("Refresh now"); l.Add("-");
+            l.Add(Painter.DetailsLabel); l.Add(AllLabel); l.Add("Refresh now"); l.Add("-");
             l.Add(h.SnoozeHeader + " [For 1 hour, Until tomorrow morning" + (h.Snoozed ? ", -, Resume alerts now" : "") + "]");
             List<string> al = new List<string>();
             al.Add((h.Alerts ? "x " : "") + "Show alerts"); al.Add("-");
@@ -3939,7 +4631,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             foreach (int sec in Collector.IntervalChoices) ch.Add((sec == h.IntervalSec ? "x " : "") + Collector.IntervalLabel(sec));
             l.Add("Refresh every [" + string.Join(", ", ch.ToArray()) + "]");
             l.Add((h.Compact ? "x " : "") + "Compact pill"); l.Add((h.AllTaskbars ? "x " : "") + "Show on every taskbar"); l.Add("-");
-            l.Add("Open Olympus Machines"); l.Add("Open the log"); l.Add("Open the data folder"); l.Add("Reset position");
+            l.Add("Open Olympus Machines"); l.Add("Open the log"); l.Add("Edit config"); l.Add("Open the data folder"); l.Add("Reset position");
             l.Add((h.Startup == StartupTask.State.On ? "x " : "") + "Start with Windows" + (h.Startup == StartupTask.State.Missing ? " (not installed)" : ""));
             l.Add("-"); l.Add("About (version " + Program.Version + ")"); l.Add("Uninstall..."); l.Add("-"); l.Add("Close until the next sign-in");
             return l;
@@ -3972,6 +4664,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 return c;
             };
             menu.Items.Add(Painter.DetailsLabel, null, h.Details);
+            menu.Items.Add(AllLabel, null, h.All);
             menu.Items.Add("Refresh now", null, h.Refresh);
             menu.Items.Add(new ToolStripSeparator());
 
@@ -4006,6 +4699,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Open Olympus Machines", null, h.Olympus);
             menu.Items.Add("Open the log", null, h.Log);
+            menu.Items.Add("Edit config", null, h.EditConfig);
             menu.Items.Add("Open the data folder", null, h.DataFolder);
             menu.Items.Add("Reset position", null, h.Reset);
             ToolStripMenuItem start = new ToolStripMenuItem("Start with Windows", null, h.ToggleStartup);
@@ -4038,6 +4732,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             // The scheduled task restarts the widget every 5 minutes; a marker for this sign-in keeps it closed.
             try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(Path.Combine(Log.Dir, "closed.txt"), Program.SessionKey()); } catch { }
             Log.Write("closed until the next sign-in");
+            if (collector.History != null) collector.History.Save(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             timer.Stop(); pill.HideQuiet(); card.HideQuiet();
             foreach (Bar b in extras) b.Win.HideQuiet();
             SolarityWidgets.Strip.Close();   // gives the strip's space back when this widget hosted it
@@ -4239,7 +4934,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             ah.Alerts = false;
             using (ContextMenuStrip built = Widget.BuildMenu(true, 1f, ah))
             {
-                ToolStripMenuItem sn = (ToolStripMenuItem)built.Items[3], al = (ToolStripMenuItem)built.Items[4];
+                ToolStripMenuItem sn = (ToolStripMenuItem)built.Items[4], al = (ToolStripMenuItem)built.Items[5];
                 sb.Append("menu alerts off: " + al.Text + ", snooze enabled " + sn.Enabled + ", threshold enabled " + al.DropDownItems[2].Enabled + ", test alert enabled " + al.DropDownItems[al.DropDownItems.Count - 1].Enabled + "\n");
             }
             {
@@ -4345,10 +5040,161 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     bool inside = true; for (int i = 0; i + 1 < lay.Ends.Length; i++) inside &= lay.Ends[i] > lay.CodeX[i] + lay.CodeWidth[i] && lay.Ends[i] < lay.DotX[i + 1];
                     sb.Append("pill layout at " + sc.ToString(CultureInfo.InvariantCulture) + ": width matches drawn pill " + (lay.W == pb.Width ? "yes" : "no") + ", cell edges between codes " + (inside ? "yes" : "no") + "\n");
                 }
+            // Wave 3: config.json (valid, broken, each refused value, the example), the pill for 3 and 8 machines, the
+            // uptime history (spacing, unknown rounds, gaps, a clock ahead, pruning, days in a time zone, a round trip, a
+            // damaged file), the all-machines filter and sort, the view settings, the uptime rows and the alerts' pruning.
+            {
+                Func<MachineConfig, string> desc = delegate(MachineConfig c)
+                {
+                    List<string> l = new List<string>();
+                    foreach (Machine m in c.Machines) l.Add(m.Name + "/" + m.Code + "/" + m.Kind + "/" + (m.Alias ?? "-") + "/" + m.Os + "/" + m.Runners.Length);
+                    return string.Join(", ", l.ToArray()) + (c.Error.Length > 0 ? " | error: " + c.Error : "");
+                };
+                sb.Append("config default: " + desc(MachineConfig.Default()) + "\n");
+                MachineConfig good = MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Hades\",\"ssh\":\"hades-lan\"},{\"name\":\"Build box\",\"ssh\":\"builder@build-1.test\",\"os\":\"Ubuntu 24.04\",\"runners\":[\"build-\"]}]}", MachineConfig.Default());
+                sb.Append("config 3 machines: " + desc(good) + "\n");
+                sb.Append("config broken JSON: " + desc(MachineConfig.FromText("{\"machines\": [ {\"name\": \"Zeus\"", good)) + "\n");
+                sb.Append("config broken at the first start: " + desc(MachineConfig.FromText("not json", null)) + "\n");
+                string[] bad = {
+                    "[]", "{}", "{\"machines\":[]}", "{\"machines\":[1]}", "{\"machines\":[{\"code\":\"X\"}]}",
+                    "{\"machines\":[{\"name\":\"A\",\"ssh\":\"-oProxyCommand=calc\"}]}", "{\"machines\":[{\"name\":\"A\",\"ssh\":\"a b\"}]}",
+                    "{\"machines\":[{\"name\":\"A\"}]}", "{\"machines\":[{\"name\":\"A\",\"ssh\":\"a\",\"kind\":\"mac\"}]}",
+                    "{\"machines\":[{\"name\":\"A\",\"ssh\":\"a\",\"code\":\"ABCD\"}]}", "{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"zeus\",\"ssh\":\"z\"}]}",
+                    "{\"machines\":[{\"name\":\"Alpha\",\"ssh\":\"a\"},{\"name\":\"Alps\",\"ssh\":\"b\"}]}",
+                    "{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Other\",\"kind\":\"local\",\"code\":\"OT\"}]}",
+                    "{\"machines\":[{\"name\":\"A name that is far too long\",\"ssh\":\"a\"}]}",
+                    "{\"machines\":[{\"name\":\"M1\",\"ssh\":\"a\"},{\"name\":\"M2\",\"ssh\":\"a\"},{\"name\":\"M3\",\"ssh\":\"a\"},{\"name\":\"M4\",\"ssh\":\"a\"},{\"name\":\"M5\",\"ssh\":\"a\"},{\"name\":\"M6\",\"ssh\":\"a\"},{\"name\":\"M7\",\"ssh\":\"a\"},{\"name\":\"M8\",\"ssh\":\"a\"},{\"name\":\"M9\",\"ssh\":\"a\"}]}" };
+                foreach (string b in bad) { MachineConfig c = MachineConfig.FromText(b, good); sb.Append("config refused: " + c.Error + " | kept " + c.Machines.Count + "\n"); }
+                MachineConfig ex = MachineConfig.FromText(MachineConfig.Example, null);
+                sb.Append("config example: " + (ex.Error.Length == 0 && desc(ex) == desc(MachineConfig.Default()) ? "parses to the built-in machines" : "differs: " + desc(ex)) + "\n");
+                sb.Append("config local kind drops the ssh alias: " + desc(MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\",\"ssh\":\"zeus\"}]}", null)) + "\n");
+                // The pill grows and shrinks with the list.
+                foreach (int n in new int[] { 3, 8 })
+                {
+                    StringBuilder js = new StringBuilder("{\"machines\":[{\"name\":\"Zeus\"}");
+                    for (int i = 1; i < n; i++) js.Append(",{\"name\":\"Node " + i + "\",\"ssh\":\"node" + i + "\"}");   // no codes: made from the names
+                    MachineConfig c = MachineConfig.FromText(js.Append("]}").ToString(), null);
+                    List<Machine> ms = c.Fresh();
+                    foreach (Machine m in ms) { m.ProbeOk = true; m.HbKnown = true; Rules.Classify(m, now); }
+                    using (Bitmap pb = Painter.Pill(ms, true, 1f, false))
+                    using (Bitmap cb = Painter.Pill(ms, true, 1f, false, true))
+                    {
+                        float[] e2 = Painter.PillCellEnds(ms, 1f);
+                        sb.Append("pill with " + n + " machines: " + c.Error + "codes " + string.Join(" ", c.Machines.ConvertAll(delegate(Machine m) { return m.Code; }).ToArray())
+                            + ", width " + pb.Width + " (compact " + cb.Width + "), height " + pb.Height + ", cells " + e2.Length + ", last cell " + ms[Painter.PillCellAt(e2, 5000)].Name + "\n");
+                    }
+                }
+                // Uptime history.
+                long d0 = new DateTimeOffset(2026, 11, 20, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+                UptimeHistory uh = new UptimeHistory();
+                List<Machine> hm = Machine.Builtin();
+                Machine hzeu = hm[0], hhad = hm[1], hpos = hm[2], hsun = hm[3], hare = hm[4];
+                Action<long, bool?, string> step = delegate(long t, bool? ok, string lvl)
+                {
+                    foreach (Machine m in hm) { m.Late = false; m.ProbeOk = true; m.Level = "yellow"; }
+                    hzeu.Level = "green"; hhad.ProbeOk = ok; hhad.Level = lvl; hare.ProbeOk = null; hare.Level = "red";
+                    hsun.ProbeOk = false; hsun.Late = true; hsun.Level = "red";   // a check that did not answer in time: unknown
+                    uh.Add(hm, d0 + t);
+                };
+                // Day 1 (Nov 20): Hades working 06:00-12:00, idle until 18:00, offline 18:00-20:00, nothing after (widget closed).
+                for (long t = 6 * 3600; t < 12 * 3600; t += 60) step(t, true, "green");
+                for (long t = 12 * 3600; t < 18 * 3600; t += 60) step(t, true, "yellow");
+                for (long t = 18 * 3600; t < 20 * 3600; t += 60) step(t, false, "red");
+                int rows1 = uh.Rows["Hades"].Count;
+                sb.Append("history rows: Hades " + rows1 + " (a level change or every 5 min), Zeus " + uh.Rows["Zeus"].Count + ", Ares " + (uh.Rows.ContainsKey("Ares") ? "some" : "none (never checked)")
+                    + ", Helios " + (uh.Rows.ContainsKey("Helios") ? "some" : "none (late checks)") + "\n");
+                // Day 3 (Nov 22), from 08:00: Hades up 4 h. A row from a clock that ran ahead (+2 h) is dropped first.
+                uh.Rows["Hades"].Add(new long[] { d0 + 2 * 86400 + 10 * 3600, 2 });
+                for (long t = 2 * 86400 + 8 * 3600; t < 2 * 86400 + 12 * 3600; t += 60) step(t, true, "green");
+                long nowH = d0 + 2 * 86400 + 12 * 3600;
+                double? tot; double?[] days = uh.Daily("Hades", nowH, TimeSpan.Zero, out tot);
+                Func<double?[], string> show = delegate(double?[] a)
+                {
+                    List<string> l = new List<string>();
+                    foreach (double? x in a) l.Add(x.HasValue ? (x.Value * 100).ToString("0.#", CultureInfo.InvariantCulture) : "-");
+                    return string.Join(" ", l.ToArray());
+                };
+                sb.Append("history Hades days (UTC): " + show(days) + " | total " + (tot.HasValue ? (tot.Value * 100).ToString("0.#", CultureInfo.InvariantCulture) : "-") + "\n");
+                days = uh.Daily("Hades", nowH, TimeSpan.FromHours(-6), out tot);
+                sb.Append("history Hades days (UTC-6): " + show(days) + "\n");
+                sb.Append("history Ares: " + show(uh.Daily("Ares", nowH, TimeSpan.Zero, out tot)) + " | total " + (tot.HasValue ? "?" : "none") + "\n");
+                string ser = uh.Serialize(nowH);
+                UptimeHistory back = UptimeHistory.Parse(ser);
+                sb.Append("history round trip: " + (back.Serialize(nowH) == ser) + ", " + ser.Length + " characters\n");
+                Func<long, string> kept = delegate(long at) { UptimeHistory pr = UptimeHistory.Parse(uh.Serialize(at)); return pr.Rows.ContainsKey("Hades") ? pr.Rows["Hades"].Count.ToString(CultureInfo.InvariantCulture) : "0"; };
+                sb.Append("history prune, Hades rows: now " + kept(nowH) + ", 15 days after Nov 20 15:00 " + kept(d0 + 15 * 86400L + 15 * 3600) + ", 16 days after the last " + kept(nowH + 16 * 86400L) + "\n");
+                sb.Append("history damaged: " + UptimeHistory.Parse("{\"v\":1,\"m\":{\"A\":[[1,2],[\"x\",1],[3,9],[2],[0,1],[5,0]]}}").Serialize(10) + ", not JSON " + UptimeHistory.Parse("{{").Rows.Count + "\n");
+                string hdir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outPath)), "history-test");
+                Directory.CreateDirectory(hdir);
+                string hpath = Path.Combine(hdir, "history.json");
+                foreach (string f in new string[] { hpath, hpath + ".corrupt" }) if (File.Exists(f)) File.Delete(f);
+                uh.Path2 = hpath; uh.Save(nowH);
+                UptimeHistory loaded = UptimeHistory.Load(hpath);
+                sb.Append("history file: saved and loaded the same " + (loaded.Serialize(nowH) == ser) + ", not dirty " + !uh.Dirty + "\n");
+                File.WriteAllText(hpath, "{\"v\":1,\"m\":{\"Hades\":[[1,");
+                UptimeHistory dmg = UptimeHistory.Load(hpath);
+                sb.Append("history file damaged: " + dmg.Rows.Count + " machines, kept as .corrupt " + File.Exists(hpath + ".corrupt") + "\n");
+                // The extended view's uptime rows and the status file, from the sample.
+                Snapshot smp = Sample();
+                List<Row> up = new List<Row>();
+                foreach (Row r in Painter.DetailRows(smp, false, now)) if (r.Kind == "uptime" || (r.Kind == "sect" && r.Left.StartsWith("Uptime", StringComparison.Ordinal))) up.Add(r);
+                dump("uptime rows (sample)", up);
+                foreach (Machine m in smp.Machines) sb.Append("uptime " + m.Code + ": " + show(m.UptimeDays) + "\n");
+                // The all-machines list.
+                Func<List<Machine>, string> codes = delegate(List<Machine> l) { return l.Count == 0 ? "none" : string.Join(" ", l.ConvertAll(delegate(Machine m) { return m.Code; }).ToArray()); };
+                sb.Append("filter none: " + codes(MachineFilter.Apply(smp.Machines, "", "", "", "")) + "\n");
+                foreach (string q in new string[] { "ubuntu", "timed out", "demo", "SAMPLE report", "windows signed", "nothing-matches", "runner-1" })
+                    sb.Append("filter \"" + q + "\": " + codes(MachineFilter.Apply(smp.Machines, q, "", "", "")) + "\n");
+                foreach (string st in new string[] { "working", "idle", "offline" }) sb.Append("filter state " + st + ": " + codes(MachineFilter.Apply(smp.Machines, "", st, "", "")) + "\n");
+                foreach (string o in new string[] { "windows", "linux", "macos" }) sb.Append("filter os " + o + ": " + codes(MachineFilter.Apply(smp.Machines, "", "", o, "")) + "\n");
+                foreach (string k in MachineFilter.SortKeys) sb.Append("sort " + k + ": " + codes(MachineFilter.Apply(smp.Machines, "", "", "", k)) + "\n");
+                sb.Append("filter offline windows: " + codes(MachineFilter.Apply(smp.Machines, "", "offline", "windows", "name")) + "\n");
+                foreach (Machine m in smp.Machines) sb.Append("list row " + m.Code + ": " + string.Join(" | ", MachineFilter.Cells(m, smp.At)) + "\n");
+                // The view settings next to the wave 2 ones.
+                Settings vs = Settings.Parse(new string[] { "alerts=0", "view.search=demo = api", "view.state=offline", "view.os=macos", "view.sort=cpu" }, t0);
+                sb.Append("view settings: search '" + vs.ViewSearch + "', state " + vs.ViewState + ", os " + vs.ViewOs + ", sort " + vs.ViewSort + ", alerts " + vs.Alerts
+                    + ", round trip " + (Settings.Parse(vs.Serialize().Split(new string[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries), t0).Serialize() == vs.Serialize()) + "\n");
+                Settings vb = Settings.Parse(new string[] { "view.state=gone", "view.os=amiga", "view.sort=random", "view.search=" + new string('x', 300) }, t0);
+                sb.Append("view settings damaged: state '" + vb.ViewState + "', os '" + vb.ViewOs + "', sort '" + vb.ViewSort + "', search " + vb.ViewSearch.Length + " characters\n");
+                // The card and the extended view say when config.json is refused.
+                Snapshot ce = Sample(); ce.ConfigError = MachineConfig.FromText("{", good).Error;
+                List<Row> cr = Painter.CardRows(ce, 0, false, -1, false, now);
+                foreach (Row r in cr) if (r.Kind == "alert") sb.Append("card alert: " + r.Left + "\n");
+                foreach (Row r in Painter.DetailRows(ce, false, now)) if (r.Kind == "alert") sb.Append("details alert: " + r.Left + "\n");
+                // A machine taken out of config.json leaves no outage or sent alert behind.
+                OfflineAlerts pa = new OfflineAlerts();
+                List<Machine> five = Machine.Builtin(); five[3].ProbeOk = false; five[4].ProbeOk = false;
+                Settings pon = new Settings();
+                pa.Round(five, pon, t0, delegate(string a, string b) { return true; });
+                pa.Round(five, pon, t0 + 11 * 60, delegate(string a, string b) { return true; });
+                int before = pa.OfflineSince.Count, sentBefore = pa.Sent.Count;
+                pa.Round(five.GetRange(0, 4), pon, t0 + 12 * 60, delegate(string a, string b) { return true; });
+                sb.Append("alerts after Ares is removed: offline " + before + " -> " + pa.OfflineSince.Count + ", alerted " + sentBefore + " -> " + pa.Sent.Count + "\n");
+                // The menu's new items, with what they do.
+                Widget.MenuHandlers nh = new Widget.MenuHandlers(); int clicks = 0;
+                nh.All = delegate { clicks += 1; }; nh.EditConfig = delegate { clicks += 10; };
+                using (ContextMenuStrip built = Widget.BuildMenu(true, 1f, nh))
+                {
+                    foreach (ToolStripItem it in built.Items) if (it.Text == Widget.AllLabel || it.Text == "Edit config") it.PerformClick();
+                    sb.Append("menu new items: " + Widget.AllLabel + " at " + built.Items.IndexOf(FindItem(built, Widget.AllLabel)) + ", Edit config at " + built.Items.IndexOf(FindItem(built, "Edit config"))
+                        + " (Open the data folder at " + built.Items.IndexOf(FindItem(built, "Open the data folder")) + "), clicks " + clicks + "\n");
+                }
+                // The window itself, never shown: the filter boxes start from the saved settings and the count follows.
+                Settings ws = new Settings(); ws.ViewState = "offline"; ws.ViewSort = "name";
+                using (AllMachinesForm f = new AllMachinesForm(ws))
+                {
+                    f.NoSave = true; f.SetData(smp);
+                    sb.Append("all machines window: " + f.Text + " | " + f.Shown() + "\n");
+                    f.SetData(Widget.Placeholder());
+                    sb.Append("all machines window, first run: " + f.Shown() + "\n");
+                }
+            }
             // The footer's clock time depends on this PC's time zone.
             File.WriteAllText(outPath, Regex.Replace(sb.ToString(), "\\b\\d\\d:\\d\\d\\b", "hh:mm"), new UTF8Encoding(false));
             return 0;
         }
+
+        static ToolStripItem FindItem(ContextMenuStrip m, string text) { foreach (ToolStripItem it in m.Items) if (it.Text == text) return it; return null; }
 
         // --selftest <report>: the installer's gate (install.ps1 runs it on the new exe before keeping it). Offline checks
         // of the parts every start needs: the colour rules, settings, alerts, the pill, card, extended view and menu.
@@ -4366,7 +5212,37 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             };
             DateTimeOffset now = new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
             Snapshot s = Sample();
-            check("the 5 machines are listed", delegate { return Machine.All().Count == 5; });
+            check("the 5 built-in machines are listed", delegate { return Machine.Builtin().Count == 5 && Machine.All().Count == 5; });
+            check("config.json: the example parses, a broken file keeps the last good list", delegate
+            {
+                MachineConfig ex = MachineConfig.FromText(MachineConfig.Example, null);
+                MachineConfig two = MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Box\",\"ssh\":\"box\"}]}", ex);
+                MachineConfig broken = MachineConfig.FromText("{\"machines\":", two);
+                MachineConfig unsafeAlias = MachineConfig.FromText("{\"machines\":[{\"name\":\"Box\",\"ssh\":\"-oProxyCommand=x\"}]}", two);
+                return ex.Error.Length == 0 && ex.Machines.Count == 5 && two.Error.Length == 0 && two.Machines.Count == 2
+                    && broken.Error.Length > 0 && broken.Machines.Count == 2 && unsafeAlias.Error.Length > 0 && unsafeAlias.Machines.Count == 2;
+            });
+            check("uptime: a gap is unknown, not offline", delegate
+            {
+                UptimeHistory h = new UptimeHistory(); long t = now.ToUnixTimeSeconds() - 6 * 3600;
+                h.Rows["Hades"] = new List<long[]> { new long[] { t, 2 }, new long[] { t + 3600, 2 }, new long[] { t + 5 * 3600, 0 } };
+                double? tot; double?[] d = h.Daily("Hades", t + 6 * 3600, TimeSpan.Zero, out tot);
+                // Each row counts 15 min at most: 30 min up, then 15 min offline; the hours between are unknown.
+                return d.Length == UptimeHistory.Days && tot.HasValue && Math.Abs(tot.Value - 1800.0 / 2700.0) < 1e-9 && !d[0].HasValue;
+            });
+            check("all machines: search, state filter and sort", delegate
+            {
+                List<Machine> f = MachineFilter.Apply(s.Machines, "ubuntu", "", "", "");
+                List<Machine> o = MachineFilter.Apply(s.Machines, "", "offline", "", "name");
+                return f.Count == 1 && f[0].Name == "Hades" && o.Count == 2 && o[0].Name == "Ares" && o[1].Name == "Helios";
+            });
+            check("a machine from config.json draws in the card", delegate
+            {
+                Snapshot c = new Snapshot(); c.At = now; c.OlympusOk = true;
+                c.Machines = MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Build box\",\"ssh\":\"box\"}]}", null).Fresh();
+                foreach (Machine m in c.Machines) Rules.Classify(m, now);
+                using (Bitmap b = Painter.Card(c, false, true, 1f, 1000)) using (Bitmap p = Painter.Pill(c.Machines, true, 1f, false)) return b.Height > 0 && p.Width > 0;
+            });
             check("colour rules: working, idle, offline", delegate
             {
                 return s.Machines[0].Level == "green" && s.Machines[1].Level == "green" && s.Machines[2].Level == "yellow" && s.Machines[3].Level == "red" && s.Machines[4].Level == "red";
@@ -4486,6 +5362,33 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // and the right-click menu.
         static void DrawExtras(string dir)
         {
+            // The all-machines window, drawn without showing it: everything, and filtered (Windows, busiest CPU first).
+            foreach (string[] v in new string[][] { new string[] { "all-machines", "", "", "" }, new string[] { "all-machines-filtered", "windows", "", "cpu" } })
+            {
+                Settings ws = new Settings(); ws.ViewSearch = v[1]; ws.ViewState = v[2]; ws.ViewSort = v[3];
+                using (AllMachinesForm f = new AllMachinesForm(ws))
+                {
+                    // Shown fully transparent, off every screen and out of the taskbar: the list draws its rows only once shown.
+                    f.NoSave = true; f.StartPosition = FormStartPosition.Manual; f.ShowInTaskbar = false; f.Opacity = 0;
+                    f.Location = new Point(-32000, -32000);
+                    f.SetData(Sample());
+                    f.Show(); Application.DoEvents();
+                    using (Bitmap b = new Bitmap(f.Width, f.Height)) { f.DrawToBitmap(b, new Rectangle(Point.Empty, f.Size)); b.Save(Path.Combine(dir, v[0] + ".png")); }
+                    f.Close();
+                }
+            }
+            // A config.json with 3 machines, one of them not built in (its badge is its first letter).
+            {
+                Snapshot c3 = Sample();
+                MachineConfig three = MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Hades\"},{\"name\":\"Build box\",\"code\":\"BB\",\"ssh\":\"build-box\",\"os\":\"Ubuntu 24.04\"}]}", null);
+                List<Machine> keep = new List<Machine>(); keep.Add(c3.Machines[0]); keep.Add(c3.Machines[1]);
+                Machine bb = three.Fresh()[2]; Machine src = c3.Machines[2];
+                bb.HbKnown = true; bb.Hb = true; bb.LastSeen = src.LastSeen; bb.ProbeOk = true; bb.GhExit = 0; bb.ClaudeIn = true; bb.Cpu = 12; bb.MemTotal = src.MemTotal; bb.MemUsed = src.MemUsed;
+                bb.Disks.Add(new double[] { 120e9, 500e9 }); bb.ClaudeProcs = 0; bb.Headless = 0; bb.DockerState = "not_installed";
+                Rules.Classify(bb, c3.At); keep.Add(bb); c3.Machines = keep;
+                using (Bitmap b = Painter.Pill(c3.Machines, true, 1.25f, false)) b.Save(Path.Combine(dir, "config-3-pill-laptop-dark.png"));
+                using (Bitmap b = Painter.Card(c3, false, true, 1.25f, 1128)) b.Save(Path.Combine(dir, "config-3-card-laptop-dark.png"));
+            }
             Snapshot first = Widget.Placeholder();
             foreach (bool dark in new bool[] { true, false })
             {
@@ -4546,7 +5449,30 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             he.ProbeOk = false; he.ProbeError = "Connection timed out"; he.ClaudeProcs = null; he.Headless = null;
             ar.ProbeOk = null; ar.HbKnown = false; ar.Hb = false; ar.ClaudeProcs = null; ar.Headless = null; ar.GhExit = null; ar.ClaudeIn = null;
             foreach (Machine m in s.Machines) Rules.Classify(m, now);
+            SampleHistory(now.ToUnixTimeSeconds()).Apply(s.Machines, now.ToUnixTimeSeconds(), TimeSpan.Zero);
             return s;
+        }
+
+        // 15 days of made-up uptime ending at the sample's noon (UTC): Zeus always up; Hades down for 6 h one night;
+        // Poseidon down most of one day and 1 h on another; Helios with a 2-day gap (closed) and offline since 09:00
+        // today; Ares never checked.
+        static UptimeHistory SampleHistory(long now)
+        {
+            UptimeHistory h = new UptimeHistory();
+            long start = now - 14 * 86400L - 12 * 3600, day = 86400;
+            Func<long, int> zeus = delegate(long t) { return 2; };
+            Func<long, int> hades = delegate(long t) { long o = t - start; return o >= 4 * day + 2 * 3600 && o < 4 * day + 8 * 3600 ? 0 : (o % day) < 8 * 3600 ? 1 : 2; };
+            Func<long, int> poseidon = delegate(long t) { long o = t - start; return (o >= 9 * day && o < 10 * day && !(o >= 9 * day + 12 * 3600 && o < 9 * day + 14 * 3600 + 1440)) || (o >= 11 * day + 15 * 3600 && o < 11 * day + 16 * 3600) ? 0 : 1; };
+            Func<long, int> helios = delegate(long t) { long o = t - start; return o >= 6 * day && o < 8 * day ? -1 : o >= 14 * day + 9 * 3600 ? 0 : 2; };
+            string[] names = { "Zeus", "Hades", "Poseidon", "Helios" };
+            Func<long, int>[] fs = { zeus, hades, poseidon, helios };
+            for (int i = 0; i < names.Length; i++)
+            {
+                List<long[]> l = new List<long[]>();
+                for (long t = start; t < now; t += UptimeHistory.SpacingSeconds) { int lv = fs[i](t); if (lv >= 0) l.Add(new long[] { t, lv }); }
+                h.Rows[names[i]] = l;
+            }
+            return h;
         }
 
         static SessionInfo SampleSession(string project, string title, string step, int done, int total, double age, int agents)
