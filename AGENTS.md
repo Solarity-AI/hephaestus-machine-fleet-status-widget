@@ -39,6 +39,11 @@ What it shows and why is in [README.md](README.md).
   in `settings.txt` (with the all-machines list's search, filters and sort), the alert state in `alerts.json`; the
   machine list in `config.json` and the uptime rows in `history.json`. Test modes never read any of these files.
 
+## CI
+
+- `.github/workflows/ci.yml` runs the verify command (`tests/run-tests.ps1`) on every pull request that changes more than docs.
+- `.github/workflows/release.yml` publishes a release when a `v*.*.*` tag is pushed (tests, `tools/package.ps1`, `gh release create`).
+
 ## See a change
 
 - The verify run leaves PNGs of the pill, card, menu and extended view (dark and light, laptop and monitor scale)
