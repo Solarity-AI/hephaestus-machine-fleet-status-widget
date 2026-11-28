@@ -21,7 +21,7 @@ What it shows and why is in [README.md](README.md).
     `UsageInfo`: the extended view's work-hours runs and Claude usage.
   - `Painter`: drawing the pill, card, menu and extended view; `Widget`: the window, hover, menu and timers;
     `DetailsForm`: the extended view window; `Program`: `Main`, the test modes and `Sample()` data.
-- `src/WidgetStrip.cs`: shared with `Solarity-AI/ai-usage-taskbar-widgets` (`shared/WidgetStrip.cs`); keep every copy
+- `src/WidgetStrip.cs`: shared with `Solarity-AI/ai-weekly-usage-widgets` (`shared/WidgetStrip.cs`); keep every copy
   identical, so change it there first.
 - `tests/run-tests.ps1`: builds a test copy into `tests/out` and runs the test modes (`--test-plan`, `--test-levels`,
   `--test-probe`, `--test-ux`, `--test-strip`, `--render-sample`) against `tests/fixtures`
