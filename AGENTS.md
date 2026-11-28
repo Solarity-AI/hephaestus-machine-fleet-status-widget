@@ -26,7 +26,9 @@ What it shows and why is in [README.md](README.md).
 - `tests/run-tests.ps1`: builds a test copy into `tests/out` and runs the test modes (`--test-plan`, `--test-levels`,
   `--test-probe`, `--test-ux`, `--test-strip`, `--render-sample`) against `tests/fixtures`
   (`*.jsonl` input, `*.expected` output, `levels.txt` colour cases).
-- `install.ps1`, `uninstall.ps1`, `Install Machines Widget.cmd`: install on the owner's PC. Agents never run them.
+- `install.ps1`, `uninstall.ps1`, `Install Machines Widget.cmd`: install on the owner's PC. Agents never run them. The
+  widget's right-click menu turns the scheduled task on and off (Start with Windows) and runs the `uninstall.ps1` that
+  `install.ps1` copies next to the exe; its Refresh every choice is saved in `settings.txt`.
 
 ## See a change
 
@@ -35,6 +37,12 @@ What it shows and why is in [README.md](README.md).
 - After a deliberate change to what a test mode prints, the run writes what it got to `tests/out/<name>.txt`
   (`plan-*.txt`, `ux.txt`, `strip.txt`): copy it over `tests/fixtures/<name>.expected`, read the diff, run the
   verify again. For a colour rule, add or change a line in `tests/fixtures/levels.txt`.
+
+## Changelog
+
+- Every user-visible change adds 1 plain-words line under `## Unreleased` in `CHANGELOG.md`; a release renames that heading to
+  `## <version> (<date>)` and `Program.Version` in `src/MachinesWidget.cs` follows it.
+- `sh tools/privacy-check.sh` fails on tokens and Windows user folders in tracked files; run it before a pull request.
 
 ## Rules
 

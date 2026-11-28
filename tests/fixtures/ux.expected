@@ -66,11 +66,21 @@ button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · click to pin · right-click for the menu
 checking: Checking now… · last update hh:mm · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
 old: Updated hh:mm (7 min ago) · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
-menu ZE: Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
-menu HA: Open a terminal on Hades / Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
-menu PO: Open a terminal on Poseidon / Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
-menu HE: Open a terminal on Helios / Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
-menu AR: Open a terminal on Ares / Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
+menu ZE: Show more details / Refresh now / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu HA: Open a terminal on Hades / Show more details / Refresh now / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu PO: Open a terminal on Poseidon / Show more details / Refresh now / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu HE: Open a terminal on Helios / Show more details / Refresh now / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu AR: Open a terminal on Ares / Show more details / Refresh now / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu items On, every 60 s: Show more details / Refresh now / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+built menu matches the labels: True, Start with Windows enabled True
+menu items Off, every 300 s: Show more details / Refresh now / Refresh every [1 minute, 2 minutes, x 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+built menu matches the labels: True, Start with Windows enabled True
+menu items Missing, every 300 s: Show more details / Refresh now / Refresh every [1 minute, 2 minutes, x 5 minutes, 10 minutes] / Open Olympus Machines / Open the log / Open the data folder / Reset position / Start with Windows (not installed) / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+built menu matches the labels: True, Start with Windows enabled False
+task xml: on On, off Off, no setting On, trigger off only On, empty Missing, broken Missing
+task commands: /Change /TN "Machines Widget" /ENABLE | /Change /TN "Machines Widget" /DISABLE
+settings: offset 40, interval 300, saved text offset=40;interval=300; round trip 300, old file (offset only) interval 60, bad interval 60, text interval 60
+footers: every 60 s / every 2 min / every 10 min; labels 1 minute, 2 minutes, 5 minutes, 10 minutes
 work parse: ok True, runs 1, run 2026-11-23-01-07-0708 running 26/32 left 1 h 20 min, next task 27 "Add the export test", headless 70.2;62.1, containers 2, prompt Fix the login bug, key [hidden]
 work parse cut off: ok False, runs 1, error the work check's answer was cut off
 command prompt: /my-work-hours mixed until hh:mm go api

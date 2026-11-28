@@ -6,7 +6,8 @@ Unregister-ScheduledTask -TaskName 'Machines Widget' -Confirm:$false -ErrorActio
 $kids = @(foreach ($w in @(Get-Process MachinesWidget -ErrorAction SilentlyContinue)) {
     Get-CimInstance Win32_Process -Filter "ParentProcessId=$($w.Id)" -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessId } })
 Get-Process MachinesWidget -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-foreach ($k in $kids) { Stop-Process -Id $k -Force -ErrorAction SilentlyContinue }
+# Not itself: the widget's Uninstall menu item starts this script as the widget's child.
+foreach ($k in $kids) { if ($k -ne $PID) { Stop-Process -Id $k -Force -ErrorAction SilentlyContinue } }
 # Ending can take several seconds; the exe stays locked until it has.
 $deadline = (Get-Date).AddSeconds(30)
 while ((Get-Process MachinesWidget -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }

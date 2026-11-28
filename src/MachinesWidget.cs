@@ -5,7 +5,7 @@
 // Problems (signed out, old heartbeat, full disk) are listed in the card but do not change the colour.
 // Hover or left-click shows a card with each machine's state, hardware, Claude Code sessions with
 // their current task step, gh and Claude sign-in, Docker and CI runners; right-click opens the menu; drag moves it.
-// Data, collected on a background thread every 60 s: Olympus machine heartbeats (the olympus_machines MCP tool, with
+// Data, collected on a background thread every 60 s (the menu's Refresh every: 1, 2, 5 or 10 min): Olympus machine heartbeats (the olympus_machines MCP tool, with
 // the Bearer token Claude Code already keeps in ~/.claude.json; never logged), one read-only ssh probe per remote
 // machine (Windows OpenSSH, no console window), this PC's own ~/.claude/projects, and the GitHub runner lists via gh.
 // While the extended view is open, each machine's Claude Code usage (5-hour and weekly limits) from its own
@@ -1115,6 +1115,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         public void RefreshNow() { authNow = true; Busy = true; wake.Set(); }
 
+        // Seconds between rounds (the menu's Refresh every, saved in settings.txt). Applied by waking the loop.
+        public static volatile int IntervalSec = 60;
+        public static readonly int[] IntervalChoices = { 60, 120, 300, 600 };
+        public static string IntervalLabel(int sec) { return sec % 60 == 0 ? (sec / 60 == 1 ? "1 minute" : (sec / 60).ToString(CultureInfo.InvariantCulture) + " minutes") : sec.ToString(CultureInfo.InvariantCulture) + " seconds"; }
+        // The footers' "every 60 s" (every 2 min from 120 s up).
+        public static string EveryText(int sec) { return sec > 60 && sec % 60 == 0 ? "every " + (sec / 60).ToString(CultureInfo.InvariantCulture) + " min" : "every " + sec.ToString(CultureInfo.InvariantCulture) + " s"; }
+
         // True while the extended view is open: each round then also collects every machine's work (WorkInfo).
         public volatile bool WantWork;
         // Starts a round now without the sign-in checks (the extended view just opened).
@@ -1244,7 +1251,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 try { Snapshot s = Collect(latest); latest = s; Save(s, StatusPath); }
                 catch (Exception e) { Log.Write("collect failed: " + e.GetType().Name + ": " + e.Message); }
                 Busy = false;
-                wake.WaitOne(60000);
+                wake.WaitOne(IntervalSec * 1000);
             }
         }
 
@@ -1952,7 +1959,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
     {
         readonly bool dark;
         public MenuRenderer(bool dark) : base(new MenuColors(dark)) { this.dark = dark; RoundedEdges = false; }
-        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = Palette.Text(dark); base.OnRenderItemText(e); }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = e.Item.Enabled ? Palette.Text(dark) : Color.FromArgb(255, 128, 128, 136); base.OnRenderItemText(e); }
+        // A plain check mark in the text colour (the default one is drawn for the system's menu colours).
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+        {
+            Rectangle r = e.ImageRectangle;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (Pen p = new Pen(Palette.Text(dark), Math.Max(1.5f, r.Height / 9f)))
+            {
+                p.LineJoin = LineJoin.Round; p.StartCap = LineCap.Round; p.EndCap = LineCap.Round;
+                e.Graphics.DrawLines(p, new PointF[] { new PointF(r.X + r.Width * 0.22f, r.Y + r.Height * 0.52f), new PointF(r.X + r.Width * 0.42f, r.Y + r.Height * 0.72f), new PointF(r.X + r.Width * 0.78f, r.Y + r.Height * 0.30f) });
+            }
+        }
         // A rounded highlight inset from the menu's edge, like Windows 11's own menus.
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
@@ -2307,13 +2325,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             rows.Add(new Row("button", DetailsLabel, "all work on every machine"));
             double age = (now - s.At).TotalMinutes;
             string foot = (checking ? "Checking now… · last update " : "Updated ") + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
-                + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · every 60 s · sign-in every 10 min"
+                + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · " + Collector.EveryText(Collector.IntervalSec) + " · sign-in every 10 min"
                 + (pinned ? " · pinned" : focus >= 0 ? " · point at a machine · click to pin" : " · click to pin") + " · right-click for the menu";
             rows.Add(new Row("foot", foot, ""));
             return rows;
         }
 
-        // The footer adds how old the result is once it is this old (a round normally lands every 60 s).
+        // The footer adds how old the result is once it is this old (a round normally lands every minute or so; the menu sets how often).
         public const double StaleFootMinutes = 3;
 
         public const string DetailsLabel = "Show more details";
@@ -2411,7 +2429,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer") + "): hardware may be out of date", ""); a.Level = "yellow"; rows.Add(a); }
             double age = (now - s.At).TotalMinutes;
             rows.Add(new Row("foot", (checking ? "Checking now… · last update " : "Updated ") + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
-                + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · every 60 s while this view is open · scroll for more", ""));
+                + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · " + Collector.EveryText(Collector.IntervalSec) + " while this view is open · scroll for more", ""));
             return rows;
         }
 
@@ -2798,28 +2816,88 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
     }
 
-    // ------------------------------------------------------------------ settings (just the dragged position)
+    // ------------------------------------------------------------------ settings (dragged position, refresh interval)
     internal sealed class Settings
     {
         public int OffsetFromRight = -1;   // DIP from the taskbar's right edge; -1 = automatic (left of the other pills)
+        public int IntervalSec = 60;       // seconds between rounds: one of Collector.IntervalChoices
         static string FilePath { get { return Path.Combine(Log.Dir, "settings.txt"); } }
         public static Settings Load()
         {
+            try { return Parse(File.ReadAllLines(FilePath)); } catch { return new Settings(); }
+        }
+        // "offset=<n>" and "interval=<seconds>" lines; anything else, or an interval that is not a choice, is ignored.
+        public static Settings Parse(string[] lines)
+        {
             Settings s = new Settings();
-            try
+            foreach (string l in lines)
             {
-                foreach (string l in File.ReadAllLines(FilePath))
-                {
-                    int n; string[] kv = l.Split('=');
-                    if (kv.Length == 2 && kv[0].Trim() == "offset" && int.TryParse(kv[1].Trim(), out n)) s.OffsetFromRight = n;
-                }
+                int n; string[] kv = l.Split('=');
+                if (kv.Length != 2 || !int.TryParse(kv[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) continue;
+                if (kv[0].Trim() == "offset") s.OffsetFromRight = n;
+                else if (kv[0].Trim() == "interval" && Array.IndexOf(Collector.IntervalChoices, n) >= 0) s.IntervalSec = n;
             }
-            catch { }
             return s;
+        }
+        public string Serialize()
+        {
+            return "offset=" + OffsetFromRight.ToString(CultureInfo.InvariantCulture) + "\r\ninterval=" + IntervalSec.ToString(CultureInfo.InvariantCulture) + "\r\n";
         }
         public void Save()
         {
-            try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(FilePath, "offset=" + OffsetFromRight.ToString(CultureInfo.InvariantCulture) + "\r\n"); } catch { }
+            try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(FilePath, Serialize()); } catch { }
+        }
+    }
+
+    // ------------------------------------------------------------------ Start with Windows (the scheduled task)
+    // install.ps1 registers the scheduled task "Machines Widget": it starts the widget at sign-in and again every 5 min
+    // while it is not running. The menu's toggle enables or disables that task (schtasks.exe, no admin needed for the
+    // user's own task); a disabled task neither starts it at sign-in nor restarts it.
+    internal static class StartupTask
+    {
+        public const string Name = "Machines Widget";
+        public enum State { Missing, On, Off }
+
+        // The task's XML (schtasks /Query /XML): Off when Settings has <Enabled>false</Enabled>, else On.
+        public static State FromXml(string xml)
+        {
+            if (string.IsNullOrEmpty(xml)) return State.Missing;
+            try
+            {
+                System.Xml.XmlDocument d = new System.Xml.XmlDocument(); d.LoadXml(xml.Trim().TrimStart('﻿'));
+                System.Xml.XmlNode n = d.SelectSingleNode("/*[local-name()='Task']/*[local-name()='Settings']/*[local-name()='Enabled']");
+                return n != null && n.InnerText.Trim().Equals("false", StringComparison.OrdinalIgnoreCase) ? State.Off : State.On;
+            }
+            catch { return State.Missing; }
+        }
+        public static string ChangeArgs(bool on) { return "/Change /TN \"" + Name + "\" " + (on ? "/ENABLE" : "/DISABLE"); }
+
+        static string Run(string args, out int exit)
+        {
+            exit = -1;
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe"), args);
+                psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
+                using (Process p = Process.Start(psi))
+                {
+                    string o = p.StandardOutput.ReadToEnd();
+                    p.StandardError.ReadToEnd();
+                    if (!p.WaitForExit(10000)) { try { p.Kill(); } catch { } return ""; }
+                    exit = p.ExitCode; return o;
+                }
+            }
+            catch { return ""; }
+        }
+        public static State Query()
+        {
+            int exit; string xml = Run("/Query /TN \"" + Name + "\" /XML", out exit);
+            return exit == 0 ? FromXml(xml) : State.Missing;
+        }
+        public static bool Set(bool on)
+        {
+            int exit; Run(ChangeArgs(on), out exit);
+            return exit == 0;
         }
     }
 
@@ -2926,6 +3004,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public Widget()
         {
             dark = ReadDark();
+            Collector.IntervalSec = cfg.IntervalSec;
             pill.MouseDown += PillMouseDown; pill.MouseMove += PillMouseMove; pill.MouseUp += PillMouseUp;
             card.MouseUp += CardMouseUp;
             shown = Placeholder();
@@ -3330,20 +3409,34 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             List<string> l = new List<string>();
             if (m != null && !string.IsNullOrEmpty(m.Alias)) l.Add("Open a terminal on " + m.Name);
-            l.Add(Painter.DetailsLabel); l.Add("Refresh now"); l.Add("Open Olympus Machines"); l.Add("Open the log"); l.Add("Reset position"); l.Add("-"); l.Add("Close until the next sign-in");
+            l.AddRange(BuildLabels(new MenuHandlers()));
             return l;
         }
 
         void ShowMenu(int at)
         {
             Machine m = at >= 0 && at < shown.Machines.Count ? shown.Machines[at] : null;
-            ContextMenuStrip menu = BuildMenu(dark, scale,
-                delegate { ShowDetails(); },
-                delegate { collector.RefreshNow(); if (card.Shown2) ShowCard(); },
-                delegate { try { Process.Start(OlympusMachines); } catch { } },
-                delegate { Open(File.Exists(Log.FilePath) ? Log.FilePath : Log.Dir); },
-                delegate { cfg.OffsetFromRight = -1; cfg.Save(); Housekeep(); },
-                delegate { Quit(); });
+            MenuHandlers h = new MenuHandlers();
+            h.Details = delegate { ShowDetails(); };
+            h.Refresh = delegate { collector.RefreshNow(); if (card.Shown2) ShowCard(); };
+            h.Interval = delegate(int sec) { cfg.IntervalSec = sec; cfg.Save(); Collector.IntervalSec = sec; collector.Wake(); Log.Write("refresh every " + Collector.IntervalLabel(sec)); if (card.Shown2) ShowCard(); };
+            h.IntervalSec = Collector.IntervalSec;
+            h.Olympus = delegate { try { Process.Start(OlympusMachines); } catch { } };
+            h.Log = delegate { Open(File.Exists(Log.FilePath) ? Log.FilePath : Log.Dir); };
+            h.DataFolder = delegate { Open(Log.Dir); };
+            h.Reset = delegate { cfg.OffsetFromRight = -1; cfg.Save(); Housekeep(); };
+            h.Startup = StartupTask.Query();
+            h.ToggleStartup = delegate
+            {
+                bool on = h.Startup != StartupTask.State.On;
+                bool ok = StartupTask.Set(on);
+                Log.Write(ok ? "start with Windows " + (on ? "on" : "off") : "start with Windows: could not change the scheduled task");
+                if (!ok) MessageBox.Show("Could not change the scheduled task \"" + StartupTask.Name + "\". Run install.ps1 again if it is missing.", "Machines widget", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            };
+            h.About = delegate { try { Process.Start(HomeUrl); } catch { Log.Write("could not open the repo page"); } };
+            h.Uninstall = delegate { Uninstall(); };
+            h.Close = delegate { Quit(); };
+            ContextMenuStrip menu = BuildMenu(dark, scale, h);
             if (m != null && !string.IsNullOrEmpty(m.Alias))
             {
                 string alias = m.Alias;
@@ -3357,6 +3450,27 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             menu.Show(Cursor.Position);
         }
 
+        const string HomeUrl = "https://github.com/Solarity-AI/machines-widget";
+
+        // Confirms, then runs the uninstall.ps1 that install.ps1 copied next to the exe (it stops this widget and
+        // removes the scheduled task, the state and the log). Only starts the existing uninstaller.
+        void Uninstall()
+        {
+            string script = Path.Combine(Log.Dir, "uninstall.ps1");
+            if (!File.Exists(script)) { MessageBox.Show("The uninstaller is not installed next to the widget. Run uninstall.ps1 from the repo folder instead.", "Machines widget", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (MessageBox.Show("Remove the Machines widget from this PC?\n\nThis stops it, removes its scheduled task and deletes its folder (settings and log included).", "Machines widget", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell\\v1.0\\powershell.exe"),
+                    "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\"");
+                psi.WindowStyle = ProcessWindowStyle.Hidden; psi.CreateNoWindow = true; psi.UseShellExecute = false;
+                psi.WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                Process.Start(psi);
+                Log.Write("uninstall started from the menu");
+            }
+            catch (Exception e) { MessageBox.Show("The uninstaller could not be started: " + e.Message, "Machines widget"); }
+        }
+
         // Windows Terminal running ssh to the machine's alias; plain cmd when Windows Terminal is missing.
         static void OpenTerminal(string alias)
         {
@@ -3364,25 +3478,71 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             try { Process.Start(new ProcessStartInfo("cmd.exe", "/k ssh " + alias) { UseShellExecute = true }); } catch { }
         }
 
+        // What the menu does and shows; BuildMenu with an empty one draws the menu for --render-sample and the tests.
+        internal sealed class MenuHandlers
+        {
+            public EventHandler Details, Refresh, Olympus, Log, DataFolder, Reset, ToggleStartup, About, Uninstall, Close;
+            public Action<int> Interval;
+            public int IntervalSec = 60;
+            public StartupTask.State Startup = StartupTask.State.On;
+        }
+
+        // The menu's labels in order ("-" = a separator; the Refresh every choices are in [ ]; a checked item starts
+        // with "x "). --test-ux prints them.
+        internal static List<string> BuildLabels(MenuHandlers h)
+        {
+            List<string> l = new List<string>();
+            l.Add(Painter.DetailsLabel); l.Add("Refresh now");
+            List<string> ch = new List<string>();
+            foreach (int sec in Collector.IntervalChoices) ch.Add((sec == h.IntervalSec ? "x " : "") + Collector.IntervalLabel(sec));
+            l.Add("Refresh every [" + string.Join(", ", ch.ToArray()) + "]");
+            l.Add("Open Olympus Machines"); l.Add("Open the log"); l.Add("Open the data folder"); l.Add("Reset position");
+            l.Add((h.Startup == StartupTask.State.On ? "x " : "") + "Start with Windows" + (h.Startup == StartupTask.State.Missing ? " (not installed)" : ""));
+            l.Add("-"); l.Add("About (version " + Program.Version + ")"); l.Add("Uninstall..."); l.Add("-"); l.Add("Close until the next sign-in");
+            return l;
+        }
+
         // The menu in the widget's theme: the card's colours, Segoe UI at the taskbar's scale, roomier items and
         // Windows 11's rounded corners. --render-sample draws it with no handlers.
-        internal static ContextMenuStrip BuildMenu(bool dark, float scale, EventHandler details, EventHandler refresh, EventHandler olympus, EventHandler log, EventHandler reset, EventHandler close)
+        internal static ContextMenuStrip BuildMenu(bool dark, float scale, MenuHandlers h)
         {
             ContextMenuStrip menu = new ContextMenuStrip();
-            menu.ShowImageMargin = false;
+            menu.ShowImageMargin = false; menu.ShowCheckMargin = true;
             menu.Renderer = new MenuRenderer(dark);
             menu.BackColor = Palette.Tile(dark); menu.ForeColor = Palette.Text(dark);
             menu.Font = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
             menu.Padding = new Padding(0, (int)Math.Round(4 * scale), 0, (int)Math.Round(4 * scale));
-            menu.Items.Add(Painter.DetailsLabel, null, details);
-            menu.Items.Add("Refresh now", null, refresh);
-            menu.Items.Add("Open Olympus Machines", null, olympus);
-            menu.Items.Add("Open the log", null, log);
-            menu.Items.Add("Reset position", null, reset);
+            Padding pad = new Padding((int)Math.Round(6 * scale), (int)Math.Round(5 * scale), (int)Math.Round(14 * scale), (int)Math.Round(5 * scale));
+            menu.Items.Add(Painter.DetailsLabel, null, h.Details);
+            menu.Items.Add("Refresh now", null, h.Refresh);
+            ToolStripMenuItem every = new ToolStripMenuItem("Refresh every");
+            ToolStripDropDownMenu sub = (ToolStripDropDownMenu)every.DropDown;
+            sub.ShowImageMargin = false; sub.ShowCheckMargin = true; sub.Renderer = new MenuRenderer(dark);
+            sub.BackColor = menu.BackColor; sub.ForeColor = menu.ForeColor; sub.Font = menu.Font;
+            foreach (int sec in Collector.IntervalChoices)
+            {
+                int s2 = sec;
+                ToolStripMenuItem c = new ToolStripMenuItem(Collector.IntervalLabel(sec));
+                c.Checked = sec == h.IntervalSec; c.Padding = pad;
+                c.Click += delegate { if (h.Interval != null) h.Interval(s2); };
+                every.DropDownItems.Add(c);
+            }
+            menu.Items.Add(every);
+            menu.Items.Add("Open Olympus Machines", null, h.Olympus);
+            menu.Items.Add("Open the log", null, h.Log);
+            menu.Items.Add("Open the data folder", null, h.DataFolder);
+            menu.Items.Add("Reset position", null, h.Reset);
+            ToolStripMenuItem start = new ToolStripMenuItem("Start with Windows", null, h.ToggleStartup);
+            start.Checked = h.Startup == StartupTask.State.On; start.Enabled = h.Startup != StartupTask.State.Missing;
+            if (h.Startup == StartupTask.State.Missing) start.Text += " (not installed)";
+            menu.Items.Add(start);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Close until the next sign-in", null, close);
+            menu.Items.Add("About (version " + Program.Version + ")", null, h.About);
+            menu.Items.Add("Uninstall...", null, h.Uninstall);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Close until the next sign-in", null, h.Close);
             foreach (ToolStripItem it in menu.Items)
-                if (!(it is ToolStripSeparator)) it.Padding = new Padding((int)Math.Round(6 * scale), (int)Math.Round(5 * scale), (int)Math.Round(14 * scale), (int)Math.Round(5 * scale));
+                if (!(it is ToolStripSeparator)) it.Padding = pad;
             menu.HandleCreated += delegate
             {
                 int round = 3;   // DWMWCP_ROUNDSMALL; ignored before Windows 11
@@ -3409,6 +3569,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
     internal static class Program
     {
+        // Shown in the menu's About line; bump with each release (the CHANGELOG's newest heading).
+        public const string Version = "1.0.0";
+
         // Identifies this sign-in: the session id and when its taskbar (explorer) started, so "Close until the next
         // sign-in" lasts until a sign-out, a restart or an explorer restart.
         public static string SessionKey()
@@ -3524,6 +3687,40 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             List<Row> busy = Painter.CardRows(s, 0, false, 1, true, now); sb.Append("checking: " + busy[busy.Count - 1].Left + "\n");
             List<Row> old = Painter.CardRows(s, 0, false, 1, false, now.AddMinutes(7)); sb.Append("old: " + old[old.Count - 1].Left + "\n");
             foreach (Machine m in s.Machines) sb.Append("menu " + m.Code + ": " + string.Join(" / ", Widget.MenuLabels(m).ToArray()) + "\n");
+            // The menu's new items: labels per state, the built menu against them, the scheduled-task toggle's parsing
+            // (nothing is read or changed on this PC), the saved interval and the footers' wording.
+            foreach (StartupTask.State st in new StartupTask.State[] { StartupTask.State.On, StartupTask.State.Off, StartupTask.State.Missing })
+            {
+                Widget.MenuHandlers mh = new Widget.MenuHandlers(); mh.Startup = st; mh.IntervalSec = st == StartupTask.State.On ? 60 : 300;
+                sb.Append("menu items " + st + ", every " + mh.IntervalSec + " s: " + string.Join(" / ", Widget.BuildLabels(mh).ToArray()) + "\n");
+                using (ContextMenuStrip built = Widget.BuildMenu(true, 1f, mh))
+                {
+                    List<string> got = new List<string>();
+                    foreach (ToolStripItem it in built.Items)
+                    {
+                        ToolStripMenuItem mi = it as ToolStripMenuItem;
+                        if (mi == null) { got.Add("-"); continue; }
+                        if (mi.HasDropDownItems)
+                        {
+                            List<string> ch = new List<string>();
+                            foreach (ToolStripMenuItem c in mi.DropDownItems) ch.Add((c.Checked ? "x " : "") + c.Text);
+                            got.Add(mi.Text + " [" + string.Join(", ", ch.ToArray()) + "]");
+                        }
+                        else got.Add((mi.Checked ? "x " : "") + mi.Text);
+                    }
+                    sb.Append("built menu matches the labels: " + (string.Join("|", got.ToArray()) == string.Join("|", Widget.BuildLabels(mh).ToArray())) + ", Start with Windows enabled " + built.Items[7].Enabled + "\n");
+                }
+            }
+            string taskOn = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers><Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><Enabled>true</Enabled></Settings></Task>";
+            sb.Append("task xml: on " + StartupTask.FromXml(taskOn) + ", off " + StartupTask.FromXml(taskOn.Replace("<Enabled>true</Enabled></Settings>", "<Enabled>false</Enabled></Settings>"))
+                + ", no setting " + StartupTask.FromXml(taskOn.Replace("<Enabled>true</Enabled></Settings>", "</Settings>")) + ", trigger off only " + StartupTask.FromXml(taskOn.Replace("<Enabled>true</Enabled></LogonTrigger>", "<Enabled>false</Enabled></LogonTrigger>"))
+                + ", empty " + StartupTask.FromXml("") + ", broken " + StartupTask.FromXml("<Task") + "\n");
+            sb.Append("task commands: " + StartupTask.ChangeArgs(true) + " | " + StartupTask.ChangeArgs(false) + "\n");
+            Settings cs = Settings.Parse(new string[] { "offset=40", "interval=300" });
+            sb.Append("settings: offset " + cs.OffsetFromRight + ", interval " + cs.IntervalSec + ", saved text " + cs.Serialize().Replace("\r\n", ";")
+                + " round trip " + Settings.Parse(cs.Serialize().Split(new string[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries)).IntervalSec
+                + ", old file (offset only) interval " + Settings.Parse(new string[] { "offset=5" }).IntervalSec + ", bad interval " + Settings.Parse(new string[] { "interval=7" }).IntervalSec + ", text interval " + Settings.Parse(new string[] { "interval=abc" }).IntervalSec + "\n");
+            sb.Append("footers: " + Collector.EveryText(60) + " / " + Collector.EveryText(120) + " / " + Collector.EveryText(600) + "; labels " + string.Join(", ", Array.ConvertAll(Collector.IntervalChoices, new Converter<int, string>(Collector.IntervalLabel))) + "\n");
             // The extended view: a probe's work lines (with a cut-off second answer), then every machine's rows.
             Machine ha = s.Machines[1];
             ha.Headless = 1; SessionInfo hs = new SessionInfo(); hs.Project = "api"; hs.File = "proj/a.jsonl"; hs.Entry = "sdk-cli"; hs.AgeMinutes = 1; ha.Sessions.Add(hs);
@@ -3674,7 +3871,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 using (Bitmap b = Painter.Card(first, false, dark, 1.25f, 1128)) b.Save(Path.Combine(dir, "first-run-card-laptop-" + t + ".png"));
                 using (Bitmap b = Painter.Card(Sample(), true, dark, 1.25f, 640)) b.Save(Path.Combine(dir, "squeezed-card-laptop-" + t + ".png"));
                 foreach (float scale in new float[] { 1.25f, 1f })
-                    using (ContextMenuStrip menu = Widget.BuildMenu(dark, scale, null, null, null, null, null, null))
+                    using (ContextMenuStrip menu = Widget.BuildMenu(dark, scale, new Widget.MenuHandlers()))
                     {
                         Size sz = menu.GetPreferredSize(Size.Empty);
                         menu.Size = sz;
