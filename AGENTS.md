@@ -39,6 +39,12 @@ What it shows and why is in [README.md](README.md).
   in `settings.txt` (with the all-machines list's search, filters and sort), the alert state in `alerts.json`; the
   machine list in `config.json` and the uptime rows in `history.json`. Test modes never read any of these files.
 
+## CI
+
+- This private repo has no CI: GitHub-hosted runners don't start for it, and the org's self-hosted runners are Linux, which can't build this Windows widget.
+- So `tests/run-tests.ps1` is the gate: run it locally and see "All tests passed" before every pull request.
+- Release by hand: run the tests, then `tools/package.ps1 -Version <x.y.z>`, then `gh release create v<x.y.z> --latest` with the zip, `SHA256SUMS.txt` and the notes `package.ps1` writes.
+
 ## See a change
 
 - The verify run leaves PNGs of the pill, card, menu and extended view (dark and light, laptop and monitor scale)
