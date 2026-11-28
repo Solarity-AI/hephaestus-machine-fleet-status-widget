@@ -1,13 +1,14 @@
 # Local test: builds the widget into tests\out (ignored by git) with Windows' own C# compiler, runs its 6 test modes
 # (--test-plan, --test-levels, --test-probe, --test-ux, --test-strip, --render-sample) on the synthetic fixtures, and
-# compares with the expected results. None of them touches the network.
+# compares with the expected results; then checks the installer's self-test gate and safe swap (tools\install-swap.ps1)
+# in a scratch folder and the release zip (tools\package.ps1). None of them touches the network.
 # Run:  powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1
 # One section while you work (the full run is still the check before a pull request):
 #       powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1 -Only levels
-#       (plan, levels, probe, ux, strip, render; several as -Only plan,ux)
+#       (plan, levels, probe, ux, strip, render, install, package; several as -Only plan,ux)
 param([string[]]$Only = @())
 $ErrorActionPreference = 'Stop'
-$sections = 'plan', 'levels', 'probe', 'ux', 'strip', 'render'
+$sections = 'plan', 'levels', 'probe', 'ux', 'strip', 'render', 'install', 'package'
 # powershell -File passes "-Only plan,ux" as 1 string: split it here.
 $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
 foreach ($s in $Only) {
@@ -116,6 +117,80 @@ if (Test-Section 'render') {
     foreach ($n in 'first-run-pill-laptop-dark', 'first-run-card-laptop-dark', 'squeezed-card-laptop-dark', 'menu-laptop-dark', 'menu-monitor-light') {
         Write-Result (Test-Path (Join-Path $dir "$n.png")) "$n.png written" ''
     }
+    # The compact pill (state dots only) must be narrower than the full pill and still fit the taskbar; the card while
+    # alerts are snoozed says so in its notice row.
+    foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60 }, @{ n = 'monitor'; s = 1.0; bar = 48 })) {
+        foreach ($t in 'dark', 'light') {
+            $f = Join-Path $dir "compact-pill-$($v.n)-$t.png"; $full = Join-Path $dir "pill-$($v.n)-$t.png"
+            if (-not (Test-Path $f) -or -not (Test-Path $full)) { Write-Result $false "compact-pill-$($v.n)-$t.png written" ''; continue }
+            $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $h = $img.Height; $img.Dispose()
+            $img = [System.Drawing.Image]::FromFile($full); $fw = $img.Width; $img.Dispose()
+            Write-Result ($h -le $v.bar -and $w -lt $fw) "compact-pill-$($v.n)-$t ${w}x$h fits the taskbar and is narrower than the full pill ($fw)" ''
+        }
+    }
+    foreach ($n in 'snoozed-card-laptop-dark', 'snoozed-card-laptop-light') {
+        Write-Result (Test-Path (Join-Path $dir "$n.png")) "$n.png written" ''
+    }
+}
+
+if (Test-Section 'install') {
+    Write-Host ''
+    Write-Host 'Installer self-test gate and safe swap' -ForegroundColor Cyan
+    # The real install.ps1 is never run here: its swap functions run on stub files in a scratch folder.
+    . (Join-Path $root 'tools\install-swap.ps1')
+    $tmp = Join-Path $out 'install'
+    if (Test-Path $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+    New-Item -ItemType Directory -Force $tmp | Out-Null
+    $report = Join-Path $tmp 'selftest.txt'
+    Write-Result (Invoke-SelfTest $exe $report) 'the new build passes --selftest' ("(report: " + $(if (Test-Path $report) { (Get-Content $report -Encoding UTF8) -join ' | ' } else { 'none' }) + ")")
+    $lastLine = if (Test-Path $report) { @(Get-Content $report -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })[-1] } else { '' }
+    Write-Result ($lastLine -match '^\d+ passed, 0 failed$') "self-test report ends '$lastLine'" ''
+    # A build that does not know --selftest (any other exe) must fail the gate, and a stale report must not count.
+    Set-Content -LiteralPath $report -Value '9 passed, 0 failed' -Encoding UTF8
+    $stub = Join-Path $tmp 'NotTheWidget.exe'
+    Copy-Item -LiteralPath (Join-Path $env:WINDIR 'System32\whoami.exe') -Destination $stub
+    Write-Result (-not (Invoke-SelfTest $stub $report)) 'a build without a passing self-test fails the gate' ''
+    Write-Result (-not (Test-Path $report)) 'the stale self-test report was deleted first' ''
+    $inst = Join-Path $tmp 'MachinesWidget.exe'; $new = Join-Path $tmp 'MachinesWidget.new.exe'; $old = Join-Path $tmp 'MachinesWidget.old.exe'
+    Write-Result (-not (Backup-Exe $inst)) 'a first install has no previous version to keep' ''
+    Write-Result (-not (Restore-OldExe $inst)) 'nothing to put back without a kept copy' ''
+    Set-Content -LiteralPath $inst -Value 'old' -Encoding ASCII
+    Set-Content -LiteralPath $new -Value 'new' -Encoding ASCII
+    Write-Result ((Backup-Exe $inst) -and (Get-Content -LiteralPath $old) -eq 'old') 'the installed exe is kept as MachinesWidget.old.exe' ''
+    Write-Result ((Install-NewExe $new $inst) -and (Get-Content -LiteralPath $inst) -eq 'new' -and -not (Test-Path $new)) 'the new build replaces the installed exe' ''
+    Write-Result ((Restore-OldExe $inst) -and (Get-Content -LiteralPath $inst) -eq 'old' -and -not (Test-Path $old)) 'a failed start puts the previous version back' ''
+    [void](Backup-Exe $inst); Remove-OldExe $inst
+    Write-Result (-not (Test-Path $old)) 'a passing install removes the kept copy' ''
+    # install.ps1 itself: it parses, and runs the self-test gate before it backs up and replaces the installed exe.
+    $errs = $null; $text = [IO.File]::ReadAllText((Join-Path $root 'install.ps1'))
+    [void][System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$errs)
+    Write-Result ($errs.Count -eq 0) 'install.ps1 parses' (($errs | ForEach-Object { $_.Message }) -join ' | ')
+    $iGate = $text.IndexOf('Invoke-SelfTest $new'); $iBackup = $text.IndexOf('Backup-Exe $exe'); $iUndo = $text.IndexOf('Undo-Install "')
+    Write-Result ($iGate -gt 0 -and $iBackup -gt $iGate -and $iUndo -gt $iBackup) 'install.ps1 runs the gate, then the backup, then the rollback checks' "(gate $iGate, backup $iBackup, rollback $iUndo)"
+}
+
+if (Test-Section 'package') {
+    Write-Host ''
+    Write-Host 'Release zip' -ForegroundColor Cyan
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $dist = Join-Path $out 'dist'
+    $log = Join-Path $out 'package.txt'
+    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'tools\package.ps1')`"", '-Dist', "`"$dist`"") -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $log
+    Write-Result ($p.ExitCode -eq 0) 'tools\package.ps1 exits 0' ("(exit $($p.ExitCode); " + ((Get-Content $log -ErrorAction SilentlyContinue) -join ' | ') + ")")
+    $zipPath = Join-Path $dist 'machines-widget.zip'
+    if (Test-Path $zipPath) {
+        $z = [IO.Compression.ZipFile]::OpenRead($zipPath)
+        try { $names = @($z.Entries | ForEach-Object { $_.FullName }) } finally { $z.Dispose() }
+        foreach ($n in 'src/MachinesWidget.cs', 'src/WidgetStrip.cs', 'install.ps1', 'uninstall.ps1', 'tools/install-swap.ps1', 'Install Machines Widget.cmd', 'README.md', 'CHANGELOG.md', 'LICENSE') {
+            Write-Result ($names -contains $n) "zip holds $n" ''
+        }
+        Write-Result (-not ($names | Where-Object { $_ -match '\.(exe|pdb)$' -or $_ -like 'tests/*' })) 'zip holds no exe, pdb or tests' ''
+        $sum = (Get-Content (Join-Path $dist 'SHA256SUMS.txt') -Encoding UTF8 | Select-Object -First 1)
+        $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        Write-Result ($sum -eq "$hash  machines-widget.zip") 'SHA256SUMS.txt matches the zip' "(got '$sum')"
+        $notes = [IO.File]::ReadAllText((Join-Path $dist 'release-notes.md'))
+        Write-Result ($notes -match 'Get-FileHash' -and $notes -notmatch '(?m)^## ') 'release-notes.md holds 1 version and the checksum step' ''
+    } else { Write-Result $false 'machines-widget.zip written' '' }
 }
 
 Write-Host ''
