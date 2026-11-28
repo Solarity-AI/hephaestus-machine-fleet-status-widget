@@ -1,6 +1,7 @@
 # Builds the Machines widget with Windows' built-in C# compiler (nothing is downloaded), installs it to
 # ~\.local\state\machines-widget, and starts it now, at every sign-in and again within 5 minutes whenever it is not
-# running (a scheduled task; the widget's mutex makes an extra start a no-op).
+# running (a scheduled task; the widget's mutex makes an extra start a no-op). The widget's right-click menu turns
+# that task on and off (Start with Windows) and starts the uninstall.ps1 copied next to the exe.
 # Run:  powershell -ExecutionPolicy Bypass -File install.ps1
 $ErrorActionPreference = 'Stop'
 
@@ -42,6 +43,9 @@ for ($try = 1; $try -le 5; $try++) {
 }
 if ($LASTEXITCODE -ne 0) { Write-Step 'X' 'Build failed' 'Red'; throw 'Build failed' }
 Write-Step 'OK' "Built $exe" 'Green'
+
+# The widget's Uninstall menu item runs this copy (the repo folder may be gone or moved).
+Copy-Item (Join-Path $PSScriptRoot 'uninstall.ps1') (Join-Path $dir 'uninstall.ps1') -Force
 
 $task = 'Machines Widget'
 $user = "$env:USERDOMAIN\$env:USERNAME"

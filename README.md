@@ -86,13 +86,13 @@ since the main one has no room left under cmd.exe's limit). A failed work check 
 marks the machine offline.
 
 Right-click the pill or the card for: Open a terminal on <machine> (on that machine's cell, or the card showing it;
-Windows Terminal running `ssh <alias>`, not on Zeus), Show more details, Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log,
-Reset position, Close until the next sign-in. Drag the pill to move it; Reset position puts it back to the left of
+Windows Terminal running `ssh <alias>`, not on Zeus), Show more details, Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log, Open the data folder,
+Reset position, Start with Windows (on or off: the scheduled task that starts the widget at sign-in and every 5 minutes), About (shows the version), Uninstall (asks first, then runs the installed uninstall.ps1), Close until the next sign-in. Refresh every sets how often the machines are checked: 1, 2, 5 or 10 minutes (1 minute by default; saved in settings.txt). Drag the pill to move it; Reset position puts it back to the left of
 the other taskbar pills.
 
 ## Data sources
 
-Collected inside the widget on a background thread every 60 seconds, all machines in parallel, so no console window
+Collected inside the widget on a background thread every 60 seconds (or the Refresh every setting), all machines in parallel, so no console window
 ever appears. The widget runs at normal priority (Task Scheduler's default is below normal, which under full CPU load
 held each probe's start up by 5 to 35 seconds):
 
@@ -118,7 +118,7 @@ The probe writes nothing on the remote machines.
 Double-click `Install Machines Widget.cmd`, or run in PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machines-widget\install.ps1"
+powershell -ExecutionPolicy Bypass -File "<repo folder>\install.ps1"
 ```
 
 It builds `MachinesWidget.exe` with Windows' own C# compiler (nothing is downloaded) into
@@ -128,7 +128,7 @@ It builds `MachinesWidget.exe` with Windows' own C# compiler (nothing is downloa
 ## Uninstall
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machines-widget\uninstall.ps1"
+powershell -ExecutionPolicy Bypass -File "<repo folder>\uninstall.ps1"
 ```
 
 ## Files
@@ -144,7 +144,7 @@ powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machin
 ## Test
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "C:\Users\atatu\Desktop\Projects\machines-widget\tests\run-tests.ps1"
+powershell -ExecutionPolicy Bypass -File "<repo folder>\tests\run-tests.ps1"
 ```
 
 It builds a test copy into `tests\out` and checks the plan replay (`--test-plan`) and the 3-state colour rules
