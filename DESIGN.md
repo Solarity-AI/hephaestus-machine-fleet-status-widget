@@ -23,8 +23,14 @@ capsule on the taskbar or the shared widget strip, and a card that opens on hove
   12 DIP a side; at most 90% of the work area high; recomputed for the monitor and DPI it opens on.
 - **Grid:** 1 tile per machine, 2 columns from 760 DIP (the laptop included), 3 above 1600 DIP. Tiles are split across
   the columns so the tallest column is as short as possible, keeping the machines' order down each column.
-- **Header:** the title, then the totals as coloured chips: working, idle, offline, runners online, sessions running,
-  claude -p runs.
+- **Header:** the title and 1 hero verdict line beside it (a warning icon and "Helios and Ares offline · Poseidon needs a
+  look", or "All 5 machines reachable" in green), then the totals as coloured chips: working, idle, offline, runners
+  online, sessions running, claude -p runs. A faint wash of the card's state colour (slate when red) fades down the header.
+- **Tile surface:** a soft 4-layer shadow, a vertical gradient (lighter at the top), a top highlight, a 4-DIP state rail
+  on the left that fades out, and a faint state wash across the head; the machine glyph sits in a rounded badge.
+- **Icons:** Segoe Fluent Icons (Segoe MDL2 Assets as fallback, a dot when neither exists): box for Docker, gears for CI
+  runners and busy runners, command prompt for Sessions, clock for the Claude limits, warning for the hero line,
+  chevron on the footer button.
 - **Tile, top to bottom:** name and state chip (the verdict first); OS, power, uptime and when it was seen; problems
   (yellow, red when offline); CPU, RAM and every disk as meters (label and value over a bar); Docker and CI runners as
   small panels; the Claude Code 5-hour and weekly limits side by side with 70% and 90% marks; every session with its
@@ -43,7 +49,7 @@ Colours are roles in `src/MachinesWidget.cs` (`Palette`); components never use r
 | Role | Dark | Light |
 | --- | --- | --- |
 | Card background | #2A2A40 → #18182A | #FFFFFF → #EEF1F8 |
-| Tile | #30304A | #FFFFFF |
+| Tile (top → bottom) | #32324E → #2A2A42 | #FFFFFF → #F8FAFD |
 | Text / sub text | #F8FAFC / #B4BAD0 | #111827 / #5B6478 |
 | Working (mark / text) | #34D399 / #34D399 | #34D399 / #047857 |
 | Idle, near a limit (mark / text) | #FBBF24 / #FBBF24 | #FBBF24 / #92400E |
@@ -51,13 +57,20 @@ Colours are roles in `src/MachinesWidget.cs` (`Palette`); components never use r
 | Link, focus outline | #93C5FD | #1D4ED8 |
 | CPU / RAM / disk meters | #60A5FA / #2DD4BF / #818CF8 | #2563EB / #0D9488 / #4F46E5 |
 
-- Text sits on state tints of at most 24 (dark) or 30 (light) alpha, so every text colour is at least 4.5:1 on the
-  card, the tiles and every tint in both themes (a self-test checks it).
-- Never pink or magenta: offline is #F87171 red, as in the CI Widget.
-- Type: Segoe UI; title 20 px, tile names 16 px semibold, rows 14.7 px, chips and panel values 13.5 px semibold, small
-  labels 12.5 px (all at 100%, times the scale).
-- Spacing: card padding 16 DIP, column gap 14 (10 tight), tile gap 12 (8 tight), tile text 12 DIP in from its edges.
-- Radius: card 12, tiles 10, panels 6–7, bars full.
+- Text sits on state tints of at most 24 (dark) or 30 (light) alpha, limits panels at most 30 / 40, tile washes at most
+  20 / 30, so every text colour is at least 4.5:1 on the card, both tile gradient ends and every tint in both themes
+  (a self-test checks it; the lowest pair is about 4.53:1).
+- Never pink, magenta, rose or purple-to-blue gradients: offline is #F87171 red, as in the CI Widget. **Red never fills
+  a surface** (tinted red reads rose): offline tiles, problem bands, red limits panels and the header use a slate
+  surface (#64748B) and keep red on the rail, the mark, the bar and the text; red chips are outlined, not filled.
+  Self-tests check the palette and every state tint against a pink/magenta hue band (285–352°).
+- Bars: 6 DIP, a one-hue gradient (lighter → full) on a track; limits bars carry 70% and 90% ticks and a ring at the
+  current value.
+- Type: Segoe UI; title 20 px and tile names 16 px semibold, every other text 14.7 px (11 pt), numbers in Segoe UI
+  Bold (tabular figures; Semibold's are not); no card text below 11 pt (a self-test checks the sizes).
+- Spacing: an 8-DIP grid: card padding 16 DIP, column and tile gaps 16 (8 tight), tile padding 8 (4 tight), tile text
+  12 DIP in from its edges.
+- Radius: card 12, tiles 12, limits panels 10, Docker/CI panels 8, chips and bars full.
 - Motion: none; the card is drawn ahead, never on the hover path.
 
 ## Do and don't
