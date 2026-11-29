@@ -101,14 +101,15 @@ if (Test-Section 'render') {
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     $p = Start-Process -FilePath $exe -ArgumentList @('--render-sample', "`"$dir`"") -Wait -PassThru -WindowStyle Hidden
     Write-Result ($p.ExitCode -eq 0) 'render-sample exits 0' "(exit $($p.ExitCode))"
-    # Each view: scale, the taskbar height in pixels (48 DIP) and the card's height limit (the work area less 2 gaps).
-    foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60; max = 1128 }, @{ n = 'monitor'; s = 1.0; bar = 48; max = 1380 })) {
+    # Each view: scale, the taskbar height in pixels (48 DIP) and the card's size from the half-screen rule: half the
+    # work area wide (1536 x 912 DIP laptop, 2560 x 1392 DIP monitor), at most 90 % of it tall.
+    foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60; w = 960; max = 1026 }, @{ n = 'monitor'; s = 1.0; bar = 48; w = 1280; max = 1252 })) {
         foreach ($t in 'dark', 'light') {
             foreach ($k in 'pill', 'pill-hover', 'card', 'details') {
                 $f = Join-Path $dir "$k-$($v.n)-$t.png"
                 if (-not (Test-Path $f)) { Write-Result $false "$k-$($v.n)-$t.png written" ''; continue }
                 $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $h = $img.Height; $img.Dispose()
-                if ($k -eq 'card') { Write-Result ($h -le $v.max) "$k-$($v.n)-$t ${w}x$h fits $($v.max) px" '' }
+                if ($k -eq 'card') { Write-Result ($h -le $v.max -and $w -eq $v.w) "$k-$($v.n)-$t ${w}x$h is $($v.w) px wide and fits $($v.max) px" '' }
                 elseif ($k -eq 'details') { Write-Result ($w -le [int](900 * $v.s) -and $h -gt 300) "$k-$($v.n)-$t ${w}x$h fits the 900 DIP wide view (scrolls when taller)" '' }
                 else { Write-Result ($h -le $v.bar -and $w -le [int](200 * $v.s)) "$k-$($v.n)-$t ${w}x$h fits the taskbar" '' }
             }
@@ -126,6 +127,17 @@ if (Test-Section 'render') {
             $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $h = $img.Height; $img.Dispose()
             $img = [System.Drawing.Image]::FromFile($full); $fw = $img.Width; $img.Dispose()
             Write-Result ($h -le $v.bar -and $w -lt $fw) "compact-pill-$($v.n)-$t ${w}x$h fits the taskbar and is narrower than the full pill ($fw)" ''
+        }
+    }
+    # The half-screen card at 100 % and 150 % on the laptop and the Dell, and the busy sample: exact width, 90 % height cap.
+    foreach ($c in @(@{ n = 'half-laptop-100'; w = 768; max = 820 }, @{ n = 'half-laptop-150'; w = 1152; max = 1231 },
+                     @{ n = 'half-dell-100'; w = 1280; max = 1252 }, @{ n = 'half-dell-150'; w = 1920; max = 1879 },
+                     @{ n = 'heavy-laptop'; w = 960; max = 1026 }, @{ n = 'heavy-monitor'; w = 1280; max = 1252 }, @{ n = 'narrow'; w = 600; max = 1252 })) {
+        foreach ($t in 'dark', 'light') {
+            $f = Join-Path $dir "card-$($c.n)-$t.png"
+            if (-not (Test-Path $f)) { Write-Result $false "card-$($c.n)-$t.png written" ''; continue }
+            $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $h = $img.Height; $img.Dispose()
+            Write-Result ($w -eq $c.w -and $h -le $c.max) "card-$($c.n)-$t ${w}x$h is $($c.w) px wide and fits $($c.max) px" ''
         }
     }
     foreach ($n in 'snoozed-card-laptop-dark', 'snoozed-card-laptop-light') {

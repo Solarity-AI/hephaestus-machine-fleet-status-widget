@@ -2251,27 +2251,65 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
     // ------------------------------------------------------------------ colours
     internal static class Palette
     {
+        // The Solarity widget family's colours (DESIGN.md): working #34D399, idle #FBBF24, offline #F87171; never pink or
+        // magenta.
         public static Color Dot(string level)
         {
-            if (level == "green") return Color.FromArgb(34, 197, 94);
-            if (level == "yellow") return Color.FromArgb(234, 179, 8);
-            return Color.FromArgb(239, 68, 68);
+            if (level == "green") return Color.FromArgb(52, 211, 153);
+            if (level == "yellow") return Color.FromArgb(251, 191, 36);
+            return Color.FromArgb(248, 113, 113);
         }
-        // The same colours as text, darker on the light theme so they stay readable.
+        // The same colours as text, darker on the light theme so they stay readable (4.5:1 or more on the tiles).
         public static Color Ink(string level, bool dark)
         {
-            if (dark) return Dot(level);
-            if (level == "green") return Color.FromArgb(21, 128, 61);
-            if (level == "yellow") return Color.FromArgb(161, 98, 7);
+            if (level == "link") return Link(dark);
+            if (level == "muted") return Muted(dark);
+            if (dark) return level == "red" ? Color.FromArgb(255, 148, 148) : Dot(level);
+            if (level == "green") return Color.FromArgb(4, 120, 87);
+            if (level == "yellow") return Color.FromArgb(146, 64, 14);
             return Color.FromArgb(185, 28, 28);
         }
+        public static Color Link(bool dark) { return dark ? Color.FromArgb(147, 197, 253) : Color.FromArgb(29, 78, 216); }
+        // Per-metric accents for the hardware bars: CPU blue, RAM teal, disks indigo (the family's accent set).
+        public static Color Metric(string label, bool dark)
+        {
+            if (label == "CPU") return dark ? Color.FromArgb(96, 165, 250) : Color.FromArgb(37, 99, 235);
+            if (label == "RAM") return dark ? Color.FromArgb(45, 212, 191) : Color.FromArgb(13, 148, 136);
+            return dark ? Color.FromArgb(129, 140, 248) : Color.FromArgb(79, 70, 229);
+        }
         public static Color Edge(bool dark) { return dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(50, 0, 0, 0); }
-        public static Color Text(bool dark) { return dark ? Color.White : Color.FromArgb(26, 26, 26); }
-        public static Color Muted(bool dark) { return dark ? Color.FromArgb(185, 185, 185) : Color.FromArgb(95, 95, 95); }
-        // Surfaces: the card, a machine tile on it, hairlines between pill cells and the track under a meter.
-        public static Color Card(bool dark) { return dark ? Color.FromArgb(255, 24, 24, 27) : Color.FromArgb(255, 241, 243, 246); }
-        public static Color Tile(bool dark) { return dark ? Color.FromArgb(255, 37, 37, 42) : Color.FromArgb(255, 255, 255, 255); }
-        public static Color TileEdge(bool dark) { return dark ? Color.FromArgb(22, 255, 255, 255) : Color.FromArgb(24, 0, 0, 0); }
+        public static Color Text(bool dark) { return dark ? Color.FromArgb(248, 250, 252) : Color.FromArgb(17, 24, 39); }
+        public static Color Muted(bool dark) { return dark ? Color.FromArgb(180, 186, 208) : Color.FromArgb(91, 100, 120); }
+        // The alpha of a state tint that text sits on (chips, panels, problem bands): low enough for 4.5:1 text.
+        public static int TextTint(bool dark) { return dark ? 24 : 30; }
+        // A chip's colour: the state's, the link blue, or neutral grey.
+        public static Color ChipColor(string level, bool dark) { return level == "green" || level == "yellow" || level == "red" ? Dot(level) : level == "link" ? Link(dark) : Muted(dark); }
+        // Surfaces: the card (a solid colour for the windows, a top-to-bottom gradient for the hover card), a machine tile
+        // on it, hairlines between pill cells and the track under a meter.
+        public static Color Card(bool dark) { return dark ? Color.FromArgb(255, 33, 33, 53) : Color.FromArgb(255, 246, 248, 252); }
+        public static Color CardTop(bool dark) { return dark ? Color.FromArgb(255, 42, 42, 64) : Color.FromArgb(255, 255, 255, 255); }
+        public static Color CardBottom(bool dark) { return dark ? Color.FromArgb(255, 24, 24, 42) : Color.FromArgb(255, 238, 241, 248); }
+        public static Color Tile(bool dark) { return dark ? Color.FromArgb(255, 48, 48, 74) : Color.FromArgb(255, 255, 255, 255); }
+        public static Color TileEdge(bool dark) { return dark ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(34, 15, 23, 42); }
+
+        // WCAG contrast between a text colour (alpha composited over bg) and an opaque background.
+        public static double Contrast(Color fg, Color bg)
+        {
+            Color f = Over(fg, bg);
+            double a = Lum(f), b = Lum(bg);
+            return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+        }
+        public static Color Over(Color fg, Color bg)
+        {
+            double a = fg.A / 255.0;
+            return Color.FromArgb(255, (int)Math.Round(fg.R * a + bg.R * (1 - a)), (int)Math.Round(fg.G * a + bg.G * (1 - a)), (int)Math.Round(fg.B * a + bg.B * (1 - a)));
+        }
+        static double Lum(Color c)
+        {
+            double[] ch = { c.R / 255.0, c.G / 255.0, c.B / 255.0 };
+            for (int i = 0; i < 3; i++) ch[i] = ch[i] <= 0.03928 ? ch[i] / 12.92 : Math.Pow((ch[i] + 0.055) / 1.055, 2.4);
+            return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+        }
         public static Color Sep(bool dark) { return dark ? Color.FromArgb(34, 255, 255, 255) : Color.FromArgb(30, 0, 0, 0); }
         public static Color Track(bool dark) { return dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(36, 0, 0, 0); }
         public static Color Alpha(Color c, int a) { return Color.FromArgb(Math.Max(0, Math.Min(255, a)), c.R, c.G, c.B); }
@@ -2386,6 +2424,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public Machine M;
         public int Done, Total;
         public double?[] Days;   // an uptime row's days
+        // The hover card's grid rows: "bars" (hardware gauges), "kv" (label, value, level), "lims" (the 5-hour and weekly
+        // limits) and "totals" (the header's chips); each cell is { label, value, level } ("lims": + reset, used percent).
+        public List<string[]> Cells = new List<string[]>();
+        public List<double?> Pcts = new List<double?>();   // "bars": each gauge's percent (null: a value with no bar)
         public Row(string kind, string left, string right) { Kind = kind; Left = left ?? ""; Right = right ?? ""; Sub = ""; Level = ""; }
     }
 
@@ -2409,6 +2451,63 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         static int R(float v) { return (int)Math.Round(v); }
+
+        // What a row is drawn with: the surface, its edges and the shared fonts, brushes and formats.
+        // Fonts per DESIGN.md: title 15 pt, machine names 12 pt, body and sub text 11 pt (in pixels at 96 DPI × scale).
+        sealed class Ctx : IDisposable
+        {
+            public Graphics g; public Snapshot s; public bool dark; public float scale;
+            public float w, pad, cx, ind, right, badge;   // w: the surface's width; cx: badge left; ind: text left; right: text right
+            public Font tf, nf, chf, f, sf, bigf, usf;
+            public SolidBrush tb, mb; public StringFormat one, far, mid;
+            public Color text, muted;
+            public Rectangle button = Rectangle.Empty;
+            public Ctx(Graphics g, Snapshot s, bool dark, float scale)
+            {
+                this.g = g; this.s = s; this.dark = dark; this.scale = scale;
+                tf = new Font("Segoe UI Semibold", 20f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+                nf = new Font("Segoe UI Semibold", 16f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+                chf = new Font("Segoe UI Semibold", 13.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+                f = new Font("Segoe UI", 14.7f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+                sf = new Font("Segoe UI", 14.7f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+                bigf = new Font("Segoe UI", 21.5f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
+                usf = new Font("Segoe UI", 12.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+                text = Palette.Text(dark); muted = Palette.Muted(dark);
+                tb = new SolidBrush(text); mb = new SolidBrush(muted);
+                one = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter, LineAlignment = StringAlignment.Center };
+                far = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
+                mid = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            }
+            public void Dispose()
+            {
+                foreach (IDisposable d in new IDisposable[] { tf, nf, chf, f, sf, bigf, usf, tb, mb, one, far, mid }) d.Dispose();
+            }
+        }
+
+        // ------------------------------------------------ the hover card's size rule (DESIGN.md)
+        // Half the monitor's work area wide, at least MinCardW DIP, never wider than the work area less EdgeGap DIP a side;
+        // up to 90% of the work area tall; 2 columns of machine tiles from TwoColumnW DIP, 3 above ThreeColumnW DIP.
+        public const float MinCardW = 600, EdgeGap = 12, TwoColumnW = 760, ThreeColumnW = 1600;
+
+        // The card's width in pixels for a work area workPx pixels wide at scale sc (the DPI factor).
+        public static int CardWidth(int workPx, float sc)
+        {
+            float w = Math.Max(workPx * 0.5f, MinCardW * sc);
+            w = Math.Min(w, workPx - 2 * EdgeGap * sc);
+            return Math.Max(1, (int)Math.Floor(w));
+        }
+
+        // The card's height cap in pixels for a work area workPx pixels tall.
+        public static int CardMaxHeight(int workPx, float sc)
+        {
+            return Math.Min(workPx, Math.Max((int)(300 * sc), (int)(workPx * 0.9)));
+        }
+
+        public static int Columns(int cardPx, float sc)
+        {
+            float dip = cardPx / sc;
+            return dip > ThreeColumnW ? 3 : dip >= TwoColumnW ? 2 : 1;
+        }
 
         static void Fill(Graphics g, Color c, RectangleF r, float rad) { using (GraphicsPath p = Round(r, rad)) using (SolidBrush b = new SolidBrush(c)) g.FillPath(b, p); }
         static void Outline(Graphics g, Color c, RectangleF r, float rad, float width) { using (GraphicsPath p = Round(r, rad)) using (Pen pen = new Pen(c, width)) g.DrawPath(pen, p); }
@@ -2692,53 +2791,76 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // notice: a line above the details button, e.g. "Alerts snoozed until today 21:30" (empty = none).
         public static List<Row> CardRows(Snapshot s, int cap, bool pinned, int focus, bool checking, DateTimeOffset now, string notice)
         {
+            int[] caps = new int[s.Machines.Count];
+            for (int i = 0; i < caps.Length; i++) caps[i] = cap;
+            return CardRows(s, caps, false, pinned, focus, checking, now, notice);
+        }
+
+        // The hover card: the header's totals, then 1 tile per machine (between its tstart and tend rows), each with its
+        // state first, then hardware, every disk, Docker, CI runners, claude -p runs, the Claude Code limits and every
+        // session with its plan step. caps: how many sessions each tile lists (the rest as "+N more", only on a short
+        // screen); lean: leave out the secondary lines (busy runner names). focus: the machine under the pointer, marked.
+        public static List<Row> CardRows(Snapshot s, int[] caps, bool lean, bool pinned, int focus, bool checking, DateTimeOffset now, string notice)
+        {
+            return CardRows(s, caps, lean, null, pinned, focus, checking, now, notice);
+        }
+
+        // bare: the tiles drawn short on a short screen, keeping only their verdict, problems and sessions
+        // (null: none).
+        public static List<Row> CardRows(Snapshot s, int[] caps, bool lean, bool[] bare, bool pinned, int focus, bool checking, DateTimeOffset now, string notice)
+        {
             List<Row> rows = new List<Row>();
-            int work = 0, idle = 0, off = 0;
-            foreach (Machine m in s.Machines) { if (m.Level == "green") work++; else if (m.Level == "yellow") idle++; else off++; }
+            Row title = new Row("title", "Machines", ""); title.Level = "chips";
             List<string> sum = new List<string>();
-            if (work > 0) sum.Add(work + " working"); if (idle > 0) sum.Add(idle + " idle"); if (off > 0) sum.Add(off + " offline");
-            rows.Add(new Row("title", "Machines", string.Join(" · ", sum.ToArray())));
-            rows.Add(new Row("strip", "", ""));
+            foreach (string[] c in Totals(s)) { title.Cells.Add(c); sum.Add(c[1]); }
+            title.Right = string.Join(" · ", sum.ToArray());
+            rows.Add(title);
             for (int mi = 0; mi < s.Machines.Count; mi++)
             {
                 Machine m = s.Machines[mi];
-                bool off2 = m.Level == "red";
-                rows.Add(new Row("gap", "", ""));
-                Row ts = new Row("tstart", "", ""); ts.Level = m.Level; ts.M = m; rows.Add(ts);
-                Row head = new Row("head", m.Name, m.State); head.Sub = m.Os + (m.Kind == "local" ? " · this PC" : "") + (m.Hb && PowerAndUptime(m).Length > 0 ? " · " + PowerAndUptime(m) : ""); head.Level = m.Level; head.M = m; rows.Add(head);
-                // Problems first: they are what needs acting on, and the colour does not show them.
-                foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = m.Level == "red" ? "red" : "yellow"; rows.Add(w); }
-                if (focus >= 0 && mi != focus)
-                {
-                    // Out of focus: just its freshest session, so one glance still shows what every machine is on.
-                    if (m.Sessions.Count > 0)
-                    {
-                        SessionInfo f = m.Sessions[0];
-                        foreach (SessionInfo x in m.Sessions) if (x.AgeMinutes < f.AgeMinutes) f = x;
-                        Row one = new Row("sess", f.Project + (f.Title.Length > 0 ? " · " + f.Title : "") + (f.Entry.StartsWith("sdk", StringComparison.Ordinal) ? " (automated)" : ""),
-                            (m.Sessions.Count > 1 ? "+" + (m.Sessions.Count - 1).ToString(CultureInfo.InvariantCulture) + " more · " : "") + Age(f.AgeMinutes));
-                        one.Level = f.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow"; rows.Add(one);
-                    }
-                    rows.Add(new Row("tend", "", ""));
-                    continue;
-                }
-                if (m.Hb) { Row mr = new Row("meter", "", ""); mr.M = m; mr.Muted = off2; rows.Add(mr); }
+                bool off = m.Level == "red";
+                int cap = mi < caps.Length ? caps[mi] : 99;
+                Row ts = new Row("tstart", "", ""); ts.Level = m.Level; ts.M = m; ts.Muted = mi == focus; rows.Add(ts);
+                // The verdict first: name and state chip; then what it is and when it was seen.
+                string word = m.State, seen = "";
+                int dot = m.State.IndexOf(" · ", StringComparison.Ordinal);
+                if (dot > 0) { word = m.State.Substring(0, dot); seen = m.State.Substring(dot + 3); }
+                Row head = new Row("head", m.Name, word); head.Level = m.Level; head.M = m; rows.Add(head);
+                List<string> sub = new List<string>();
+                if (m.Os.Length > 0) sub.Add(m.Os);
+                if (seen.Length > 0) sub.Add(seen);   // before power and uptime: a narrow tile cuts the end of the line
+                if (m.Kind == "local") sub.Add("this PC");
+                if (m.Hb && PowerAndUptime(m).Length > 0) sub.Add(PowerAndUptime(m));
+                bool full = bare == null || mi >= bare.Length || !bare[mi];
+                Row sr = new Row("text", string.Join(" · ", sub.ToArray()), ""); sr.Muted = true; if (full) rows.Add(sr);
+                // Problems next: they are what needs acting on.
+                foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = off ? "red" : "yellow"; rows.Add(w); }
+                if (!full) { }
+                else if (m.Hb) { Row gr = Gauges(m, off); if (gr.Cells.Count > 0) rows.Add(gr); }
                 else { Row hw = new Row("text", Hardware(m), ""); hw.Muted = true; rows.Add(hw); }
-                Row cl = new Row("text", ClaudeLine(m), ""); cl.Muted = off2; rows.Add(cl);
+                // Offline with nothing known about Docker, CI or claude -p: the panels would only say "unknown", so they go.
+                Row facts = Facts(m, off);
+                bool anyFact = false;
+                foreach (string[] c in facts.Cells) if (c[2] != "muted" || c[1] == "not installed" || c[1] == "none") anyFact = true;
+                if (full && (!off || anyFact && m.Hb)) rows.Add(facts);
+                Row lim = full ? Limits(m, off) : null;
+                if (lim != null) rows.Add(lim);
+                // Every session with its plan step; cut only when the screen is too short for all of them.
+                bool known = m.ProbeOk == true;
+                // claude -p runs are sessions without a window: counted on the same line.
+                string runs = known && m.Headless.HasValue && m.Headless.Value > 0 ? " · " + N(m.Headless.Value, "claude -p run", "claude -p runs") : "";
+                rows.Add(new Row("sect", "Sessions", !known ? "unknown while offline" : (m.Sessions.Count == 0 ? (runs.Length > 0 ? "no windows" : "none in the last 15 min") : m.Sessions.Count.ToString(CultureInfo.InvariantCulture) + " active") + runs));
                 for (int i = 0; i < m.Sessions.Count && i < cap; i++)
                 {
                     SessionInfo x = m.Sessions[i];
-                    string left = x.Project + (x.Title.Length > 0 ? " · " + x.Title : "") + (x.Entry.StartsWith("sdk", StringComparison.Ordinal) ? " (automated)" : "");
-                    Row sr = new Row("sess", left, (x.Agents > 0 ? "+" + N(x.Agents, "agent", "agents") + " · " : "") + Age(x.AgeMinutes));
-                    sr.Level = x.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow"; rows.Add(sr);
+                    Row se = new Row("sess", SessionLabel(x), (x.Agents > 0 ? "+" + N(x.Agents, "agent", "agents") + " · " : "") + Age(x.AgeMinutes));
+                    se.Level = x.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow"; rows.Add(se);
                     if (x.HasPlan) { Row st = new Row("step", x.Step, x.Done + "/" + x.Total + " done"); st.Muted = true; st.Done = x.Done; st.Total = x.Total; rows.Add(st); }
                 }
-                if (m.Sessions.Count > cap) { Row more = new Row("sess", "+" + N(m.Sessions.Count - cap, "more session", "more sessions"), ""); more.Muted = true; rows.Add(more); }
-                Row gh = new Row("text", GhLine(m), ""); gh.Muted = off2; rows.Add(gh);
-                if (m.CiBusyNames.Count > 0) { Row ci = new Row("text", "Busy runners: " + string.Join(", ", m.CiBusyNames.ToArray()), ""); ci.Muted = true; rows.Add(ci); }
+                if (m.Sessions.Count > cap) { Row more = new Row("sess", "+" + (m.Sessions.Count - cap).ToString(CultureInfo.InvariantCulture) + " more", ""); more.Muted = true; rows.Add(more); }
+                if (!lean && m.CiBusyNames.Count > 0) { Row ci = new Row("text", "Busy runners: " + string.Join(", ", m.CiBusyNames.ToArray()), ""); ci.Muted = true; rows.Add(ci); }
                 rows.Add(new Row("tend", "", ""));
             }
-            rows.Add(new Row("gap", "", ""));
             if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer") + "): hardware may be out of date", ""); a.Level = "yellow"; rows.Add(a); }
             if (s.ConfigError.Length > 0) { Row a = new Row("alert", s.ConfigError, ""); a.Level = "yellow"; rows.Add(a); }
             if (!string.IsNullOrEmpty(notice)) { Row nr = new Row("text", notice, ""); nr.Muted = true; rows.Add(nr); }
@@ -2749,6 +2871,98 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 + (pinned ? " · pinned" : focus >= 0 ? " · point at a machine · click to pin" : " · click to pin") + " · right-click for the menu";
             rows.Add(new Row("foot", foot, ""));
             return rows;
+        }
+
+        // The header's totals, each { kind, text, level }: machines per state, CI runners online, sessions and claude -p runs.
+        public static List<string[]> Totals(Snapshot s)
+        {
+            List<string[]> l = new List<string[]>();
+            int work = 0, idle = 0, off = 0, on = 0, tot = 0, sess = 0, heads = 0; bool ci = false;
+            foreach (Machine m in s.Machines)
+            {
+                if (m.Level == "green") work++; else if (m.Level == "yellow") idle++; else off++;
+                if (m.CiKnown) { ci = true; on += m.CiOnline; tot += m.CiTotal; }
+                sess += m.Sessions.Count; heads += m.Headless ?? 0;
+            }
+            if (work > 0) l.Add(new string[] { "working", work + " working", "green" });
+            if (idle > 0) l.Add(new string[] { "idle", idle + " idle", "yellow" });
+            if (off > 0) l.Add(new string[] { "offline", off + " offline", "red" });
+            if (ci && tot > 0) l.Add(new string[] { "runners", on + "/" + tot + " runners online", on == tot ? "green" : on == 0 ? "red" : "yellow" });
+            l.Add(new string[] { "sessions", N(sess, "session", "sessions") + " running", sess > 0 ? "green" : "muted" });
+            if (heads > 0) l.Add(new string[] { "runs", N(heads, "claude -p run", "claude -p runs"), "green" });
+            return l;
+        }
+
+        // The hardware gauges: CPU, RAM and every disk (the heartbeat has no GPU or temperature). Each cell is
+        // { label, value, level, suffix }, yellow from the full threshold (RAM and disks; CPU load is never a problem).
+        static Row Gauges(Machine m, bool off)
+        {
+            Row r = new Row("bars", "", ""); r.Muted = off; r.M = m;
+            List<string> txt = new List<string>();
+            Action<string, double?, string, string> add = delegate(string label, double? pct, string value, string suffix)
+            {
+                string lv = pct.HasValue && pct.Value >= Rules.FullPercent && label != "CPU" ? "yellow" : "";
+                r.Cells.Add(new string[] { label, value, lv, suffix }); r.Pcts.Add(pct);
+                txt.Add(label + " " + value + suffix);
+            };
+            if (m.Cpu.HasValue) add("CPU", m.Cpu.Value, Rules.Pct(m.Cpu.Value), "");
+            double? mem = Rules.MemPercent(m);
+            if (mem.HasValue) add("RAM", mem.Value, Rules.Pct(mem.Value), m.MemTotal.HasValue ? " of " + Gb(m.MemTotal.Value) : "");
+            else if (m.MemTotal.HasValue) add("RAM", null, Gb(m.MemTotal.Value), "");
+            for (int i = 0; i < m.Disks.Count; i++)
+            {
+                double v = m.Disks[i][0] / m.Disks[i][1] * 100;
+                add(m.Disks.Count == 1 ? "Disk" : "Disk " + (i + 1).ToString(CultureInfo.InvariantCulture), v, Rules.Pct(v), " of " + Gb(m.Disks[i][1]));
+            }
+            r.Left = string.Join(" · ", txt.ToArray());
+            return r;
+        }
+
+        // Docker and CI runners as labelled values, coloured by state; each cell { label, value, level }.
+        static Row Facts(Machine m, bool off)
+        {
+            Row r = new Row("kv", "", ""); r.Muted = off; r.M = m;
+            string dv, dl = "muted";
+            if (!m.Hb || m.DockerState.Length == 0) dv = "unknown";
+            else if (m.DockerState == "not_installed") dv = "not installed";
+            else if (m.DockerState != "running") { dv = m.DockerState.Replace('_', ' '); dl = "yellow"; }
+            else
+            {
+                int down = m.DockerRunners - m.DockerRunnersUp;
+                dv = (m.Containers.HasValue ? m.Containers.Value + " up" : "running") + (m.DockerRunners > 0 && down > 0 ? " · " + down + " runner" + (down == 1 ? "" : "s") + " down" : "");
+                dl = m.DockerRunners > 0 && down > 0 ? "yellow" : "green";
+            }
+            r.Cells.Add(new string[] { "Docker", dv, dl });
+            string cv, cl = "muted";
+            if (!m.CiKnown) cv = "unknown";
+            else if (m.CiTotal == 0) cv = "none";
+            else { cv = m.CiOnline + "/" + m.CiTotal + " up · " + m.CiBusy + " busy"; cl = m.CiOnline == m.CiTotal ? "green" : m.CiOnline == 0 ? "red" : "yellow"; }
+            r.Cells.Add(new string[] { "CI", cv, cl });
+            List<string> txt = new List<string>();
+            foreach (string[] c in r.Cells) txt.Add(c[0] + ": " + c[1]);
+            r.Left = string.Join(" · ", txt.ToArray());
+            return r;
+        }
+
+        // The machine's Claude Code 5-hour and weekly limits; each cell { name, used, level, resets, used percent }.
+        // Null for an offline machine with no reading; a muted line while the first reading is pending or failed.
+        static Row Limits(Machine m, bool off)
+        {
+            UsageInfo u = m.Usage;
+            if (u == null || !u.Ok)
+            {
+                if (off) return null;
+                Row t = new Row("text", u == null ? "Claude limits: checking…" : "Claude limits: not read", ""); t.Muted = true;
+                return t;
+            }
+            Row r = new Row("lims", "", ""); r.Muted = off; r.M = m;
+            double se = u.Session ?? 0;
+            r.Cells.Add(new string[] { "5-hour", Pct(se), UsageInfo.Level(se), u.Session.HasValue ? (u.SessionReset.Length > 0 ? "resets " + u.SessionReset : "") : "nothing used yet", se.ToString(CultureInfo.InvariantCulture) });
+            if (u.Week.HasValue) r.Cells.Add(new string[] { "Weekly", Pct(u.Week.Value), UsageInfo.Level(u.Week.Value), u.WeekReset.Length > 0 ? "resets " + u.WeekReset : "", u.Week.Value.ToString(CultureInfo.InvariantCulture) });
+            List<string> txt = new List<string>();
+            foreach (string[] c in r.Cells) txt.Add(c[0] + " " + c[1] + " used" + (c[3].Length > 0 ? " (" + c[3] + ")" : ""));
+            r.Left = string.Join(" · ", txt.ToArray());
+            return r;
         }
 
         // The footer adds how old the result is once it is this old (a round normally lands every minute or so; the menu sets how often).
@@ -2911,31 +3125,31 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             switch (kind)
             {
-                case "title": return R(28 * scale);
+                case "title": return R(34 * scale);
                 case "strip": return R(12 * scale);
                 case "gap": return R(5 * scale);
                 case "tstart": return R(4 * scale);
                 case "tend": return R(5 * scale);
-                case "head": return R(29 * scale);
-                case "meter": return R(20 * scale);
-                case "step": return R(19 * scale);
-                case "warn": return R(22 * scale);
-                case "alert": return R(28 * scale);
-                case "foot": return R(20 * scale);
-                case "sect": return R(25 * scale);
-                case "prompt": return R(36 * scale);
-                case "button": return R(38 * scale);
-                case "usage": return R(46 * scale);
-                case "acct": return R(30 * scale);
-                case "uptime": return R(46 * scale);
-                default: return R(20 * scale);
+                case "head": return R(32 * scale);
+                case "meter": return R(24 * scale);
+                case "step": return R(22 * scale);
+                case "warn": return R(26 * scale);
+                case "alert": return R(30 * scale);
+                case "foot": return R(22 * scale);
+                case "sect": return R(28 * scale);
+                case "prompt": return R(42 * scale);
+                case "button": return R(40 * scale);
+                case "usage": return R(48 * scale);
+                case "acct": return R(32 * scale);
+                case "uptime": return R(48 * scale);
+                default: return R(23 * scale);
             }
         }
 
         static void Callout(Graphics g, string level, RectangleF band, string text, Font f, StringFormat one, bool dark, float scale)
         {
             Color c = Palette.Dot(level);
-            Fill(g, Palette.Alpha(c, dark ? 30 : 24), band, 6 * scale);
+            Fill(g, Palette.Alpha(c, Palette.TextTint(dark)), band, 6 * scale);
             float d = 13 * scale, cx = band.X + 6 * scale, cy = band.Y + (band.Height - d) / 2;
             Fill(g, c, new RectangleF(cx, cy, d, d), d / 2);
             using (Font bf = new Font("Segoe UI", 10f * scale, FontStyle.Bold, GraphicsUnit.Pixel))
@@ -2944,6 +3158,22 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 g.DrawString("!", bf, wb, new RectangleF(cx - 2 * scale, cy - 0.5f * scale, d + 4 * scale, d + 1 * scale), mid);
             float tx = cx + d + 7 * scale;
             using (SolidBrush tb = new SolidBrush(Palette.Ink(level, dark))) g.DrawString(text, f, tb, new RectangleF(tx, band.Y, band.Right - tx - 6 * scale, band.Height), one);
+        }
+
+        // A total as a small coloured chip: the state mark, then the text in the state's ink. Working and idle are tinted,
+        // offline is an outline (the shape tells it apart, like the mark), the rest neutral or the link blue.
+        static void Chip(Graphics g, string text, string level, RectangleF r, Font f, bool dark, float scale)
+        {
+            float rad = r.Height / 2;
+            bool state = level == "green" || level == "yellow" || level == "red";
+            Color c = Palette.ChipColor(level, dark);
+            if (level == "red") { Fill(g, Palette.Alpha(c, dark ? 18 : 14), r, rad); Outline(g, Palette.Alpha(c, 200), RectangleF.Inflate(r, -0.6f * scale, -0.6f * scale), rad, 1.2f * scale); }
+            else Fill(g, Palette.Alpha(c, Palette.TextTint(dark)), r, rad);
+            float d = 8 * scale, tx = r.X + 10 * scale;
+            if (state) { Mark(g, level, new RectangleF(tx, r.Y + (r.Height - d) / 2, d, d), scale); tx += d + 6 * scale; }
+            using (SolidBrush b = new SolidBrush(Palette.Ink(level, dark)))
+            using (StringFormat one = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
+                g.DrawString(text, f, b, new RectangleF(tx, r.Y, r.Right - tx - 4 * scale, r.Height), one);
         }
 
         public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int maxHeight)
@@ -2963,18 +3193,312 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return Card(s, pinned, dark, scale, maxHeight, focus, checking, now, "", out button);
         }
 
+        // Without a work area: the laptop's half-screen width (768 DIP).
+        public const float DefaultCardW = 768;
+
         public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int maxHeight, int focus, bool checking, DateTimeOffset now, string notice, out Rectangle button)
         {
-            int w = R(640 * scale), pad = R(16 * scale);
-            List<Row> rows = null; int h = 0;
-            // One machine in full has room for every session it has; fall back to fewer when the screen is short.
-            foreach (int cap in focus >= 0 ? new int[] { 99, 12, 8, 6, 4, 3, 2, 1, 0 } : new int[] { 4, 3, 2, 1, 0 })
+            return Card(s, pinned, dark, scale, R(DefaultCardW * scale), maxHeight, focus, checking, now, notice, out button);
+        }
+
+        // width: the card's width in pixels (CardWidth of the work area); maxHeight: its height cap (CardMaxHeight).
+        public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int width, int maxHeight, int focus, bool checking, DateTimeOffset now, string notice, out Rectangle button)
+        {
+            CardFit fit = Fit(s, pinned, scale, width, maxHeight, focus, checking, now, notice);
+            return PaintGrid(s, fit, width, dark, scale, out button);
+        }
+
+        // How the card fits its screen: the rows, the spacing, each tile's session cap and the resulting size.
+        public sealed class CardFit
+        {
+            public List<Row> Rows; public bool Tight, Lean; public bool[] Bare; public int[] Caps; public int Height, Columns, Cut;
+        }
+
+        // The shrink ladder for a short screen: all sessions with normal spacing; then tighter spacing; then without the
+        // secondary lines; then the meters and panels go from tiles one at a time (offline first, then idle, never the
+        // machine in focus); only then fewer sessions, the machines out of focus first, each cut shown as "+N more".
+        public static CardFit Fit(Snapshot s, bool pinned, float scale, int width, int maxHeight, int focus, bool checking, DateTimeOffset now, string notice)
+        {
+            int n = s.Machines.Count;
+            List<int> shortFirst = new List<int>();
+            foreach (string lv in new string[] { "red", "yellow", "green" })
+                for (int i = 0; i < n; i++) if (i != focus && s.Machines[i].Level == lv) shortFirst.Add(i);
+            for (int i = 0; i < n; i++) if (i != focus && !shortFirst.Contains(i)) shortFirst.Add(i);
+            int all = shortFirst.Count;
+            List<int[]> steps = new List<int[]>();   // { tight, lean, cap of the others, cap of the focused machine, short tiles }
+            steps.Add(new int[] { 0, 0, 99, 99, 0 }); steps.Add(new int[] { 1, 0, 99, 99, 0 }); steps.Add(new int[] { 1, 1, 99, 99, 0 });
+            for (int k = 1; k <= all; k++) steps.Add(new int[] { 1, 1, 99, 99, k });
+            foreach (int c in new int[] { 8, 6, 4, 3, 2, 1, 0 }) steps.Add(new int[] { 1, 1, c, focus >= 0 ? 99 : c, all });
+            if (focus >= 0) foreach (int c in new int[] { 8, 6, 4, 3, 2, 1, 0 }) steps.Add(new int[] { 1, 1, 0, c, all });
+            CardFit fit = null;
+            foreach (int[] st in steps)
             {
-                rows = CardRows(s, cap, pinned, focus, checking, now, notice);
-                h = pad * 2; foreach (Row r in rows) h += Height(r.Kind, scale);
-                if (h <= maxHeight) break;
+                fit = new CardFit(); fit.Tight = st[0] == 1; fit.Lean = st[1] == 1;
+                fit.Caps = new int[n];
+                for (int i = 0; i < fit.Caps.Length; i++) fit.Caps[i] = i == focus ? st[3] : st[2];
+                fit.Bare = new bool[n];
+                for (int k = 0; k < st[4]; k++) fit.Bare[shortFirst[k]] = true;
+                fit.Rows = CardRows(s, fit.Caps, fit.Lean, fit.Bare, pinned, focus, checking, now, notice);
+                List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
+                Split(fit.Rows, top, tiles, bottom);
+                Grid g = Metrics(width, scale, fit.Tight);
+                fit.Columns = g.Cols;
+                fit.Height = (int)Math.Ceiling(Layout(top, tiles, bottom, width, scale, fit.Tight, g));
+                fit.Cut = 0;
+                for (int i = 0; i < s.Machines.Count; i++) fit.Cut += Math.Max(0, s.Machines[i].Sessions.Count - fit.Caps[i]);
+                if (fit.Height <= maxHeight) break;
             }
-            return Paint(s, rows, w, dark, scale, true, out button);
+            // Sessions were cut: give the room left back, 1 session at a time, the focused machine first.
+            if (fit.Cut > 0 && fit.Height <= maxHeight)
+            {
+                List<int> order = new List<int>();
+                if (focus >= 0 && focus < s.Machines.Count) order.Add(focus);
+                for (int i = 0; i < s.Machines.Count; i++) if (i != focus) order.Add(i);
+                bool grew = true;
+                while (grew)
+                {
+                    grew = false;
+                    foreach (int i in order)
+                    {
+                        if (fit.Caps[i] >= s.Machines[i].Sessions.Count) continue;
+                        int[] caps = (int[])fit.Caps.Clone(); caps[i]++;
+                        List<Row> rows = CardRows(s, caps, fit.Lean, fit.Bare, pinned, focus, checking, now, notice);
+                        List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
+                        Split(rows, top, tiles, bottom);
+                        int h = (int)Math.Ceiling(Layout(top, tiles, bottom, width, scale, fit.Tight, Metrics(width, scale, fit.Tight)));
+                        if (h > maxHeight) continue;
+                        fit.Caps = caps; fit.Rows = rows; fit.Height = h; fit.Cut--; grew = true;
+                    }
+                }
+            }
+            return fit;
+        }
+
+        // One machine's tile in the grid: its rows (without tstart/tend), where it is drawn and whether it is in focus.
+        sealed class Tile { public Machine M; public string Level = ""; public bool Focus; public List<Row> Rows = new List<Row>(); public RectangleF Rect; }
+
+        // The flat rows split into the rows above the tiles, the tiles and the rows below them (the grid sets the gaps).
+        static void Split(List<Row> rows, List<Row> top, List<Tile> tiles, List<Row> bottom)
+        {
+            Tile cur = null; bool any = false;
+            foreach (Row r in rows)
+            {
+                if (r.Kind == "tstart") { cur = new Tile(); cur.M = r.M; cur.Level = r.Level; cur.Focus = r.Muted; any = true; continue; }
+                if (r.Kind == "tend") { if (cur != null) tiles.Add(cur); cur = null; continue; }
+                if (cur != null) cur.Rows.Add(r);
+                else if (r.Kind == "gap" || r.Kind == "strip") continue;
+                else (any ? bottom : top).Add(r);
+            }
+        }
+
+        // The grid's spacing in pixels; tight is the short-screen spacing.
+        sealed class Grid { public int Cols; public float Pad, ColGap, RowGap, SecGap, TilePadT, TilePadB, TileW; }
+
+        static Grid Metrics(int w, float scale, bool tight)
+        {
+            Grid g = new Grid(); g.Cols = Columns(w, scale);
+            g.Pad = R(16 * scale); g.ColGap = (tight ? 10 : 14) * scale; g.RowGap = (tight ? 8 : 12) * scale; g.SecGap = (tight ? 8 : 12) * scale;
+            g.TilePadT = (tight ? 4 : 8) * scale; g.TilePadB = (tight ? 6 : 10) * scale;
+            g.TileW = (w - 2 * g.Pad - (g.Cols - 1) * g.ColGap) / g.Cols;
+            return g;
+        }
+
+        // The text span inside a tile: 12 DIP in from each edge.
+        static float Inner(Grid g, float scale) { return g.TileW - 24 * scale; }
+
+        static int PerLine(float span, float slot, int n) { return Math.Max(1, Math.Min(Math.Max(1, n), (int)(span / slot))); }
+        static int Lines(int n, int per) { return Math.Max(1, (n + per - 1) / per); }
+        const float GaugeSlot = 96, LimitsTwo = 300;
+
+        // A row's height in the grid: rows of cells wrap to the span's width.
+        static int RowH(Row r, float span, float scale, bool tight)
+        {
+            switch (r.Kind)
+            {
+                case "bars": return Lines(r.Cells.Count, PerLine(span + 16 * scale, GaugeSlot * scale, r.Cells.Count)) * R((tight ? 32 : 34) * scale);
+                case "kv": return KvLines(r.Cells, span, scale) * R(KvLineH(scale));
+                case "lims": return Lines(r.Cells.Count, span >= LimitsTwo * scale ? 2 : 1) * R((tight ? 44 : 50) * scale);
+                case "title": return R(36 * scale) + (r.Level == "chips" && !ChipsBeside(r, span, scale) ? ChipLines(r.Cells, span, scale) * R(32 * scale) : 0);
+                case "head": return R((tight ? 30 : 34) * scale);
+                case "sect": return R((tight ? 25 : 29) * scale);
+                default: return Height(r.Kind, scale);
+            }
+        }
+
+        // The header chips' width; they sit beside the title when they fit, else on a line of their own.
+        static int ChipLines(List<string[]> cells, float span, float scale)
+        {
+            int lines = 1; float x = 0;
+            using (Bitmap probe = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(probe))
+            using (Font chf = new Font("Segoe UI Semibold", 13.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            {
+                Setup(g);
+                foreach (string[] c in cells) { float cw = ChipW(g, c[1], chf, scale); if (x > 0 && x + cw > span) { lines++; x = 0; } x += cw + 8 * scale; }
+            }
+            return lines;
+        }
+        static float ChipsWidth(List<string[]> cells, float scale)
+        {
+            float x = 0;
+            using (Bitmap probe = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(probe))
+            using (Font chf = new Font("Segoe UI Semibold", 13.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            {
+                Setup(g);
+                foreach (string[] c in cells) x += ChipW(g, c[1], chf, scale) + 8 * scale;
+            }
+            return Math.Max(0, x - 8 * scale);
+        }
+        static float ChipW(Graphics g, string t, Font f, float scale) { return g.MeasureString(t, f).Width + 30 * scale; }
+
+        // The facts row: each panel is its label and value side by side; panels flow onto more lines when they don't fit.
+        static float KvLineH(float scale) { return 28 * scale; }
+        static float[] KvWidths(Graphics g, List<string[]> cells, Font lf, Font vf, float scale)
+        {
+            float[] ws = new float[cells.Count];
+            for (int i = 0; i < ws.Length; i++) ws[i] = g.MeasureString(cells[i][0], lf).Width + g.MeasureString(cells[i][1], vf).Width + 12 * scale;
+            return ws;
+        }
+        static int KvLines(List<string[]> cells, float span, float scale)
+        {
+            float[] ws;
+            using (Bitmap probe = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(probe))
+            using (Font lf = new Font("Segoe UI", 12.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font vf = new Font("Segoe UI Semibold", 13.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            { Setup(g); ws = KvWidths(g, cells, lf, vf, scale); }
+            int lines = 1; float x = 0, gap = 6 * scale, room = span + 8 * scale;
+            for (int i = 0; i < ws.Length; i++)
+            {
+                if (x > 0 && x + ws[i] > room) { lines++; x = 0; }
+                x += ws[i] + gap;
+            }
+            return lines;
+        }
+        static bool ChipsBeside(Row r, float span, float scale) { return ChipsWidth(r.Cells, scale) <= span - 130 * scale; }
+
+        // Which column each tile goes in, keeping the machines' order down each column: the split with the shortest
+        // tallest column (tried in full for up to 9 tiles, otherwise each tile into the shortest column).
+        internal static int[] Balance(float[] hs, int cols, float gap)
+        {
+            int n = hs.Length; int[] best = new int[n];
+            if (cols <= 1 || n == 0) return best;
+            if (n > 9)
+            {
+                float[] y = new float[cols];
+                for (int k = 0; k < n; k++) { int c = 0; for (int i = 1; i < cols; i++) if (y[i] < y[c] - 0.5f) c = i; best[k] = c; y[c] += hs[k] + gap; }
+                return best;
+            }
+            int total = 1; for (int k = 0; k < n; k++) total *= cols;
+            float bestH = float.MaxValue; int[] cur = new int[n];
+            for (int code = 0; code < total; code++)
+            {
+                int v = code; float[] y = new float[cols]; bool ok = cur.Length == n;
+                for (int k = 0; k < n; k++) { cur[k] = v % cols; v /= cols; y[cur[k]] += hs[k] + gap; }
+                // Columns fill from the left: no empty column before a used one, and machine 1 starts the first.
+                for (int i = 1; i < cols && ok; i++) if (y[i] > 0 && y[i - 1] == 0) ok = false;
+                if (!ok || cur[0] != 0) continue;
+                float h = 0; foreach (float c in y) h = Math.Max(h, c);
+                if (h < bestH - 0.5f) { bestH = h; Array.Copy(cur, best, n); }
+            }
+            return best;
+        }
+
+        // Places the tiles (balanced across the columns) and returns the card's height.
+        static float Layout(List<Row> top, List<Tile> tiles, List<Row> bottom, int w, float scale, bool tight, Grid g)
+        {
+            float span = w - 2 * g.Pad, y = g.Pad;
+            foreach (Row r in top) y += RowH(r, span, scale, tight);
+            y += g.SecGap;
+            float[] colY = new float[g.Cols];
+            for (int i = 0; i < g.Cols; i++) colY[i] = y;
+            float inner = Inner(g, scale);
+            float[] hs = new float[tiles.Count];
+            for (int k = 0; k < tiles.Count; k++)
+            {
+                hs[k] = g.TilePadT + g.TilePadB;
+                foreach (Row r in tiles[k].Rows) hs[k] += RowH(r, inner, scale, tight);
+            }
+            int[] col = Balance(hs, g.Cols, g.RowGap);
+            for (int k = 0; k < tiles.Count; k++)
+            {
+                int c = col[k];
+                tiles[k].Rect = new RectangleF(g.Pad + c * (g.TileW + g.ColGap), colY[c], g.TileW, hs[k]);
+                colY[c] += hs[k] + g.RowGap;
+            }
+            float end = y;
+            foreach (float v in colY) end = Math.Max(end, v);
+            if (tiles.Count > 0) end -= g.RowGap;
+            y = end + g.SecGap;
+            foreach (Row r in bottom) y += RowH(r, span, scale, tight);
+            return y + g.Pad;
+        }
+
+        // The hover card: a rounded panel with the family gradient, the header, the machine tiles in the grid and the foot.
+        static Bitmap PaintGrid(Snapshot s, CardFit fit, int w, bool dark, float scale, out Rectangle button)
+        {
+            List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
+            Split(fit.Rows, top, tiles, bottom);
+            Grid gr = Metrics(w, scale, fit.Tight);
+            int h = (int)Math.Ceiling(Layout(top, tiles, bottom, w, scale, fit.Tight, gr));
+            string accentLevel = "yellow";
+            foreach (Machine m in s.Machines) if (m.Level == "green") accentLevel = "green";
+            foreach (Machine m in s.Machines) if (m.Level == "red") accentLevel = "red";
+            Color accent = Palette.Dot(accentLevel);
+            float pad = gr.Pad, span = w - 2 * pad, badge = 24 * scale;
+            Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                Setup(g); g.Clear(Color.Transparent);
+                using (GraphicsPath p = Round(new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 12 * scale))
+                {
+                    using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, -1, w, h + 2), Palette.CardTop(dark), Palette.CardBottom(dark), LinearGradientMode.Vertical)) g.FillPath(br, p);
+                    g.SetClip(p);
+                    using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, w, R(70 * scale)), Color.FromArgb(dark ? 46 : 30, accent), Color.FromArgb(0, accent), LinearGradientMode.Vertical))
+                        g.FillRectangle(br, 0, 0, w, R(70 * scale));
+                    using (SolidBrush br = new SolidBrush(accent)) g.FillRectangle(br, 0, 0, w, R(3 * scale));
+                    g.ResetClip();
+                    using (Pen pen = new Pen(Palette.Edge(dark), 1f)) g.DrawPath(pen, p);
+                }
+                using (Ctx c = new Ctx(g, s, dark, scale))
+                {
+                    c.badge = badge;
+                    Action<Row, float, float, float, float> row = delegate(Row r, float x0, float x1, float y0, float rh)
+                    {
+                        c.cx = x0 + 12 * scale; c.right = x1 - 12 * scale;
+                        c.ind = r.Kind == "head" ? c.cx + badge + 10 * scale : c.cx + 2 * scale;
+                        DrawRow(c, r, y0, (int)rh);
+                    };
+                    c.w = w; c.pad = pad;
+                    float y = pad;
+                    foreach (Row r in top) { float rh = RowH(r, span, scale, fit.Tight); row(r, pad, w - pad, y, rh); y += rh; }
+                    float inner = Inner(gr, scale);
+                    foreach (Tile t in tiles)
+                    {
+                        RectangleF tr = t.Rect;
+                        Color sc = Palette.Dot(t.Level);
+                        using (GraphicsPath tp = Round(tr, 10 * scale))
+                        {
+                            using (SolidBrush br = new SolidBrush(Palette.Tile(dark))) g.FillPath(br, tp);
+                            g.SetClip(tp);
+                            // A soft wash of the state's colour across the tile's head, and the state rail on its left.
+                            float wash = Math.Min(tr.Height, 56 * scale);
+                            using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(tr.X, tr.Y - 1, tr.Width, wash + 2), Palette.Alpha(sc, dark ? 22 : 30), Palette.Alpha(sc, 0), LinearGradientMode.Vertical))
+                                g.FillRectangle(br, tr.X, tr.Y, tr.Width, wash);
+                            using (SolidBrush br = new SolidBrush(t.Level == "red" ? Palette.Alpha(sc, 170) : sc)) g.FillRectangle(br, tr.X, tr.Y, 4 * scale, tr.Height);
+                            g.ResetClip();
+                            if (t.Focus) using (Pen pen = new Pen(Palette.Alpha(Palette.Link(dark), 220), 1.6f * scale)) g.DrawPath(pen, tp);
+                            else using (Pen pen = new Pen(Palette.TileEdge(dark), 1f)) g.DrawPath(pen, tp);
+                        }
+                        float ty = tr.Y + gr.TilePadT;
+                        foreach (Row r in t.Rows) { float rh = RowH(r, inner, scale, fit.Tight); row(r, tr.X, tr.Right, ty, rh); ty += rh; }
+                    }
+                    float end = y + gr.SecGap;
+                    foreach (Tile t in tiles) end = Math.Max(end, t.Rect.Bottom + gr.SecGap);
+                    y = end;
+                    foreach (Row r in bottom) { float rh = RowH(r, span, scale, fit.Tight); row(r, pad, w - pad, y, rh); y += rh; }
+                    button = c.button;
+                }
+            }
+            return b;
         }
 
         // Draws rows on a card (framed: rounded with an edge, for the hover card) or a plain surface (the extended view).
@@ -2990,18 +3514,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Color text = Palette.Text(dark), muted = Palette.Muted(dark), accent = Palette.Dot(accentLevel);
             float tileL = pad, tileR = w - pad, cx = tileL + 12 * scale, badge = 24 * scale, ind = cx + badge + 10 * scale, right = tileR - 12 * scale;
             Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            using (Font tf = new Font("Segoe UI Semibold", 16f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (Font nf = new Font("Segoe UI Semibold", 14.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (Font chf = new Font("Segoe UI Semibold", 11.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (Font f = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (Font sf = new Font("Segoe UI", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (Font bigf = new Font("Segoe UI", 21.5f * scale, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (Font usf = new Font("Segoe UI", 10f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             using (Graphics g = Graphics.FromImage(b))
-            using (SolidBrush tb = new SolidBrush(text)) using (SolidBrush mb = new SolidBrush(muted))
-            using (StringFormat one = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter, LineAlignment = StringAlignment.Center })
-            using (StringFormat far = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
-            using (StringFormat mid = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 Setup(g); g.Clear(Color.Transparent);
                 using (GraphicsPath p = framed ? Round(new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 12 * scale) : new GraphicsPath())
@@ -3038,238 +3551,349 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     }
                 }
                 float y = pad;
-                foreach (Row r in rows)
+                using (Ctx c = new Ctx(g, s, dark, scale))
                 {
-                    int rh = Height(r.Kind, scale);
-                    switch (r.Kind)
-                    {
-                        case "title":
-                        {
-                            g.DrawString(r.Left, tf, tb, new RectangleF(pad, y, w * 0.4f, rh), one);
-                            // One count per state, each with its mark, right-aligned.
-                            float x = w - pad;
-                            string[] lv = new string[] { "red", "yellow", "green" };
-                            foreach (string l in lv)
-                            {
-                                int n = 0; foreach (Machine m in s.Machines) if (m.Level == l) n++;
-                                if (n == 0) continue;
-                                string t = n + " " + Rules.Word(l);
-                                float tw = g.MeasureString(t, f).Width;
-                                using (SolidBrush ib = new SolidBrush(l == "green" ? text : Palette.Ink(l, dark))) g.DrawString(t, f, ib, new RectangleF(x - tw, y, tw, rh), far);
-                                x -= tw + 1 * scale;
-                                Dot(g, l, x - 4 * scale, y + rh / 2f, 8 * scale, scale);
-                                x -= 18 * scale;
-                            }
-                            break;
-                        }
-                        case "strip":
-                        {
-                            // One segment per machine, in the pill's order: the fleet in one look.
-                            int n = s.Machines.Count; float gapx = 6 * scale, sw = (w - pad * 2 - gapx * (n - 1)) / n;
-                            for (int i = 0; i < n; i++)
-                                Mark(g, s.Machines[i].Level, new RectangleF(pad + i * (sw + gapx), y + 4 * scale, sw, 5 * scale), scale);
-                            break;
-                        }
-                        case "head":
-                        {
-                            Machine m = r.M;
-                            Badge(g, m, new RectangleF(cx, y + (rh - badge) / 2f, badge, badge), dark, scale);
-                            // Measured with the same (padded) format they are drawn with, so neither gets cut short.
-                            float nw = g.MeasureString(r.Left, nf).Width + 2;
-                            g.DrawString(r.Left, nf, tb, new RectangleF(ind - 2 * scale, y, nw, rh), one);
-                            // The state as a chip, with "seen ..." beside it.
-                            string st = r.Right, word = st, seen = "";
-                            int dot = st.IndexOf(" · ", StringComparison.Ordinal);
-                            if (dot > 0) { word = st.Substring(0, dot); seen = st.Substring(dot + 3); }
-                            word = word.Length > 0 ? char.ToUpper(word[0]) + word.Substring(1) : word;
-                            Color c = Palette.Dot(r.Level);
-                            float chw = g.MeasureString(word, chf).Width + 14 * scale, chh = 20 * scale;
-                            RectangleF chip = new RectangleF(right - chw, y + (rh - chh) / 2f, chw, chh);
-                            if (r.Level == "red") Outline(g, Palette.Alpha(c, 200), RectangleF.Inflate(chip, -0.6f * scale, -0.6f * scale), chh / 2, 1.2f * scale);
-                            else Fill(g, Palette.Alpha(c, Palette.Tint(r.Level, dark)), chip, chh / 2);
-                            using (SolidBrush cb = new SolidBrush(Palette.Ink(r.Level, dark))) g.DrawString(word, chf, cb, chip, mid);
-                            float sw2 = Math.Min(w * 0.3f, g.MeasureString(seen, sf).Width + 4 * scale);
-                            float sx2 = chip.X - 8 * scale - sw2;
-                            if (seen.Length > 0) g.DrawString(seen, sf, mb, new RectangleF(sx2, y, sw2, rh), far);
-                            float ox = ind - 2 * scale + nw + 4 * scale;
-                            g.DrawString(r.Sub, sf, mb, new RectangleF(ox, y + 1 * scale, Math.Max(0, sx2 - ox - 6 * scale), rh), one);
-                            break;
-                        }
-                        case "meter":
-                        {
-                            float x = ind;
-                            Color barC = r.Muted ? Palette.Alpha(muted, 150) : (dark ? Color.FromArgb(255, 148, 163, 184) : Color.FromArgb(255, 100, 116, 139));
-                            // Typographic measuring and drawing, so the label, bar and value sit at exact gaps.
-                            using (StringFormat typo = new StringFormat(StringFormat.GenericTypographic))
-                            {
-                                typo.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces; typo.LineAlignment = StringAlignment.Center;
-                                foreach (Meter mt in Meters(r.M))
-                                {
-                                    float lw = g.MeasureString(mt.Label, sf, PointF.Empty, typo).Width;
-                                    g.DrawString(mt.Label, sf, mb, new RectangleF(x, y, lw + 2, rh), typo);
-                                    x += lw + 6 * scale;
-                                    if (mt.Pct.HasValue)
-                                    {
-                                        float bw = 36 * scale, bh = 4 * scale, by = y + (rh - bh) / 2f + 0.5f * scale;
-                                        Fill(g, Palette.Track(dark), new RectangleF(x, by, bw, bh), bh / 2);
-                                        double v = Math.Max(0, Math.Min(100, mt.Pct.Value));
-                                        // Yellow at the problem threshold (RAM and disks; CPU load is never a problem).
-                                        Color fc = v >= Rules.FullPercent && mt.Label != "CPU" && !r.Muted ? Palette.Dot("yellow") : barC;
-                                        if (v > 0) Fill(g, fc, new RectangleF(x, by, Math.Max(bh, (float)(bw * v / 100)), bh), bh / 2);
-                                        x += bw + 6 * scale;
-                                    }
-                                    float vw = g.MeasureString(mt.Value, f, PointF.Empty, typo).Width;
-                                    g.DrawString(mt.Value, f, r.Muted ? mb : tb, new RectangleF(x, y, vw + 2, rh), typo);
-                                    x += vw;
-                                    if (mt.Suffix.Length > 0) { float xw = g.MeasureString(mt.Suffix, sf, PointF.Empty, typo).Width; g.DrawString(mt.Suffix, sf, mb, new RectangleF(x, y + 0.5f * scale, xw + 2, rh), typo); x += xw; }
-                                    x += 16 * scale;
-                                }
-                            }
-                            if (r.Right.Length > 0 && x < right) g.DrawString(r.Right, sf, mb, new RectangleF(x - 3 * scale, y + 0.5f * scale, right - x + 3 * scale, rh), one);
-                            break;
-                        }
-                        case "warn":
-                            Callout(g, r.Level, new RectangleF(ind - 6 * scale, y + 2 * scale, right - ind + 6 * scale, rh - 4 * scale), r.Left, f, one, dark, scale);
-                            break;
-                        case "alert":
-                            Callout(g, r.Level, new RectangleF(pad, y + 2 * scale, w - pad * 2, rh - 6 * scale), r.Left, f, one, dark, scale);
-                            break;
-                        case "foot":
-                        {
-                            float rw = g.MeasureString(r.Right, sf).Width + 4 * scale;
-                            g.DrawString(r.Left, sf, mb, new RectangleF(pad, y, w - pad * 2 - rw, rh), one);
-                            g.DrawString(r.Right, sf, mb, new RectangleF(w - pad - rw, y, rw, rh), far);
-                            break;
-                        }
-                        case "gap": case "tstart": case "tend":
-                            break;
-                        case "uptime":
-                        {
-                            double?[] d = r.Days; int n = d.Length;
-                            float gw = 3 * scale, bw = (right - ind - gw * (n - 1)) / n, top = y + 4 * scale, bh = rh - 21 * scale, bottom = top + bh;
-                            float rad = Math.Min(3 * scale, bw / 2);
-                            for (int i = 0; i < n; i++)
-                            {
-                                RectangleF tr = new RectangleF(ind + i * (bw + gw), top, bw, bh);
-                                Fill(g, Palette.Track(dark), tr, rad);
-                                if (!d[i].HasValue) continue;
-                                float fh = Math.Max(3 * scale, (float)(bh * Math.Max(0, Math.Min(1, d[i].Value))));
-                                Fill(g, Palette.Dot(UptimeLevel(d[i].Value)), new RectangleF(tr.X, bottom - fh, bw, fh), rad);
-                            }
-                            RectangleF lr = new RectangleF(ind, bottom + 2 * scale, right - ind, 15 * scale);
-                            g.DrawString(r.Left, usf, mb, lr, one);
-                            g.DrawString(r.Right, usf, mb, lr, far);
-                            break;
-                        }
-                        case "sect":
-                        {
-                            // A section label inside a machine's tile, with a hairline above it.
-                            using (Pen sp = new Pen(Palette.Sep(dark), 1f)) g.DrawLine(sp, ind, y + 4 * scale, right, y + 4 * scale);
-                            float lw = g.MeasureString(r.Left, chf).Width;
-                            g.DrawString(r.Left, chf, tb, new RectangleF(ind - 2 * scale, y + 5 * scale, lw + 2, rh - 5 * scale), one);
-                            if (r.Right.Length > 0) g.DrawString(r.Right, sf, mb, new RectangleF(ind + lw + 4 * scale, y + 5 * scale, Math.Max(0, right - ind - lw - 4 * scale), rh - 5 * scale), one);
-                            break;
-                        }
-                        case "acct":
-                        {
-                            // The signed-in Claude account: a small label, the e-mail large, the organization beside it.
-                            using (StringFormat typo = new StringFormat(StringFormat.GenericTypographic))
-                            {
-                                typo.FormatFlags |= StringFormatFlags.NoWrap; typo.LineAlignment = StringAlignment.Center; typo.Trimming = StringTrimming.EllipsisCharacter;
-                                float x = ind + 7 * scale, lw = g.MeasureString("Account", sf, PointF.Empty, typo).Width;
-                                g.DrawString("Account", sf, mb, new RectangleF(x, y, lw + 2, rh), typo);
-                                x += lw + 10 * scale;
-                                float ew = Math.Min(right - x, g.MeasureString(r.Left, nf, PointF.Empty, typo).Width + 2);
-                                g.DrawString(r.Left, nf, tb, new RectangleF(x, y, ew, rh), typo);
-                                x += ew + 5 * scale;
-                                if (r.Right.Length > 0 && x < right) g.DrawString("· " + r.Right, f, mb, new RectangleF(x, y, right - x, rh), typo);
-                            }
-                            break;
-                        }
-                        case "usage":
-                        {
-                            // A Claude Code limit as a tinted panel: name and reset time, a thick bar with marks at the
-                            // yellow (70%) and red (90%) thresholds, and the share used in large coloured digits.
-                            Color c = Palette.Dot(r.Level), ink = Palette.Ink(r.Level, dark);
-                            RectangleF pr = new RectangleF(ind - 6 * scale, y + 2 * scale, right - ind + 6 * scale, rh - 4 * scale);
-                            using (GraphicsPath pp = Round(pr, 8 * scale))
-                            {
-                                using (LinearGradientBrush br = new LinearGradientBrush(pr, Palette.Alpha(c, dark ? 70 : 52), Palette.Alpha(c, dark ? 18 : 12), LinearGradientMode.Horizontal)) g.FillPath(br, pp);
-                                g.SetClip(pp); using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, pr.X, pr.Y, 4 * scale, pr.Height); g.ResetClip();
-                                using (Pen pen = new Pen(Palette.Alpha(c, dark ? 120 : 110), 1.2f * scale)) g.DrawPath(pen, pp);
-                            }
-                            string name = r.Left, sub = "";
-                            int cut = r.Left.IndexOf(" · ", StringComparison.Ordinal);
-                            if (cut > 0) { name = r.Left.Substring(0, cut); sub = r.Left.Substring(cut + 3); if (sub.StartsWith("resets ")) sub = "Resets " + sub.Substring(7); }
-                            float lx = pr.X + 13 * scale, lw = 128 * scale;
-                            g.DrawString(name, chf, tb, new RectangleF(lx, pr.Y + 4 * scale, lw, pr.Height / 2f - 3 * scale), one);
-                            using (SolidBrush rb = new SolidBrush(Palette.Alpha(text, dark ? 190 : 170))) g.DrawString(sub, usf, rb, new RectangleF(lx, pr.Y + pr.Height / 2f, lw, pr.Height / 2f - 4 * scale), one);
-                            string pct = r.Right.EndsWith(" used") ? r.Right.Substring(0, r.Right.Length - 5) : r.Right;
-                            float pw = Math.Max(g.MeasureString("99%", bigf).Width, g.MeasureString(pct, bigf).Width + 2), px = pr.Right - 10 * scale - pw;
-                            using (SolidBrush ib = new SolidBrush(ink)) g.DrawString(pct, bigf, ib, new RectangleF(px, pr.Y, pw, pr.Height), far);
-                            float bx = lx + lw + 8 * scale, bw = px - 7 * scale - bx, bh = 11 * scale, by = pr.Y + (pr.Height - bh) / 2f;
-                            if (bw > 32 * scale)
-                            {
-                                RectangleF track = new RectangleF(bx, by, bw, bh);
-                                Fill(g, Palette.Track(dark), track, bh / 2);
-                                float frac = Math.Max(0, Math.Min(1, r.Done / (float)Math.Max(1, r.Total)));
-                                if (frac > 0)
-                                {
-                                    RectangleF fr = new RectangleF(bx, by, Math.Max(bh, bw * frac), bh);
-                                    using (GraphicsPath fp = Round(fr, bh / 2))
-                                    using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(bx - 1, by, bw + 2, bh), Palette.Alpha(c, 150), c, LinearGradientMode.Horizontal)) g.FillPath(br, fp);
-                                }
-                                using (Pen tick = new Pen(dark ? Color.FromArgb(150, 255, 255, 255) : Color.FromArgb(130, 0, 0, 0), 1.6f * scale))
-                                    foreach (float t in new float[] { 0.7f, 0.9f }) g.DrawLine(tick, bx + bw * t, by - 3 * scale, bx + bw * t, by + bh + 3 * scale);
-                            }
-                            break;
-                        }
-                        case "prompt":
-                        {
-                            // Up to 2 lines, cut with an ellipsis.
-                            float x = ind + 24 * scale;
-                            using (StringFormat two = new StringFormat() { Trimming = StringTrimming.EllipsisWord, LineAlignment = StringAlignment.Center })
-                                g.DrawString(r.Left, sf, mb, new RectangleF(x, y + 1 * scale, right - x, rh - 2 * scale), two);
-                            break;
-                        }
-                        case "button":
-                        {
-                            // The way into the extended view: a rounded button across the card's foot.
-                            float bh = 30 * scale, tw = g.MeasureString(r.Left, chf).Width, sw3 = g.MeasureString(r.Right, sf).Width;
-                            float bw = tw + sw3 + 40 * scale, bx = (w - bw) / 2, by = y + (rh - bh) / 2;
-                            RectangleF br2 = new RectangleF(bx, by, bw, bh);
-                            Fill(g, Palette.Tile(dark), br2, bh / 2);
-                            Outline(g, dark ? Color.FromArgb(90, 255, 255, 255) : Color.FromArgb(70, 0, 0, 0), br2, bh / 2, 1f);
-                            g.DrawString(r.Left, chf, tb, new RectangleF(bx + 16 * scale, by, tw + 4, bh), one);
-                            g.DrawString("· " + r.Right, sf, mb, new RectangleF(bx + 16 * scale + tw + 2 * scale, by, sw3 + 16 * scale, bh), one);
-                            button = Rectangle.Round(br2);
-                            break;
-                        }
-                        default:
-                        {
-                            float x = r.Kind == "sess" ? ind + 12 * scale : r.Kind == "step" ? ind + 24 * scale : ind;
-                            Font font = r.Kind == "step" ? sf : f;
-                            float bar = r.Kind == "step" && r.Total > 0 ? 36 * scale : 0;
-                            float rw = r.Right.Length > 0 ? Math.Min((right - ind) * 0.34f, g.MeasureString(r.Right, sf).Width + 4 * scale) : 0;
-                            if (r.Kind == "sess" && r.Level.Length > 0) Dot(g, r.Level, x - 8 * scale, y + rh / 2f, 6 * scale, scale);
-                            string left = r.Kind == "step" && r.Right.Length > 0 ? "→ " + r.Left : r.Left;
-                            g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y, right - rw - bar - x - (bar > 0 ? 8 * scale : 0), rh), one);
-                            if (rw > 0) g.DrawString(r.Right, sf, mb, new RectangleF(right - rw, y, rw, rh), far);
-                            if (bar > 0)
-                            {
-                                // The task list's progress as a bar before its "k/n done".
-                                float bh = 4 * scale, bx = right - rw - bar - 4 * scale, by = y + (rh - bh) / 2f;
-                                Fill(g, Palette.Track(dark), new RectangleF(bx, by, bar, bh), bh / 2);
-                                float frac = Math.Max(0, Math.Min(1, r.Done / (float)r.Total));
-                                if (frac > 0) Fill(g, Palette.Dot("green"), new RectangleF(bx, by, Math.Max(bh, bar * frac), bh), bh / 2);
-                            }
-                            break;
-                        }
-                    }
-                    y += rh;
+                    c.w = w; c.pad = pad; c.cx = cx; c.ind = ind; c.right = right; c.badge = badge;
+                    foreach (Row r in rows) { int rh = Height(r.Kind, scale); DrawRow(c, r, y, rh); y += rh; }
+                    button = c.button;
                 }
             }
             return b;
+        }
+
+        // One row, drawn between the surface's edges in c (the card, or a machine tile in the hover card's grid).
+        static void DrawRow(Ctx k, Row r, float y, int rh)
+        {
+            Graphics g = k.g; Snapshot s = k.s; bool dark = k.dark; float scale = k.scale;
+            float w = k.w, pad = k.pad, cx = k.cx, ind = k.ind, right = k.right, badge = k.badge;
+            Font tf = k.tf, nf = k.nf, chf = k.chf, f = k.f, sf = k.sf, bigf = k.bigf, usf = k.usf;
+            SolidBrush tb = k.tb, mb = k.mb; StringFormat one = k.one, far = k.far, mid = k.mid;
+            Color text = k.text, muted = k.muted;
+            switch (r.Kind)
+            {
+                case "title":
+                {
+                    if (r.Level == "chips")
+                    {
+                        // The hover card: the title, then its totals as coloured chips, beside it when they fit.
+                        int line = R(36 * scale);
+                        g.DrawString(r.Left, tf, tb, new RectangleF(pad, y, w - pad * 2, line), one);
+                        float cw = 0; List<float> ws = new List<float>();
+                        foreach (string[] c0 in r.Cells) { float x0 = ChipW(g, c0[1], chf, scale); ws.Add(x0); cw += x0 + 8 * scale; }
+                        cw = Math.Max(0, cw - 8 * scale);
+                        bool beside = rh < line + R(16 * scale);
+                        float cx2 = beside ? w - pad - cw : pad, cy = beside ? y + (line - 24 * scale) / 2f : y + line + 2 * scale;
+                        for (int i = 0; i < r.Cells.Count; i++)
+                        {
+                            // Below the title the chips wrap onto more lines on a narrow card.
+                            if (!beside && cx2 > pad && cx2 + ws[i] > w - pad) { cx2 = pad; cy += R(32 * scale); }
+                            Chip(g, r.Cells[i][1], r.Cells[i][2], new RectangleF(cx2, cy, Math.Min(ws[i], w - pad - cx2), 24 * scale), chf, dark, scale);
+                            cx2 += ws[i] + 8 * scale;
+                        }
+                        break;
+                    }
+                    g.DrawString(r.Left, tf, tb, new RectangleF(pad, y, w * 0.4f, rh), one);
+                    // One count per state, each with its mark, right-aligned.
+                    float x = w - pad;
+                    string[] lv = new string[] { "red", "yellow", "green" };
+                    foreach (string l in lv)
+                    {
+                        int n = 0; foreach (Machine m in s.Machines) if (m.Level == l) n++;
+                        if (n == 0) continue;
+                        string t = n + " " + Rules.Word(l);
+                        float tw = g.MeasureString(t, f).Width;
+                        using (SolidBrush ib = new SolidBrush(l == "green" ? text : Palette.Ink(l, dark))) g.DrawString(t, f, ib, new RectangleF(x - tw, y, tw, rh), far);
+                        x -= tw + 1 * scale;
+                        Dot(g, l, x - 4 * scale, y + rh / 2f, 8 * scale, scale);
+                        x -= 18 * scale;
+                    }
+                    break;
+                }
+                case "strip":
+                {
+                    // One segment per machine, in the pill's order: the fleet in one look.
+                    int n = s.Machines.Count; float gapx = 6 * scale, sw = (w - pad * 2 - gapx * (n - 1)) / n;
+                    for (int i = 0; i < n; i++)
+                        Mark(g, s.Machines[i].Level, new RectangleF(pad + i * (sw + gapx), y + 4 * scale, sw, 5 * scale), scale);
+                    break;
+                }
+                case "head":
+                {
+                    Machine m = r.M;
+                    Badge(g, m, new RectangleF(cx, y + (rh - badge) / 2f, badge, badge), dark, scale);
+                    // Measured with the same (padded) format they are drawn with, so neither gets cut short.
+                    float nw = g.MeasureString(r.Left, nf).Width + 2;
+                    g.DrawString(r.Left, nf, tb, new RectangleF(ind - 2 * scale, y, nw, rh), one);
+                    // The state as a chip, with "seen ..." beside it.
+                    string st = r.Right, word = st, seen = "";
+                    int dot = st.IndexOf(" · ", StringComparison.Ordinal);
+                    if (dot > 0) { word = st.Substring(0, dot); seen = st.Substring(dot + 3); }
+                    word = word.Length > 0 ? char.ToUpper(word[0]) + word.Substring(1) : word;
+                    Color c = Palette.Dot(r.Level);
+                    float chw = g.MeasureString(word, chf).Width + 14 * scale, chh = 20 * scale;
+                    RectangleF chip = new RectangleF(right - chw, y + (rh - chh) / 2f, chw, chh);
+                    if (r.Level == "red") Outline(g, Palette.Alpha(c, 200), RectangleF.Inflate(chip, -0.6f * scale, -0.6f * scale), chh / 2, 1.2f * scale);
+                    else Fill(g, Palette.Alpha(c, Palette.TextTint(dark)), chip, chh / 2);
+                    using (SolidBrush cb = new SolidBrush(Palette.Ink(r.Level, dark))) g.DrawString(word, chf, cb, chip, mid);
+                    float sw2 = Math.Min(w * 0.3f, g.MeasureString(seen, sf).Width + 4 * scale);
+                    float sx2 = chip.X - 8 * scale - sw2;
+                    if (seen.Length > 0) g.DrawString(seen, sf, mb, new RectangleF(sx2, y, sw2, rh), far);
+                    float ox = ind - 2 * scale + nw + 4 * scale;
+                    g.DrawString(r.Sub, sf, mb, new RectangleF(ox, y + 1 * scale, Math.Max(0, sx2 - ox - 6 * scale), rh), one);
+                    break;
+                }
+                case "meter":
+                {
+                    float x = ind;
+                    Color barC = r.Muted ? Palette.Alpha(muted, 150) : (dark ? Color.FromArgb(255, 148, 163, 184) : Color.FromArgb(255, 100, 116, 139));
+                    // Typographic measuring and drawing, so the label, bar and value sit at exact gaps.
+                    using (StringFormat typo = new StringFormat(StringFormat.GenericTypographic))
+                    {
+                        typo.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces; typo.LineAlignment = StringAlignment.Center;
+                        foreach (Meter mt in Meters(r.M))
+                        {
+                            float lw = g.MeasureString(mt.Label, sf, PointF.Empty, typo).Width;
+                            g.DrawString(mt.Label, sf, mb, new RectangleF(x, y, lw + 2, rh), typo);
+                            x += lw + 6 * scale;
+                            if (mt.Pct.HasValue)
+                            {
+                                float bw = 36 * scale, bh = 4 * scale, by = y + (rh - bh) / 2f + 0.5f * scale;
+                                Fill(g, Palette.Track(dark), new RectangleF(x, by, bw, bh), bh / 2);
+                                double v = Math.Max(0, Math.Min(100, mt.Pct.Value));
+                                // Yellow at the problem threshold (RAM and disks; CPU load is never a problem).
+                                Color fc = v >= Rules.FullPercent && mt.Label != "CPU" && !r.Muted ? Palette.Dot("yellow") : barC;
+                                if (v > 0) Fill(g, fc, new RectangleF(x, by, Math.Max(bh, (float)(bw * v / 100)), bh), bh / 2);
+                                x += bw + 6 * scale;
+                            }
+                            float vw = g.MeasureString(mt.Value, f, PointF.Empty, typo).Width;
+                            g.DrawString(mt.Value, f, r.Muted ? mb : tb, new RectangleF(x, y, vw + 2, rh), typo);
+                            x += vw;
+                            if (mt.Suffix.Length > 0) { float xw = g.MeasureString(mt.Suffix, sf, PointF.Empty, typo).Width; g.DrawString(mt.Suffix, sf, mb, new RectangleF(x, y + 0.5f * scale, xw + 2, rh), typo); x += xw; }
+                            x += 16 * scale;
+                        }
+                    }
+                    if (r.Right.Length > 0 && x < right) g.DrawString(r.Right, sf, mb, new RectangleF(x - 3 * scale, y + 0.5f * scale, right - x + 3 * scale, rh), one);
+                    break;
+                }
+                case "warn":
+                    Callout(g, r.Level, new RectangleF(ind - 6 * scale, y + 2 * scale, right - ind + 6 * scale, rh - 4 * scale), r.Left, f, one, dark, scale);
+                    break;
+                case "alert":
+                    Callout(g, r.Level, new RectangleF(pad, y + 2 * scale, w - pad * 2, rh - 6 * scale), r.Left, f, one, dark, scale);
+                    break;
+                case "foot":
+                {
+                    float rw = g.MeasureString(r.Right, sf).Width + 4 * scale;
+                    g.DrawString(r.Left, sf, mb, new RectangleF(pad, y, w - pad * 2 - rw, rh), one);
+                    g.DrawString(r.Right, sf, mb, new RectangleF(w - pad - rw, y, rw, rh), far);
+                    break;
+                }
+                case "bars":
+                {
+                    // Hardware meters, as many to a line as fit: the label and value over a bar in the metric's colour
+                    // (yellow from the full threshold, grey when offline).
+                    int n = r.Cells.Count, per = PerLine(right - ind + 16 * scale, GaugeSlot * scale, n);
+                    float gapx = 16 * scale, slot = (right - ind - gapx * (per - 1)) / per, lh = rh / (float)Lines(n, per);
+                    for (int i = 0; i < n; i++)
+                    {
+                        string[] c0 = r.Cells[i];
+                        float x = ind + (i % per) * (slot + gapx), ly = y + (i / per) * lh;
+                        float vw = g.MeasureString(c0[1], f).Width, xw = c0[3].Length > 0 ? g.MeasureString(c0[3], usf).Width : 0;
+                        float lw = g.MeasureString(c0[0], sf).Width;
+                        if (lw + vw + xw > slot + 4 * scale) xw = 0;   // no room: the total goes first
+                        float th = lh - 9 * scale;
+                        g.DrawString(c0[0], sf, mb, new RectangleF(x - 2 * scale, ly, Math.Max(1, slot - vw - xw + 4 * scale), th), one);
+                        using (SolidBrush vb = new SolidBrush(r.Muted ? muted : c0[2] == "yellow" ? Palette.Ink("yellow", dark) : text))
+                            g.DrawString(c0[1], f, vb, new RectangleF(x + slot - vw - xw - 2 * scale, ly, vw + 4 * scale, th), one);
+                        if (xw > 0) g.DrawString(c0[3], usf, mb, new RectangleF(x + slot - xw - 2 * scale, ly + 1 * scale, xw + 4 * scale, th), one);
+                        float bh = 5 * scale, by = ly + th + 1 * scale;
+                        Fill(g, Palette.Track(dark), new RectangleF(x, by, slot, bh), bh / 2);
+                        if (r.Pcts[i].HasValue)
+                        {
+                            double v = Math.Max(0, Math.Min(100, r.Pcts[i].Value));
+                            Color fc = r.Muted ? Palette.Alpha(muted, 150) : c0[2] == "yellow" ? Palette.Dot("yellow") : Palette.Metric(c0[0], dark);
+                            if (v > 0) Fill(g, fc, new RectangleF(x, by, Math.Max(bh, (float)(slot * v / 100)), bh), bh / 2);
+                        }
+                    }
+                    break;
+                }
+                case "kv":
+                {
+                    // Labelled values as small panels in a row, tinted by their state: Docker, CI runners, claude -p runs.
+                    float[] ws = KvWidths(g, r.Cells, usf, chf, scale);
+                    float gapx = 6 * scale, lh = KvLineH(scale), x = ind - 4 * scale, ly = y, x0 = x;
+                    for (int i = 0; i < ws.Length; i++)
+                    {
+                        string[] c0 = r.Cells[i];
+                        if (x > x0 && x + ws[i] > right + 4 * scale) { x = x0; ly += lh; }
+                        string lv = r.Muted ? "muted" : c0[2];
+                        RectangleF pr = new RectangleF(x, ly + 2 * scale, Math.Min(ws[i], right + 4 * scale - x), lh - 4 * scale);
+                        Fill(g, lv == "muted" ? Palette.Alpha(text, dark ? 12 : 10) : Palette.Alpha(Palette.Dot(lv), Palette.TextTint(dark)), pr, 6 * scale);
+                        if (lv != "muted") using (SolidBrush rb = new SolidBrush(Palette.Dot(lv))) g.FillRectangle(rb, pr.X, pr.Y + 5 * scale, 2.5f * scale, pr.Height - 10 * scale);
+                        float lw = g.MeasureString(c0[0], usf).Width;
+                        g.DrawString(c0[0], usf, mb, new RectangleF(pr.X + 7 * scale, pr.Y, lw + 2, pr.Height), one);
+                        using (SolidBrush vb = new SolidBrush(lv == "muted" ? text : Palette.Ink(lv, dark)))
+                            g.DrawString(c0[1], chf, vb, new RectangleF(pr.X + 7 * scale + lw, pr.Y, Math.Max(1, pr.Right - pr.X - 9 * scale - lw), pr.Height), one);
+                        x += ws[i] + gapx;
+                    }
+                    break;
+                }
+                case "lims":
+                {
+                    // The Claude Code limits side by side: name, used share in its colour, a bar with 70% and 90% marks, reset.
+                    int n = r.Cells.Count, per = right - ind >= LimitsTwo * scale ? 2 : 1, lines = Lines(n, per);
+                    float gapx = 8 * scale, slot = (right - ind + 4 * scale - gapx * (per - 1)) / per, lh = rh / (float)lines;
+                    for (int i = 0; i < n; i++)
+                    {
+                        string[] c0 = r.Cells[i];
+                        Color c = r.Muted ? muted : Palette.Dot(c0[2]), ink = r.Muted ? muted : Palette.Ink(c0[2], dark);
+                        RectangleF pr = new RectangleF(ind - 4 * scale + (i % per) * (slot + gapx), y + (i / per) * lh + 3 * scale, slot, lh - 6 * scale);
+                        using (GraphicsPath pp = Round(pr, 7 * scale))
+                        {
+                            using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(pr.X - 1, pr.Y, pr.Width + 2, pr.Height), Palette.Alpha(c, dark ? 30 : 40), Palette.Alpha(c, dark ? 10 : 10), LinearGradientMode.Horizontal)) g.FillPath(br, pp);
+                            g.SetClip(pp); using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, pr.X, pr.Y, 3 * scale, pr.Height); g.ResetClip();
+                        }
+                        float tx = pr.X + 10 * scale, tw = pr.Width - 20 * scale, top = pr.Height * 0.42f;
+                        float pw = g.MeasureString(c0[1], chf).Width + 2;
+                        g.DrawString(c0[0], chf, tb, new RectangleF(tx, pr.Y + 1 * scale, tw - pw, top), one);
+                        using (SolidBrush ib = new SolidBrush(ink)) g.DrawString(c0[1], chf, ib, new RectangleF(pr.Right - 10 * scale - pw, pr.Y + 1 * scale, pw, top), far);
+                        float bh = 6 * scale, by = pr.Y + top + 1 * scale;
+                        RectangleF track = new RectangleF(tx, by, tw, bh);
+                        Fill(g, Palette.Track(dark), track, bh / 2);
+                        double used; double.TryParse(c0[4], NumberStyles.Float, CultureInfo.InvariantCulture, out used);
+                        float frac = (float)Math.Max(0, Math.Min(1, used / 100));
+                        if (frac > 0) Fill(g, c, new RectangleF(tx, by, Math.Max(bh, tw * frac), bh), bh / 2);
+                        using (Pen tick = new Pen(dark ? Color.FromArgb(150, 255, 255, 255) : Color.FromArgb(130, 0, 0, 0), 1.4f * scale))
+                            foreach (float t in new float[] { 0.7f, 0.9f }) g.DrawLine(tick, tx + tw * t, by - 2 * scale, tx + tw * t, by + bh + 2 * scale);
+                        g.DrawString(c0[3], usf, mb, new RectangleF(tx, by + bh + 1 * scale, tw, pr.Bottom - by - bh - 2 * scale), one);
+                    }
+                    break;
+                }
+                case "gap": case "tstart": case "tend":
+                    break;
+                case "uptime":
+                {
+                    double?[] d = r.Days; int n = d.Length;
+                    float gw = 3 * scale, bw = (right - ind - gw * (n - 1)) / n, top = y + 4 * scale, bh = rh - 21 * scale, bottom = top + bh;
+                    float rad = Math.Min(3 * scale, bw / 2);
+                    for (int i = 0; i < n; i++)
+                    {
+                        RectangleF tr = new RectangleF(ind + i * (bw + gw), top, bw, bh);
+                        Fill(g, Palette.Track(dark), tr, rad);
+                        if (!d[i].HasValue) continue;
+                        float fh = Math.Max(3 * scale, (float)(bh * Math.Max(0, Math.Min(1, d[i].Value))));
+                        Fill(g, Palette.Dot(UptimeLevel(d[i].Value)), new RectangleF(tr.X, bottom - fh, bw, fh), rad);
+                    }
+                    RectangleF lr = new RectangleF(ind, bottom + 2 * scale, right - ind, 15 * scale);
+                    g.DrawString(r.Left, usf, mb, lr, one);
+                    g.DrawString(r.Right, usf, mb, lr, far);
+                    break;
+                }
+                case "sect":
+                {
+                    // A section label inside a machine's tile, with a hairline above it.
+                    using (Pen sp = new Pen(Palette.Sep(dark), 1f)) g.DrawLine(sp, ind, y + 4 * scale, right, y + 4 * scale);
+                    float lw = g.MeasureString(r.Left, chf).Width;
+                    g.DrawString(r.Left, chf, tb, new RectangleF(ind - 2 * scale, y + 5 * scale, lw + 2, rh - 5 * scale), one);
+                    if (r.Right.Length > 0) g.DrawString(r.Right, sf, mb, new RectangleF(ind + lw + 4 * scale, y + 5 * scale, Math.Max(0, right - ind - lw - 4 * scale), rh - 5 * scale), one);
+                    break;
+                }
+                case "acct":
+                {
+                    // The signed-in Claude account: a small label, the e-mail large, the organization beside it.
+                    using (StringFormat typo = new StringFormat(StringFormat.GenericTypographic))
+                    {
+                        typo.FormatFlags |= StringFormatFlags.NoWrap; typo.LineAlignment = StringAlignment.Center; typo.Trimming = StringTrimming.EllipsisCharacter;
+                        float x = ind + 7 * scale, lw = g.MeasureString("Account", sf, PointF.Empty, typo).Width;
+                        g.DrawString("Account", sf, mb, new RectangleF(x, y, lw + 2, rh), typo);
+                        x += lw + 10 * scale;
+                        float ew = Math.Min(right - x, g.MeasureString(r.Left, nf, PointF.Empty, typo).Width + 2);
+                        g.DrawString(r.Left, nf, tb, new RectangleF(x, y, ew, rh), typo);
+                        x += ew + 5 * scale;
+                        if (r.Right.Length > 0 && x < right) g.DrawString("· " + r.Right, f, mb, new RectangleF(x, y, right - x, rh), typo);
+                    }
+                    break;
+                }
+                case "usage":
+                {
+                    // A Claude Code limit as a tinted panel: name and reset time, a thick bar with marks at the
+                    // yellow (70%) and red (90%) thresholds, and the share used in large coloured digits.
+                    Color c = Palette.Dot(r.Level), ink = Palette.Ink(r.Level, dark);
+                    RectangleF pr = new RectangleF(ind - 6 * scale, y + 2 * scale, right - ind + 6 * scale, rh - 4 * scale);
+                    using (GraphicsPath pp = Round(pr, 8 * scale))
+                    {
+                        using (LinearGradientBrush br = new LinearGradientBrush(pr, Palette.Alpha(c, dark ? 70 : 52), Palette.Alpha(c, dark ? 18 : 12), LinearGradientMode.Horizontal)) g.FillPath(br, pp);
+                        g.SetClip(pp); using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, pr.X, pr.Y, 4 * scale, pr.Height); g.ResetClip();
+                        using (Pen pen = new Pen(Palette.Alpha(c, dark ? 120 : 110), 1.2f * scale)) g.DrawPath(pen, pp);
+                    }
+                    string name = r.Left, sub = "";
+                    int cut = r.Left.IndexOf(" · ", StringComparison.Ordinal);
+                    if (cut > 0) { name = r.Left.Substring(0, cut); sub = r.Left.Substring(cut + 3); if (sub.StartsWith("resets ")) sub = "Resets " + sub.Substring(7); }
+                    float lx = pr.X + 13 * scale, lw = 128 * scale;
+                    g.DrawString(name, chf, tb, new RectangleF(lx, pr.Y + 4 * scale, lw, pr.Height / 2f - 3 * scale), one);
+                    using (SolidBrush rb = new SolidBrush(Palette.Alpha(text, dark ? 190 : 170))) g.DrawString(sub, usf, rb, new RectangleF(lx, pr.Y + pr.Height / 2f, lw, pr.Height / 2f - 4 * scale), one);
+                    string pct = r.Right.EndsWith(" used") ? r.Right.Substring(0, r.Right.Length - 5) : r.Right;
+                    float pw = Math.Max(g.MeasureString("99%", bigf).Width, g.MeasureString(pct, bigf).Width + 2), px = pr.Right - 10 * scale - pw;
+                    using (SolidBrush ib = new SolidBrush(ink)) g.DrawString(pct, bigf, ib, new RectangleF(px, pr.Y, pw, pr.Height), far);
+                    float bx = lx + lw + 8 * scale, bw = px - 7 * scale - bx, bh = 11 * scale, by = pr.Y + (pr.Height - bh) / 2f;
+                    if (bw > 32 * scale)
+                    {
+                        RectangleF track = new RectangleF(bx, by, bw, bh);
+                        Fill(g, Palette.Track(dark), track, bh / 2);
+                        float frac = Math.Max(0, Math.Min(1, r.Done / (float)Math.Max(1, r.Total)));
+                        if (frac > 0)
+                        {
+                            RectangleF fr = new RectangleF(bx, by, Math.Max(bh, bw * frac), bh);
+                            using (GraphicsPath fp = Round(fr, bh / 2))
+                            using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(bx - 1, by, bw + 2, bh), Palette.Alpha(c, 150), c, LinearGradientMode.Horizontal)) g.FillPath(br, fp);
+                        }
+                        using (Pen tick = new Pen(dark ? Color.FromArgb(150, 255, 255, 255) : Color.FromArgb(130, 0, 0, 0), 1.6f * scale))
+                            foreach (float t in new float[] { 0.7f, 0.9f }) g.DrawLine(tick, bx + bw * t, by - 3 * scale, bx + bw * t, by + bh + 3 * scale);
+                    }
+                    break;
+                }
+                case "prompt":
+                {
+                    // Up to 2 lines, cut with an ellipsis.
+                    float x = ind + 24 * scale;
+                    using (StringFormat two = new StringFormat() { Trimming = StringTrimming.EllipsisWord, LineAlignment = StringAlignment.Center })
+                        g.DrawString(r.Left, sf, mb, new RectangleF(x, y + 1 * scale, right - x, rh - 2 * scale), two);
+                    break;
+                }
+                case "button":
+                {
+                    // The way into the extended view: a rounded button across the card's foot.
+                    float bh = 30 * scale, tw = g.MeasureString(r.Left, chf).Width, sw3 = g.MeasureString(r.Right, sf).Width;
+                    float bw = tw + sw3 + 40 * scale, bx = (w - bw) / 2, by = y + (rh - bh) / 2;
+                    RectangleF br2 = new RectangleF(bx, by, bw, bh);
+                    Fill(g, Palette.Tile(dark), br2, bh / 2);
+                    Outline(g, dark ? Color.FromArgb(90, 255, 255, 255) : Color.FromArgb(70, 0, 0, 0), br2, bh / 2, 1f);
+                    g.DrawString(r.Left, chf, tb, new RectangleF(bx + 16 * scale, by, tw + 4, bh), one);
+                    g.DrawString("· " + r.Right, sf, mb, new RectangleF(bx + 16 * scale + tw + 2 * scale, by, sw3 + 16 * scale, bh), one);
+                    k.button = Rectangle.Round(br2);
+                    break;
+                }
+                default:
+                {
+                    float x = r.Kind == "sess" ? ind + 12 * scale : r.Kind == "step" ? ind + 24 * scale : ind;
+                    Font font = r.Kind == "step" ? sf : f;
+                    float bar = r.Kind == "step" && r.Total > 0 ? 36 * scale : 0;
+                    float rw = r.Right.Length > 0 ? Math.Min((right - ind) * 0.34f, g.MeasureString(r.Right, sf).Width + 4 * scale) : 0;
+                    if (r.Kind == "sess" && r.Level.Length > 0) Dot(g, r.Level, x - 8 * scale, y + rh / 2f, 6 * scale, scale);
+                    string left = r.Kind == "step" && r.Right.Length > 0 ? "→ " + r.Left : r.Left;
+                    g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y, right - rw - bar - x - (bar > 0 ? 8 * scale : 0), rh), one);
+                    if (rw > 0) g.DrawString(r.Right, sf, mb, new RectangleF(right - rw, y, rw, rh), far);
+                    if (bar > 0)
+                    {
+                        // The task list's progress as a bar before its "k/n done".
+                        float bh = 4 * scale, bx = right - rw - bar - 4 * scale, by = y + (rh - bh) / 2f;
+                        Fill(g, Palette.Track(dark), new RectangleF(bx, by, bar, bh), bh / 2);
+                        float frac = Math.Max(0, Math.Min(1, r.Done / (float)r.Total));
+                        if (frac > 0) Fill(g, Palette.Dot("green"), new RectangleF(bx, by, Math.Max(bh, bar * frac), bh), bh / 2);
+                    }
+                    break;
+                }
+            }
         }
     }
 
@@ -4016,7 +4640,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             cardBusy = collector.Busy;
             if (pinned) outside.Start(); else outside.Stop();
             Rectangle btn;
-            using (Bitmap b = Painter.Card(shown, pinned, dark, sc, w.Height - gap * 2, focus, cardBusy, DateTimeOffset.Now, Notice(), out btn))
+            // Half the screen wide (never under 600 DIP), at most 90 % of it tall: the same rule as the CI widget's card.
+            int wpx = w.Right - w.Left, hpx = w.Bottom - w.Top;
+            int cw = Painter.CardWidth(wpx, sc), cap = Math.Min(Painter.CardMaxHeight(hpx, sc), hpx - gap * 2);
+            using (Bitmap b = Painter.Card(shown, pinned, dark, sc, cw, cap, focus, cardBusy, DateTimeOffset.Now, Notice(), out btn))
             {
                 int x = at.X + at.Width / 2 - b.Width / 2;
                 x = Math.Max(w.Left + gap, Math.Min(w.Right - b.Width - gap, x));
@@ -4565,7 +5192,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             menu.Show(Cursor.Position);
         }
 
-        const string HomeUrl = "https://github.com/Solarity-AI/machines-widget";
+        const string HomeUrl = "https://github.com/Solarity-AI/machine-fleet-status-widget";
 
         // Confirms, then runs the uninstall.ps1 that install.ps1 copied next to the exe (it stops this widget and
         // removes the scheduled task, the state and the log). Only starts the existing uninstaller.
@@ -5274,6 +5901,101 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     });
                 }
             check("card draws", delegate { using (Bitmap b = Painter.Card(s, false, true, 1.25f, 1128)) return b.Width > 0 && b.Height > 0 && b.Height <= 1128; });
+            // The half-screen size rule (the CI widget's): half the work area wide, never under 600 DIP, never wider than
+            // the work area less 12 DIP a side; at most 90 % of it tall; 2 columns from 760 DIP, 3 above 1600 DIP.
+            check("card width is half the work area (768 for 1536@1, 1152 for 2304@1.5, 1280 for 2560@1)", delegate { return Painter.CardWidth(1536, 1f) == 768 && Painter.CardWidth(2304, 1.5f) == 1152 && Painter.CardWidth(2560, 1f) == 1280; });
+            check("card width is at least 600 DIP and inside the work area (600, 900, 476)", delegate { return Painter.CardWidth(1000, 1f) == 600 && Painter.CardWidth(1000, 1.5f) == 900 && Painter.CardWidth(500, 1f) == 476; });
+            check("card height cap is 90 % of the work area (820 for 912, 1252 for 1392)", delegate { return Painter.CardMaxHeight(912, 1f) == 820 && Painter.CardMaxHeight(1392, 1f) == 1252; });
+            check("card columns: 1 under 760 DIP, 2 from 760, 3 above 1600", delegate { return Painter.Columns(759, 1f) == 1 && Painter.Columns(760, 1f) == 2 && Painter.Columns(1600, 1f) == 2 && Painter.Columns(1601, 1f) == 3 && Painter.Columns(1140, 1.5f) == 2; });
+            check("columns balance and keep the order down each column", delegate
+            {
+                // 300+200 | 250+150+100 (530 with the gaps) is the best split; greedy placement gives 560.
+                float[] hs = { 300, 250, 200, 150, 100 }; int[] c = Painter.Balance(hs, 2, 10); float[] y = new float[2];
+                for (int i = 0; i < hs.Length; i++) y[c[i]] += hs[i] + 10;
+                return c[0] == 0 && Math.Max(y[0], y[1]) <= 530;
+            });
+            foreach (int[] area in new int[][] { new int[] { 1536, 912 }, new int[] { 2560, 1392 } })
+                foreach (float sc in new float[] { 1f, 1.25f, 1.5f })
+                {
+                    int[] a2 = area; float s2 = sc;
+                    check("half-screen card fits " + area[0] + "x" + area[1] + " DIP at " + sc.ToString(CultureInfo.InvariantCulture) + " in 2 columns with every session", delegate
+                    {
+                        Snapshot x = Sample();
+                        int wpx = (int)Math.Round(a2[0] * s2), hpx = (int)Math.Round(a2[1] * s2), cap = Painter.CardMaxHeight(hpx, s2), cw = Painter.CardWidth(wpx, s2);
+                        Painter.CardFit fit = Painter.Fit(x, false, s2, cw, cap, -1, false, x.At, "");
+                        Rectangle btn;
+                        using (Bitmap b = Painter.Card(x, false, true, s2, cw, cap, -1, false, x.At, "", out btn))
+                            return fit.Columns == 2 && fit.Cut == 0 && b.Width == cw && b.Height <= cap && !btn.IsEmpty && new Rectangle(0, 0, b.Width, b.Height).Contains(btn);
+                    });
+                }
+            check("a 600 DIP card has 1 column, wraps its header chips and fits", delegate
+            {
+                Snapshot x = Sample(); int cw = Painter.CardWidth(1000, 1f);
+                Painter.CardFit fit = Painter.Fit(x, false, 1f, cw, 1252, -1, false, x.At, "");
+                Rectangle btn;
+                using (Bitmap b = Painter.Card(x, false, true, 1f, cw, 1252, -1, false, x.At, "", out btn))
+                    return cw == 600 && fit.Columns == 1 && fit.Cut == 0 && b.Width == 600 && b.Height <= 1252;
+            });
+            check("a short screen cuts sessions as +N more and still fits", delegate
+            {
+                Snapshot x = HeavySample();
+                Painter.CardFit fit = Painter.Fit(x, false, 1.25f, 960, 800, -1, false, x.At, "");
+                bool more = false;
+                foreach (Row r in fit.Rows) if (r.Kind == "sess" && r.Left.StartsWith("+", StringComparison.Ordinal) && r.Left.EndsWith(" more", StringComparison.Ordinal)) more = true;
+                return fit.Cut > 0 && more && fit.Height <= 800;
+            });
+            check("a very short screen keeps every tile and fits (verdicts only)", delegate
+            {
+                Snapshot x = Sample();
+                Painter.CardFit fit = Painter.Fit(x, false, 1.25f, 960, 640, -1, false, x.At, "");
+                int tiles = 0; foreach (Row r in fit.Rows) if (r.Kind == "tstart") tiles++;
+                return fit.Height <= 640 && tiles == x.Machines.Count;
+            });
+            check("header totals: 2 working, 1 idle, 2 offline, 4/4 runners online, 3 sessions running", delegate
+            {
+                List<string> t = new List<string>();
+                foreach (string[] c in Painter.Totals(Sample())) t.Add(c[1] + "/" + c[2]);
+                return string.Join("|", t.ToArray()) == "2 working/green|1 idle/yellow|2 offline/red|4/4 runners online/green|3 sessions running/green|1 claude -p run/green";
+            });
+            check("tile shows every disk, Docker, CI and both Claude limits", delegate
+            {
+                Snapshot x = HeavySample(); Painter.CardFit fit = Painter.Fit(x, false, 1f, 1280, 1252, -1, false, x.At, "");
+                bool disk3 = false, docker = false, ci = false, lims = false;
+                foreach (Row r in fit.Rows)
+                {
+                    if (r.M != x.Machines[0]) continue;
+                    if (r.Kind == "bars") foreach (string[] c in r.Cells) if (c[0] == "Disk 3") disk3 = true;
+                    if (r.Kind == "kv") foreach (string[] c in r.Cells) { if (c[0] == "Docker" && c[1] == "5 up") docker = true; if (c[0] == "CI" && c[1] == "4/4 up · 1 busy") ci = true; }
+                    if (r.Kind == "lims" && r.Cells.Count == 2) lims = true;
+                }
+                return disk3 && docker && ci && lims;
+            });
+            foreach (bool dk in new bool[] { true, false })
+            {
+                bool d2 = dk;
+                check("text contrast is at least 4.5:1 on tiles and the card (" + (dk ? "dark" : "light") + ")", delegate
+                {
+                    Color[] bgs = { Palette.Tile(d2), Palette.CardTop(d2), Palette.CardBottom(d2) };
+                    Color[] fgs = { Palette.Text(d2), Palette.Muted(d2), Palette.Ink("green", d2), Palette.Ink("yellow", d2), Palette.Ink("red", d2), Palette.Link(d2) };
+                    foreach (Color bg in bgs) foreach (Color fg in fgs) if (Palette.Contrast(fg, bg) < 4.5) return false;
+                    // State ink (and sub text) on every tinted surface it is drawn on: header and head chips (over the
+                    // tile's state wash), facts panels, limits panels at their strongest end, problem bands.
+                    foreach (string lv in new string[] { "green", "yellow", "red", "link", "muted" })
+                    {
+                        Color dot = Palette.ChipColor(lv, d2), tile = Palette.Tile(d2);
+                        int tt = Palette.TextTint(d2);
+                        // Only state colours wash a tile's head; link and grey chips sit on the plain card.
+                        Color wash = lv == "link" || lv == "muted" ? tile : Palette.Over(Palette.Alpha(dot, d2 ? 22 : 30), tile);
+                        Color[] tints = {
+                            Palette.Over(Palette.Alpha(dot, tt), Palette.CardTop(d2)),
+                            Palette.Over(Palette.Alpha(dot, tt), wash),
+                            Palette.Over(Palette.Alpha(dot, tt), tile),
+                            Palette.Over(Palette.Alpha(dot, d2 ? 30 : 40), tile) };
+                        foreach (Color t in tints) if (Palette.Contrast(Palette.Ink(lv, d2), t) < 4.5 || Palette.Contrast(Palette.Muted(d2), t) < 4.5) return false;
+                    }
+                    return true;
+                });
+            }
             check("extended view draws", delegate { using (Bitmap b = Painter.Details(s, false, 1f, 880, false, s.At)) return b.Width > 0 && b.Height > 0; });
             check("menu matches its labels", delegate
             {
@@ -5343,19 +6065,42 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // The pill (plain and hovered) and the card, dark and light, at the owner's 2 screens: the laptop (125 %, so
-        // scale 1.25, a 960 px tall work area) and the monitor (100 %, scale 1, 1440 px tall).
+        // scale 1.25, a 1536 x 912 DIP work area) and the monitor (100 %, scale 1, 2560 x 1392).
         static void Draw(Snapshot s, string dir)
         {
             foreach (float scale in new float[] { 1.25f, 1f })
                 foreach (bool dark in new bool[] { true, false })
                 {
                     string t = (scale == 1f ? "monitor-" : "laptop-") + (dark ? "dark" : "light");
-                    int maxH = (int)((scale == 1f ? 1440 - 48 : 960 - 48) * scale) - 12;
                     using (Bitmap b = Painter.Pill(s.Machines, dark, scale, false)) b.Save(Path.Combine(dir, "pill-" + t + ".png"));
                     using (Bitmap b = Painter.Pill(s.Machines, dark, scale, true)) b.Save(Path.Combine(dir, "pill-hover-" + t + ".png"));
-                    using (Bitmap b = Painter.Card(s, false, dark, scale, maxH)) b.Save(Path.Combine(dir, "card-" + t + ".png"));
+                    using (Bitmap b = WorkAreaCard(s, dark, scale, scale == 1f ? 2560 : 1536, scale == 1f ? 1392 : 912)) b.Save(Path.Combine(dir, "card-" + t + ".png"));
                     using (Bitmap b = Painter.Details(s, dark, scale, (int)(880 * scale), false, s.At)) b.Save(Path.Combine(dir, "details-" + t + ".png"));
                 }
+        }
+
+        // The hover card as ShowCard sizes it for a work area of wDip x hDip DIP at this scale.
+        internal static Bitmap WorkAreaCard(Snapshot s, bool dark, float scale, int wDip, int hDip)
+        {
+            int wpx = (int)Math.Round(wDip * scale), hpx = (int)Math.Round(hDip * scale), gap = (int)Math.Round(6 * scale);
+            Rectangle btn;
+            return Painter.Card(s, false, dark, scale, Painter.CardWidth(wpx, scale), Math.Min(Painter.CardMaxHeight(hpx, scale), hpx - gap * 2), -1, false, s.At, "", out btn);
+        }
+
+        // A busy sample: Zeus with 7 sessions and 3 disks, Hades with 3 sessions, so the lists are long.
+        public static Snapshot HeavySample()
+        {
+            Snapshot s = Sample();
+            Machine ze = s.Machines[0], ha = s.Machines[1];
+            ze.Disks.Add(new double[] { 1.6e12, 2e12 }); ze.Disks.Add(new double[] { 90e9, 500e9 });
+            string[] steps = { "Draw the sample chart", "Check the sample links", "", "Write the sample notes", "Run the sample build" };
+            for (int i = 0; i < steps.Length; i++)
+                ze.Sessions.Add(SampleSession("sample-" + (i + 1), "Sample project " + (i + 1) + " · sample session", steps[i], i + 1, 6, 2 + i * 3, i % 2));
+            ha.Sessions.Add(SampleSession("demo-docs", "Demo docs · sample session", "Fix the sample typos", 1, 3, 5, 0));
+            ha.Sessions.Add(SampleSession("demo-site", "Demo site · sample session", "", 0, 0, 8, 0));
+            ha.ClaudeProcs = 3; ze.ClaudeProcs = 7;
+            foreach (Machine m in s.Machines) Rules.Classify(m, s.At);
+            return s;
         }
 
         // Only for the sample: the first-run state (before the first round ends), a card squeezed by a short screen
@@ -5388,6 +6133,20 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Rules.Classify(bb, c3.At); keep.Add(bb); c3.Machines = keep;
                 using (Bitmap b = Painter.Pill(c3.Machines, true, 1.25f, false)) b.Save(Path.Combine(dir, "config-3-pill-laptop-dark.png"));
                 using (Bitmap b = Painter.Card(c3, false, true, 1.25f, 1128)) b.Save(Path.Combine(dir, "config-3-card-laptop-dark.png"));
+            }
+            // The half-screen card on both screens at 100 % and 150 %, and the busy sample at the owner's 2 screens.
+            foreach (bool dark in new bool[] { true, false })
+            {
+                string t = dark ? "dark" : "light";
+                foreach (float scale in new float[] { 1f, 1.5f })
+                {
+                    string pc = scale == 1f ? "100" : "150";
+                    using (Bitmap b = WorkAreaCard(Sample(), dark, scale, 1536, 912)) b.Save(Path.Combine(dir, "card-half-laptop-" + pc + "-" + t + ".png"));
+                    using (Bitmap b = WorkAreaCard(Sample(), dark, scale, 2560, 1392)) b.Save(Path.Combine(dir, "card-half-dell-" + pc + "-" + t + ".png"));
+                }
+                using (Bitmap b = WorkAreaCard(HeavySample(), dark, 1.25f, 1536, 912)) b.Save(Path.Combine(dir, "card-heavy-laptop-" + t + ".png"));
+                using (Bitmap b = WorkAreaCard(Sample(), dark, 1f, 1000, 1392)) b.Save(Path.Combine(dir, "card-narrow-" + t + ".png"));
+                using (Bitmap b = WorkAreaCard(HeavySample(), dark, 1f, 2560, 1392)) b.Save(Path.Combine(dir, "card-heavy-monitor-" + t + ".png"));
             }
             Snapshot first = Widget.Placeholder();
             foreach (bool dark in new bool[] { true, false })
