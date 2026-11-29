@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Hover card: half the screen wide (at least 600 DIP) and up to 90 % of its height, with the machines in 2 columns (3 on very wide screens).
+- Hover card: each machine shows its state first, CPU, RAM and every disk as meters, Docker, CI runners, its Claude Code 5-hour and weekly limits, and every session with its plan step; sessions are cut to "+N more" only when the screen is too short.
+- Hover card: the header shows the totals as coloured chips (working, idle, offline, runners online, sessions running, claude -p runs).
+- Brighter family colours in both themes, every text colour at least 4.5:1; DESIGN.md describes them.
+- The About link and release download point to the renamed repo, Solarity-AI/machine-fleet-status-widget.
 - Right-click menu: Start with Windows turns the widget's scheduled task (sign-in start and 5-minute restart) on and off.
 - Right-click menu: About shows the version, Open the data folder opens the widget's folder, and Uninstall removes the widget after asking.
 - Right-click menu: Refresh every sets how often the machines are checked (1, 2, 5 or 10 minutes, 1 minute by default) and remembers it.

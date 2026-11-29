@@ -42,7 +42,7 @@ foreach ($f in $files) { if (-not (Test-Path -LiteralPath (Join-Path $root $f)))
 
 function ConvertTo-ZipReadme([string]$Text, [string]$Version) {
     # The zip has no docs\ folder: point the README's relative links and images at this release on GitHub.
-    $repo = 'Solarity-AI/machines-widget'
+    $repo = 'Solarity-AI/machine-fleet-status-widget'
     $isLocal = { param($u) $u -and $u -notmatch '^(?:[a-z][a-z0-9+.-]*:|#|/)' }
     $Text = [regex]::Replace($Text, '(src|href)="([^"]+)"', { param($m) if (& $isLocal $m.Groups[2].Value) { '{0}="https://github.com/{1}/blob/v{2}/{3}?raw=true"' -f $m.Groups[1].Value, $repo, $Version, $m.Groups[2].Value } else { $m.Value } })
     $Text = [regex]::Replace($Text, '\]\(([^)\s]+)\)', { param($m)
