@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Hover card beauty pass: a hero verdict line, tiles with soft shadows, gradients and state rails, section icons, gradient bars, limits panels with a current-value marker, 11 pt minimum text, and red that never tints a surface pink.
 - Hover card: half the screen wide (at least 600 DIP) and up to 90 % of its height, with the machines in 2 columns (3 on very wide screens).
 - Hover card: each machine shows its state first, CPU, RAM and every disk as meters, Docker, CI runners, its Claude Code 5-hour and weekly limits, and every session with its plan step; sessions are cut to "+N more" only when the screen is too short.
 - Hover card: the header shows the totals as coloured chips (working, idle, offline, runners online, sessions running, claude -p runs).
