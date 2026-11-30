@@ -30,9 +30,13 @@ jobs:
         # execution policy refuses ("running scripts is disabled"); -ExecutionPolicy Bypass on the command line works.
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1
+      # Renders only help when a check failed. Never fail the job on the upload: the account's artifact storage
+      # quota can be full ("Artifact storage quota has been hit"), which says nothing about the widget.
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
+        continue-on-error: true
         with:
           name: renders
           path: tests/out/render
           if-no-files-found: ignore
+          retention-days: 3
