@@ -26,8 +26,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify (build and offline tests)
-        shell: powershell
-        run: powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1
+        # cmd, not powershell: the runner wraps a powershell step in a temp .ps1 that NETWORK SERVICE's Restricted
+        # execution policy refuses ("running scripts is disabled"); -ExecutionPolicy Bypass on the command line works.
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
