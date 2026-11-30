@@ -2,7 +2,8 @@
 
 Verify: `powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1` (Windows only; works the same from Bash and
 PowerShell; about 25 s; prints `All tests passed` and exits 0).
-There is no CI: run it locally before every pull request and paste its last line in the PR.
+CI (`.github/workflows/ci.yml`, a Windows runner on the owner's PC, offline while it sleeps) runs it on every pull
+request; still run it locally first and paste its last line in the PR.
 One section while you work: add `-Only <section>` (`plan`, `levels`, `probe`, `ux`, `strip`, `render`, `install`,
 `package`; several as
 `-Only plan,ux`). It ends `Section(s) … passed (not the full run)`, which is not PR proof.

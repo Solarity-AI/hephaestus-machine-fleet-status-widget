@@ -1,0 +1,42 @@
+name: CI
+# Pull requests and manual runs only (org rules: no push, no schedule). Runs the repo's verify command, which builds
+# the widget with Windows' own C# compiler and runs the offline test modes on the synthetic fixtures.
+# Never add the live modes (--render, --render-focus, --render-details): they ssh to real machines.
+on:
+  pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    # Repo runner on the owner's PC, a Windows service under NETWORK SERVICE (no sign-ins, no access to the owner's
+    # files): hosted Windows is not available to this private repo.
+    runs-on: [self-hosted, Windows, machines-widget]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify (build and offline tests)
+        # cmd, not powershell: the runner wraps a powershell step in a temp .ps1 that NETWORK SERVICE's Restricted
+        # execution policy refuses ("running scripts is disabled"); -ExecutionPolicy Bypass on the command line works.
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1
+      # Renders only help when a check failed. Never fail the job on the upload: the account's artifact storage
+      # quota can be full ("Artifact storage quota has been hit"), which says nothing about the widget.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        continue-on-error: true
+        with:
+          name: renders
+          path: tests/out/render
+          if-no-files-found: ignore
+          retention-days: 3
