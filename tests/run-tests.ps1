@@ -101,9 +101,9 @@ if (Test-Section 'render') {
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     $p = Start-Process -FilePath $exe -ArgumentList @('--render-sample', "`"$dir`"") -Wait -PassThru -WindowStyle Hidden
     Write-Result ($p.ExitCode -eq 0) 'render-sample exits 0' "(exit $($p.ExitCode))"
-    # Each view: scale, the taskbar height in pixels (48 DIP) and the card's size from the half-screen rule: half the
+    # Each view: scale, the taskbar height in pixels (48 DIP) and the card's size from the 80% rule: 80% of the
     # work area wide (1536 x 912 DIP laptop, 2560 x 1392 DIP monitor), at most 90 % of it tall.
-    foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60; w = 960; max = 1026 }, @{ n = 'monitor'; s = 1.0; bar = 48; w = 1280; max = 1252 })) {
+    foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60; w = 1536; max = 1026 }, @{ n = 'monitor'; s = 1.0; bar = 48; w = 2048; max = 1252 })) {
         foreach ($t in 'dark', 'light') {
             foreach ($k in 'pill', 'pill-hover', 'card', 'details') {
                 $f = Join-Path $dir "$k-$($v.n)-$t.png"
@@ -129,10 +129,10 @@ if (Test-Section 'render') {
             Write-Result ($h -le $v.bar -and $w -lt $fw) "compact-pill-$($v.n)-$t ${w}x$h fits the taskbar and is narrower than the full pill ($fw)" ''
         }
     }
-    # The half-screen card at 100 % and 150 % on the laptop and the Dell, and the busy sample: exact width, 90 % height cap.
-    foreach ($c in @(@{ n = 'half-laptop-100'; w = 768; max = 820 }, @{ n = 'half-laptop-150'; w = 1152; max = 1231 },
-                     @{ n = 'half-dell-100'; w = 1280; max = 1252 }, @{ n = 'half-dell-150'; w = 1920; max = 1879 },
-                     @{ n = 'heavy-laptop'; w = 960; max = 1026 }, @{ n = 'heavy-monitor'; w = 1280; max = 1252 }, @{ n = 'narrow'; w = 600; max = 1252 })) {
+    # The 80% card at 100 % and 150 % on the laptop and the Dell, and the busy sample: exact width, 90 % height cap.
+    foreach ($c in @(@{ n = '80-laptop-100'; w = 1229; max = 820 }, @{ n = '80-laptop-150'; w = 1843; max = 1231 },
+                     @{ n = '80-dell-100'; w = 2048; max = 1252 }, @{ n = '80-dell-150'; w = 3072; max = 1879 },
+                     @{ n = 'heavy-laptop'; w = 1536; max = 1026 }, @{ n = 'heavy-monitor'; w = 2048; max = 1252 }, @{ n = 'narrow'; w = 800; max = 1252 })) {
         foreach ($t in 'dark', 'light') {
             $f = Join-Path $dir "card-$($c.n)-$t.png"
             if (-not (Test-Path $f)) { Write-Result $false "card-$($c.n)-$t.png written" ''; continue }

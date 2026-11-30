@@ -19,8 +19,9 @@ capsule on the taskbar or the shared widget strip, and a card that opens on hove
 
 - **Pill:** 1 cell per machine, its 2-letter code over its state bar. Working glows, idle is solid, offline is a hollow
   outline, so state never relies on colour alone.
-- **Card size:** the CI Widget's rule: 50% of the work area wide, at least 600 DIP, never wider than the work area minus
-  12 DIP a side; at most 90% of the work area high; recomputed for the monitor and DPI it opens on.
+- **Card size:** every Solarity widget's rule: 80% of the work area wide (1229 DIP on the 1536-DIP laptop, 2048 on the
+  2560-DIP monitor), never wider than the work area minus 12 DIP a side; at most 90% of the work area high; recomputed
+  for the monitor and DPI it opens on.
 - **Grid:** 1 tile per machine, 2 columns from 760 DIP (the laptop included), 3 above 1600 DIP. Tiles are split across
   the columns so the tallest column is as short as possible, keeping the machines' order down each column.
 - **Header:** the title and 1 hero verdict line beside it (a warning icon and "Helios and Ares offline · Poseidon needs a
