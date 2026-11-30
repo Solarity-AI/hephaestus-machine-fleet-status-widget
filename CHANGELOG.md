@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Hover card: Claude limits from an old reading, or kept after a failed check, now say how old they are ("Claude limits from 2 d ago · last check failed") instead of looking current.
+- Hover card: disk, memory and battery warnings compare the rounded value the card shows, so "90 %" always warns as full and "30 %" is never called low.
+- Hover card: a long last prompt is cut before an emoji, never through the middle of it.
 - Hover card: exactly 80% of the screen wide and 80% tall, whatever the content; on a big screen the machine tiles reach down to the foot instead of leaving the card short.
 - Top strip: the strip now places every Solarity widget's pill in 1 fixed order, so the machines pill no longer hops left and right or overlaps when another pill changes; dragging it there changes the order.
 - Hover card: 80% of the screen wide, like every Solarity widget (was half; no 600-DIP floor), so wide screens get 3 columns of machines.

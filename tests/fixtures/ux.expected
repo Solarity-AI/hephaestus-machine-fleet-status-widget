@@ -353,3 +353,8 @@ alerts after Ares is removed: offline 2 -> 1, alerted 2 -> 1
 menu new items: Show all machines at 1, Edit config at 12 (Open the data folder at 13), clicks 11
 all machines window: Machines widget: all machines | 2 of 5 machines: Ares, Helios
 all machines window, first run: 4 of 5 machines: Ares, Hades, Helios, Poseidon
+TC-88 limits read 2 min ago => lims: 5-hour 95% used (resets Nov 20, 1:59pm)
+TC-88 limits read 2880 min ago => lims: 5-hour 95% used (resets Nov 20, 1:59pm) | text: Claude limits from 2 d ago
+TC-88 limits read 2 min ago, last check failed => lims: 5-hour 95% used (resets Nov 20, 1:59pm) | text: Claude limits from 2 min ago · last check failed
+TC-93 disk, memory 89.6 %, battery 29.6 % => Disk is 90 % full / Memory is 90 % used
+TC-98 long prompt with an emoji at the cut => 299 chars, half an emoji left False
