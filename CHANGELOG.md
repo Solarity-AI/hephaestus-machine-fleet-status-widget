@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hover card: exactly 80% of the screen wide and 80% tall, whatever the content; on a big screen the machine tiles reach down to the foot instead of leaving the card short.
+- Top strip: the strip now places every Solarity widget's pill in 1 fixed order, so the machines pill no longer hops left and right or overlaps when another pill changes; dragging it there changes the order.
 - Hover card: 80% of the screen wide, like every Solarity widget (was half; no 600-DIP floor), so wide screens get 3 columns of machines.
 - Hover card beauty pass: a hero verdict line, tiles with soft shadows, gradients and state rails, section icons, gradient bars, limits panels with a current-value marker, 11 pt minimum text, and red that never tints a surface pink.
 - Hover card: half the screen wide (at least 600 DIP) and up to 90 % of its height, with the machines in 2 columns (3 on very wide screens).

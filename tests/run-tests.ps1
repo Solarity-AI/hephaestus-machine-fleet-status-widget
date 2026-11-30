@@ -101,15 +101,15 @@ if (Test-Section 'render') {
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     $p = Start-Process -FilePath $exe -ArgumentList @('--render-sample', "`"$dir`"") -Wait -PassThru -WindowStyle Hidden
     Write-Result ($p.ExitCode -eq 0) 'render-sample exits 0' "(exit $($p.ExitCode))"
-    # Each view: scale, the taskbar height in pixels (48 DIP) and the card's size from the 80% rule: 80% of the
-    # work area wide (1536 x 912 DIP laptop, 2560 x 1392 DIP monitor), at most 90 % of it tall.
-    foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60; w = 1536; max = 1026 }, @{ n = 'monitor'; s = 1.0; bar = 48; w = 2048; max = 1252 })) {
+    # Each view: scale, the taskbar height in pixels (48 DIP) and the card's size from the 80% x 80% rule: exactly 80%
+    # of the monitor wide and tall (1536 x 960 DIP laptop at 125 %, 2560 x 1440 DIP monitor at 100 %).
+    foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60; w = 1536; h = 960 }, @{ n = 'monitor'; s = 1.0; bar = 48; w = 2048; h = 1152 })) {
         foreach ($t in 'dark', 'light') {
             foreach ($k in 'pill', 'pill-hover', 'card', 'details') {
                 $f = Join-Path $dir "$k-$($v.n)-$t.png"
                 if (-not (Test-Path $f)) { Write-Result $false "$k-$($v.n)-$t.png written" ''; continue }
                 $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $h = $img.Height; $img.Dispose()
-                if ($k -eq 'card') { Write-Result ($h -le $v.max -and $w -eq $v.w) "$k-$($v.n)-$t ${w}x$h is $($v.w) px wide and fits $($v.max) px" '' }
+                if ($k -eq 'card') { Write-Result ($h -eq $v.h -and $w -eq $v.w) "$k-$($v.n)-$t ${w}x$h is exactly $($v.w)x$($v.h) px (80% x 80% of the monitor)" '' }
                 elseif ($k -eq 'details') { Write-Result ($w -le [int](900 * $v.s) -and $h -gt 300) "$k-$($v.n)-$t ${w}x$h fits the 900 DIP wide view (scrolls when taller)" '' }
                 else { Write-Result ($h -le $v.bar -and $w -le [int](200 * $v.s)) "$k-$($v.n)-$t ${w}x$h fits the taskbar" '' }
             }
