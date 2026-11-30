@@ -10,7 +10,7 @@
 - **Evidence they need:** the state verdict per machine, its hardware, every disk, Docker, CI runners, its Claude Code
   limits and every session with its plan step.
 
-Hardest screen: the hover card on the 14" laptop (1536 x 912 DIP work area) with 5 machines and several sessions each.
+Hardest screen: the hover card on the 14" laptop (1536 x 960 DIP screen, 1536 x 872 DIP work area under the top strip) with 5 machines and several sessions each.
 
 ## Direction: "Solarity widget family"
 
@@ -19,9 +19,11 @@ capsule on the taskbar or the shared widget strip, and a card that opens on hove
 
 - **Pill:** 1 cell per machine, its 2-letter code over its state bar. Working glows, idle is solid, offline is a hollow
   outline, so state never relies on colour alone.
-- **Card size:** every Solarity widget's rule: 80% of the work area wide (1229 DIP on the 1536-DIP laptop, 2048 on the
-  2560-DIP monitor), never wider than the work area minus 12 DIP a side; at most 90% of the work area high; recomputed
-  for the monitor and DPI it opens on.
+- **Card size:** every Solarity widget's rule: exactly 80% of the monitor wide and 80% of it tall (1229 x 768 DIP on the
+  1536 x 960 laptop, 2048 x 1152 on the 2560 x 1440 monitor), whatever the content; never larger than the work area
+  minus 12 DIP a side; recomputed for the monitor and DPI it opens on. Content that is shorter leaves its room at the
+  bottom of the tile columns (the last tile of each column reaches down to the foot, which sits at the card's bottom),
+  never between the header and the tiles; content that is taller shrinks with the ladder below, sessions last as "+N more".
 - **Grid:** 1 tile per machine, 2 columns from 760 DIP (the laptop included), 3 above 1600 DIP. Tiles are split across
   the columns so the tallest column is as short as possible, keeping the machines' order down each column.
 - **Header:** the title and 1 hero verdict line beside it (a warning icon and "Helios and Ares offline · Poseidon needs a
