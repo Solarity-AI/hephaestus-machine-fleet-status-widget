@@ -1,4 +1,4 @@
-// Machines widget: a narrow capsule above the Windows taskbar on Zeus that shows the owner's 5 computers (Zeus,
+﻿// Machines widget: a narrow capsule above the Windows taskbar on Zeus that shows the owner's 5 computers (Zeus,
 // Hades, Poseidon, Helios, Ares; config.json in the data folder can list others, live-reloaded) as cells, each a code over a state bar, with exactly 3 states: green = working (reachable, and a Claude Code
 // transcript changed in the last 5 min or a headless `claude -p` run is going); yellow = idle (reachable, no such work);
 // red = offline (ssh fails, the check did not answer in time, or it has not been checked yet; this PC is never red).
@@ -383,7 +383,11 @@ namespace MachinesWidget
             if (cmd.Success) t = (cmd.Groups[1].Value.Trim() + " " + Args.Match(t).Groups[1].Value.Trim()).Trim();
             foreach (string p in Injected) if (t.StartsWith(p, StringComparison.Ordinal)) return null;
             t = Mask(t);
-            return t.Length > MaxLength ? t.Substring(0, MaxLength - 1) + "…" : t;
+            if (t.Length <= MaxLength) return t;
+            // Never cut between the 2 UTF-16 halves of an emoji: drop the whole character instead.
+            int cut = MaxLength - 1;
+            if (char.IsHighSurrogate(t[cut - 1])) cut--;
+            return t.Substring(0, cut) + "…";
         }
 
         // Token shapes are hidden before a prompt reaches the screen or status.json.
@@ -566,6 +570,20 @@ namespace MachinesWidget
             u.Source = J.Str(J.Get(o, "source")) ?? ""; u.Error = J.Str(J.Get(o, "error")) ?? "";
             u.Account = J.Str(J.Get(o, "account")) ?? ""; u.Org = J.Str(J.Get(o, "org")) ?? "";
             return u;
+        }
+
+        // The numbers stop counting as current after 3 missed re-reads (Collector.UsageMinutes) or once a check failed.
+        public const double StaleMinutes = 15;
+
+        // The card's note for numbers that are not current: "Claude limits from 2 d ago · last check failed"; "" when current.
+        public string Stale(DateTimeOffset now)
+        {
+            if (!Ok) return "";
+            double age = ReadAt.HasValue ? Math.Max(0, (now - ReadAt.Value).TotalMinutes) : double.PositiveInfinity;
+            bool failed = Error.Length > 0;
+            if (!failed && age <= StaleMinutes) return "";
+            string when = !ReadAt.HasValue ? "of unknown age" : age < 1 ? "from just now" : "from " + Rules.Ago(age);
+            return "Claude limits " + when + (failed ? " · last check failed" : "");
         }
 
         // When the numbers were last synced: "10:05am · 2 min ago".
@@ -1069,13 +1087,14 @@ namespace MachinesWidget
             for (int i = 0; i < m.Disks.Count; i++)
             {
                 double[] d = m.Disks[i];
-                if (d[1] > 0 && d[0] / d[1] * 100 >= FullPercent)
+                if (d[1] > 0 && Math.Round(d[0] / d[1] * 100) >= FullPercent)
                     m.Problems.Add("Disk " + (m.Disks.Count > 1 ? (i + 1).ToString(CultureInfo.InvariantCulture) + " " : "") + "is " + Pct(d[0] / d[1] * 100) + " full");
             }
             double? mem = MemPercent(m);
-            if (mem.HasValue && mem.Value >= FullPercent) m.Problems.Add("Memory is " + Pct(mem.Value) + " used");
-            if (m.OnAc == false && m.Battery.HasValue && m.Battery.Value < LowBattery) m.Problems.Add("On battery at " + Pct(m.Battery.Value));
+            if (mem.HasValue && Math.Round(mem.Value) >= FullPercent) m.Problems.Add("Memory is " + Pct(mem.Value) + " used");
+            if (m.OnAc == false && m.Battery.HasValue && Math.Round(m.Battery.Value) < LowBattery) m.Problems.Add("On battery at " + Pct(m.Battery.Value));
 
+            // The rules above compare the rounded value the card shows (Pct), so "90 %" is always full and "30 %" never low.
             // Problems are shown in the card but no longer change the colour: reachable is green or yellow only.
             m.Level = Working(m) ? "green" : "yellow";
             m.State = Word(m.Level) + " · " + seen;
@@ -2947,7 +2966,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (string[] c in facts.Cells) if (c[2] != "muted" || c[1] == "not installed" || c[1] == "none") anyFact = true;
                 if (full && (!off || anyFact && m.Hb)) rows.Add(facts);
                 Row lim = full ? Limits(m, off) : null;
-                if (lim != null) rows.Add(lim);
+                if (lim != null)
+                {
+                    rows.Add(lim);
+                    // Numbers from an old reading, or kept after a failed check, say how old they are.
+                    string limAge = m.Usage == null ? "" : m.Usage.Stale(now);
+                    if (limAge.Length > 0) { Row la = new Row("text", limAge, ""); la.Muted = true; la.Icon = IcClock; la.M = m; rows.Add(la); }
+                }
                 // Every session with its plan step; cut only when the screen is too short for all of them.
                 bool known = m.ProbeOk == true;
                 // claude -p runs are sessions without a window: counted on the same line.
@@ -6070,6 +6095,29 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     sb.Append("all machines window, first run: " + f.Shown() + "\n");
                 }
             }
+            // TC-88: Claude limits from an old reading, or kept after a failed check, say how old they are on the card.
+            foreach (double[] tc88 in new double[][] { new double[] { 2, 0 }, new double[] { 2880, 0 }, new double[] { 2, 1 } })
+            {
+                UsageInfo tu = new UsageInfo(); tu.Session = 95; tu.SessionReset = "Nov 20, 1:59pm"; tu.ReadAt = now.AddMinutes(-tc88[0]);
+                if (tc88[1] > 0) tu.Error = "the usage check did not finish";
+                ze.Usage = tu;
+                List<string> tl = new List<string>();
+                foreach (Row r in Painter.CardRows(s, 99, false, 0, false, now)) if (r.M == ze && (r.Kind == "lims" || r.Kind == "text")) tl.Add(r.Kind + ": " + r.Left);
+                sb.Append("TC-88 limits read " + tc88[0] + " min ago" + (tc88[1] > 0 ? ", last check failed" : "") + " => " + string.Join(" | ", tl.ToArray()) + "\n");
+            }
+            ze.Usage = null;
+            // TC-93: a rule compares the value the card shows, so 89.6 % (shown "90 %") is full and 29.6 % battery ("30 %") is not low.
+            Machine tc93 = new Machine(); tc93.Name = "round"; tc93.Kind = "unix"; tc93.Os = "Ubuntu 22.04"; tc93.HbKnown = true; tc93.Hb = true; tc93.LastSeen = now;
+            tc93.ProbeOk = true; tc93.GhExit = 0; tc93.ClaudeIn = true; tc93.Disks.Add(new double[] { 89.6, 100 }); tc93.MemTotal = 100; tc93.MemUsed = 89.6;
+            tc93.Battery = 29.6; tc93.OnAc = false;
+            Rules.Classify(tc93, now);
+            sb.Append("TC-93 disk, memory 89.6 %, battery 29.6 % => " + (tc93.Problems.Count == 0 ? "no problems" : string.Join(" / ", tc93.Problems.ToArray())) + "\n");
+            // TC-98: a long prompt is cut before an emoji, never through its 2 UTF-16 halves.
+            StringBuilder tc98 = new StringBuilder();
+            for (int i = 0; i < 99; i++) tc98.Append("ab ");
+            tc98.Append("a\U0001F600 and more words after the cut");
+            string cut98 = Prompts.Clean(tc98.ToString());
+            sb.Append("TC-98 long prompt with an emoji at the cut => " + cut98.Length + " chars, half an emoji left " + char.IsHighSurrogate(cut98[cut98.Length - 2]) + "\n");
             // The footer's clock time depends on this PC's time zone.
             File.WriteAllText(outPath, Regex.Replace(sb.ToString(), "\\b\\d\\d:\\d\\d\\b", "hh:mm"), new UTF8Encoding(false));
             return 0;
