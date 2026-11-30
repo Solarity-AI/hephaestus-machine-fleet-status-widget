@@ -2586,16 +2586,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // ------------------------------------------------ the hover card's size rule (DESIGN.md)
-        // Half the monitor's work area wide, at least MinCardW DIP, never wider than the work area less EdgeGap DIP a side;
+        // 80% of the monitor's work area wide (CardShare), never wider than the work area less EdgeGap DIP a side;
         // up to 90% of the work area tall; 2 columns of machine tiles from TwoColumnW DIP, 3 above ThreeColumnW DIP.
-        public const float MinCardW = 600, EdgeGap = 12, TwoColumnW = 760, ThreeColumnW = 1600;
+        public const float CardShare = 0.8f, EdgeGap = 12, TwoColumnW = 760, ThreeColumnW = 1600;
 
         // The card's width in pixels for a work area workPx pixels wide at scale sc (the DPI factor).
         public static int CardWidth(int workPx, float sc)
         {
-            float w = Math.Max(workPx * 0.5f, MinCardW * sc);
-            w = Math.Min(w, workPx - 2 * EdgeGap * sc);
-            return Math.Max(1, (int)Math.Floor(w));
+            double w = Math.Round(workPx * (double)CardShare, MidpointRounding.AwayFromZero);
+            w = Math.Min(w, Math.Floor(workPx - 2 * EdgeGap * sc));
+            return Math.Max(1, (int)w);
         }
 
         // The card's height cap in pixels for a work area workPx pixels tall.
@@ -3295,8 +3295,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return Card(s, pinned, dark, scale, maxHeight, focus, checking, now, "", out button);
         }
 
-        // Without a work area: the laptop's half-screen width (768 DIP).
-        public const float DefaultCardW = 768;
+        // Without a work area: 80% of the laptop's 1536-DIP work area (1229 DIP).
+        public const float DefaultCardW = 1229;
 
         public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int maxHeight, int focus, bool checking, DateTimeOffset now, string notice, out Rectangle button)
         {
@@ -6072,10 +6072,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     });
                 }
             check("card draws", delegate { using (Bitmap b = Painter.Card(s, false, true, 1.25f, 1128)) return b.Width > 0 && b.Height > 0 && b.Height <= 1128; });
-            // The half-screen size rule (the CI widget's): half the work area wide, never under 600 DIP, never wider than
-            // the work area less 12 DIP a side; at most 90 % of it tall; 2 columns from 760 DIP, 3 above 1600 DIP.
-            check("card width is half the work area (768 for 1536@1, 1152 for 2304@1.5, 1280 for 2560@1)", delegate { return Painter.CardWidth(1536, 1f) == 768 && Painter.CardWidth(2304, 1.5f) == 1152 && Painter.CardWidth(2560, 1f) == 1280; });
-            check("card width is at least 600 DIP and inside the work area (600, 900, 476)", delegate { return Painter.CardWidth(1000, 1f) == 600 && Painter.CardWidth(1000, 1.5f) == 900 && Painter.CardWidth(500, 1f) == 476; });
+            // The 80% size rule (every Solarity widget's): 80% of the work area wide, never wider than the work area less
+            // 12 DIP a side; at most 90 % of it tall; 2 columns from 760 DIP, 3 above 1600 DIP.
+            check("card width is 80% of the work area (1229 for 1536@1, 1843 for 2304@1.5, 2048 for 2560@1, 800 for 1000@1)", delegate { return Painter.CardWidth(1536, 1f) == 1229 && Painter.CardWidth(2304, 1.5f) == 1843 && Painter.CardWidth(2560, 1f) == 2048 && Painter.CardWidth(1000, 1f) == 800; });
+            check("card width has no floor and stays inside the work area (400 for 500@1, 96 for 120@1)", delegate { return Painter.CardWidth(500, 1f) == 400 && Painter.CardWidth(120, 1f) == 96; });
             check("card height cap is 90 % of the work area (820 for 912, 1252 for 1392)", delegate { return Painter.CardMaxHeight(912, 1f) == 820 && Painter.CardMaxHeight(1392, 1f) == 1252; });
             check("card columns: 1 under 760 DIP, 2 from 760, 3 above 1600", delegate { return Painter.Columns(759, 1f) == 1 && Painter.Columns(760, 1f) == 2 && Painter.Columns(1600, 1f) == 2 && Painter.Columns(1601, 1f) == 3 && Painter.Columns(1140, 1.5f) == 2; });
             check("columns balance and keep the order down each column", delegate
@@ -6089,19 +6089,19 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (float sc in new float[] { 1f, 1.25f, 1.5f })
                 {
                     int[] a2 = area; float s2 = sc;
-                    check("half-screen card fits " + area[0] + "x" + area[1] + " DIP at " + sc.ToString(CultureInfo.InvariantCulture) + " in 2 columns with every session", delegate
+                    check("80% card fits " + area[0] + "x" + area[1] + " DIP at " + sc.ToString(CultureInfo.InvariantCulture) + " in 2+ columns with every session", delegate
                     {
                         Snapshot x = Sample();
                         int wpx = (int)Math.Round(a2[0] * s2), hpx = (int)Math.Round(a2[1] * s2), cap = Painter.CardMaxHeight(hpx, s2), cw = Painter.CardWidth(wpx, s2);
                         Painter.CardFit fit = Painter.Fit(x, false, s2, cw, cap, -1, false, x.At, "");
                         Rectangle btn;
                         using (Bitmap b = Painter.Card(x, false, true, s2, cw, cap, -1, false, x.At, "", out btn))
-                            return fit.Columns == 2 && fit.Cut == 0 && b.Width == cw && b.Height <= cap && !btn.IsEmpty && new Rectangle(0, 0, b.Width, b.Height).Contains(btn);
+                            return fit.Columns == Painter.Columns(cw, s2) && fit.Columns >= 2 && fit.Cut == 0 && b.Width == cw && b.Height <= cap && !btn.IsEmpty && new Rectangle(0, 0, b.Width, b.Height).Contains(btn);
                     });
                 }
             check("a 600 DIP card has 1 column, wraps its header chips and fits", delegate
             {
-                Snapshot x = Sample(); int cw = Painter.CardWidth(1000, 1f);
+                Snapshot x = Sample(); int cw = Painter.CardWidth(750, 1f);
                 Painter.CardFit fit = Painter.Fit(x, false, 1f, cw, 1252, -1, false, x.At, "");
                 Rectangle btn;
                 using (Bitmap b = Painter.Card(x, false, true, 1f, cw, 1252, -1, false, x.At, "", out btn))
@@ -6338,15 +6338,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 using (Bitmap b = Painter.Pill(c3.Machines, true, 1.25f, false)) b.Save(Path.Combine(dir, "config-3-pill-laptop-dark.png"));
                 using (Bitmap b = Painter.Card(c3, false, true, 1.25f, 1128)) b.Save(Path.Combine(dir, "config-3-card-laptop-dark.png"));
             }
-            // The half-screen card on both screens at 100 % and 150 %, and the busy sample at the owner's 2 screens.
+            // The 80% card on both screens at 100 % and 150 %, and the busy sample at the owner's 2 screens.
             foreach (bool dark in new bool[] { true, false })
             {
                 string t = dark ? "dark" : "light";
                 foreach (float scale in new float[] { 1f, 1.5f })
                 {
                     string pc = scale == 1f ? "100" : "150";
-                    using (Bitmap b = WorkAreaCard(Sample(), dark, scale, 1536, 912)) b.Save(Path.Combine(dir, "card-half-laptop-" + pc + "-" + t + ".png"));
-                    using (Bitmap b = WorkAreaCard(Sample(), dark, scale, 2560, 1392)) b.Save(Path.Combine(dir, "card-half-dell-" + pc + "-" + t + ".png"));
+                    using (Bitmap b = WorkAreaCard(Sample(), dark, scale, 1536, 912)) b.Save(Path.Combine(dir, "card-80-laptop-" + pc + "-" + t + ".png"));
+                    using (Bitmap b = WorkAreaCard(Sample(), dark, scale, 2560, 1392)) b.Save(Path.Combine(dir, "card-80-dell-" + pc + "-" + t + ".png"));
                 }
                 using (Bitmap b = WorkAreaCard(HeavySample(), dark, 1.25f, 1536, 912)) b.Save(Path.Combine(dir, "card-heavy-laptop-" + t + ".png"));
                 using (Bitmap b = WorkAreaCard(Sample(), dark, 1f, 1000, 1392)) b.Save(Path.Combine(dir, "card-narrow-" + t + ".png"));
