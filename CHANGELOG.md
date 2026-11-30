@@ -1,0 +1,41 @@
+# Changelog
+
+## Unreleased
+
+- Hover card: Claude limits from an old reading, or kept after a failed check, now say how old they are ("Claude limits from 2 d ago · last check failed") instead of looking current.
+- Hover card: disk, memory and battery warnings compare the rounded value the card shows, so "90 %" always warns as full and "30 %" is never called low.
+- Hover card: a long last prompt is cut before an emoji, never through the middle of it.
+- Hover card: exactly 80% of the screen wide and 80% tall, whatever the content; on a big screen the machine tiles reach down to the foot instead of leaving the card short.
+- Top strip: the strip now places every Solarity widget's pill in 1 fixed order, so the machines pill no longer hops left and right or overlaps when another pill changes; dragging it there changes the order.
+- Hover card: 80% of the screen wide, like every Solarity widget (was half; no 600-DIP floor), so wide screens get 3 columns of machines.
+- Hover card beauty pass: a hero verdict line, tiles with soft shadows, gradients and state rails, section icons, gradient bars, limits panels with a current-value marker, 11 pt minimum text, and red that never tints a surface pink.
+- Hover card: half the screen wide (at least 600 DIP) and up to 90 % of its height, with the machines in 2 columns (3 on very wide screens).
+- Hover card: each machine shows its state first, CPU, RAM and every disk as meters, Docker, CI runners, its Claude Code 5-hour and weekly limits, and every session with its plan step; sessions are cut to "+N more" only when the screen is too short.
+- Hover card: the header shows the totals as coloured chips (working, idle, offline, runners online, sessions running, claude -p runs).
+- Brighter family colours in both themes, every text colour at least 4.5:1; DESIGN.md describes them.
+- The About link and release download point to the renamed repo, Solarity-AI/machine-fleet-status-widget.
+- Right-click menu: Start with Windows turns the widget's scheduled task (sign-in start and 5-minute restart) on and off.
+- Right-click menu: About shows the version, Open the data folder opens the widget's folder, and Uninstall removes the widget after asking.
+- Right-click menu: Refresh every sets how often the machines are checked (1, 2, 5 or 10 minutes, 1 minute by default) and remembers it.
+- The card's footer says the chosen refresh interval.
+- The privacy check `tools/privacy-check.sh`, a weekly Dependabot update for GitHub Actions and a bug report form.
+- Offline alerts: a Windows notification when a machine has been offline for 5, 10, 15 or 30 minutes (10 by default), once per outage; right-click menu Alerts turns them on or off, sets the time and sends a test alert.
+- Snooze alerts: for 1 hour or until tomorrow morning, with Resume alerts now; the card says until when alerts are snoozed.
+- Compact pill: the right-click menu's Compact pill shows only the state dots, so the pill takes less taskbar room.
+- Show on every taskbar: the pill also appears on the taskbars of other monitors (on by default; turn it off in the right-click menu).
+- The installer runs the new build's self-test before it replaces the installed widget, and puts the previous version back when the new one fails or does not start.
+- A release download: `tools/package.ps1` builds `machines-widget.zip` with a SHA256SUMS.txt checksum and the release notes.
+- config.json: list which machines to show (1 to 8, each with its name, code, ssh alias, kind, OS and runners); the widget reloads it within 5 s of a save, and a broken file keeps the last good list with the reason in the card.
+- Right-click menu: Edit config opens config.json (written from the example the first time).
+- Uptime, last 15 days: the extended view shows each machine's share of time reachable per day as 15 bars, with the 15-day total.
+- Right-click menu: Show all machines opens a list of every machine with search, state and OS filters and sortable columns (state, last seen, sessions, CPU, disk, uptime); double-click a machine to open a terminal on it.
+
+## 1.0.0 (2026-11-25)
+
+First release, Windows 10 and 11.
+
+- Taskbar pill with the 5 machines (Zeus, Hades, Poseidon, Helios, Ares), each in 1 of 3 states: working, idle, offline.
+- Hover card per machine: hardware, Claude Code sessions with their current task step, GitHub and Claude sign-in, Docker and CI runners.
+- Show more details: all work on every machine, with Claude Code 5-hour and weekly usage and the Claude account.
+- Sits in the shared widget strip at the top of the screen; right-click menu with a terminal per machine, Refresh now, Open Olympus Machines, Open the log, Reset position and Close until the next sign-in.
+- Windows probes run without stdin and at normal priority; a slow round is logged with each part's timing; leftover probes stop on reinstall.

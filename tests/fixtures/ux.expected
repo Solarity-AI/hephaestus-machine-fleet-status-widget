@@ -1,8 +1,10 @@
 ## focus Zeus
-title | Machines | 1 working · 3 idle · 1 offline
-head | Zeus | working · seen just now
-meter | 
-text | Claude Code: signed in · 6 active sessions · 1 process
+title | Machines | 1 working · 3 idle · 1 offline · 6 sessions running
+head | Zeus | working
+text | Windows 11 Home · seen just now · this PC
+kv | Docker: unknown · CI: unknown
+text | Claude limits: checking…
+sect | Sessions | 6 active
 sess | p1 | 1 min ago
 step | Run the checks | 2/5 done
 sess | p2 (automated) | 2 min ago
@@ -10,67 +12,144 @@ sess | p3 | 3 min ago
 sess | p4 | 4 min ago
 sess | p5 | 5 min ago
 sess | p6 | 6 min ago
-text | gh: signed in
-head | Hades | idle · seen just now
-head | Poseidon | idle · seen just now
+head | Hades | idle
+text | Ubuntu 22.04 · seen just now
+kv | Docker: unknown · CI: unknown
+text | Claude limits: checking…
+sect | Sessions | none in the last 15 min
+head | Poseidon | idle
+text | Windows 11 Pro · seen just now
 warn | GitHub CLI (gh) is signed out
-head | Helios | offline · seen just now
+kv | Docker: unknown · CI: unknown
+text | Claude limits: checking…
+sect | Sessions | none in the last 15 min
+head | Helios | offline
+text | macOS (M4) · seen just now
 warn | Offline: ssh failed (Connection timed out)
-head | Ares | idle · seen just now
+sect | Sessions | unknown while offline
+head | Ares | idle
+text | Windows 10 Pro · seen just now
+kv | Docker: unknown · CI: unknown
+text | Claude limits: checking…
+sect | Sessions | none in the last 15 min
 button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
 ## focus Poseidon, pinned
-title | Machines | 1 working · 3 idle · 1 offline
-head | Zeus | working · seen just now
-sess | p1 | +5 more · 1 min ago
-head | Hades | idle · seen just now
-head | Poseidon | idle · seen just now
-warn | GitHub CLI (gh) is signed out
-meter | 
-text | Claude Code: signed in · no active session · 1 process
-text | gh: signed out
-head | Helios | offline · seen just now
-warn | Offline: ssh failed (Connection timed out)
-head | Ares | idle · seen just now
-button | Show more details | all work on every machine
-foot | Updated hh:mm · every 60 s · sign-in every 10 min · pinned · right-click for the menu
-## all, cap 2
-title | Machines | 1 working · 3 idle · 1 offline
-head | Zeus | working · seen just now
-meter | 
-text | Claude Code: signed in · 6 active sessions · 1 process
+title | Machines | 1 working · 3 idle · 1 offline · 6 sessions running
+head | Zeus | working
+text | Windows 11 Home · seen just now · this PC
+kv | Docker: unknown · CI: unknown
+text | Claude limits: checking…
+sect | Sessions | 6 active
 sess | p1 | 1 min ago
 step | Run the checks | 2/5 done
 sess | p2 (automated) | 2 min ago
-sess | +4 more sessions
-text | gh: signed in
-head | Hades | idle · seen just now
-meter | 
-text | Claude Code: signed in · no active session · 1 process
-text | gh: signed in
-head | Poseidon | idle · seen just now
+sess | p3 | 3 min ago
+sess | p4 | 4 min ago
+sess | p5 | 5 min ago
+sess | p6 | 6 min ago
+head | Hades | idle
+text | Ubuntu 22.04 · seen just now
+kv | Docker: unknown · CI: unknown
+text | Claude limits: checking…
+sect | Sessions | none in the last 15 min
+head | Poseidon | idle
+text | Windows 11 Pro · seen just now
 warn | GitHub CLI (gh) is signed out
-meter | 
-text | Claude Code: signed in · no active session · 1 process
-text | gh: signed out
-head | Helios | offline · seen just now
+kv | Docker: unknown · CI: unknown
+text | Claude limits: checking…
+sect | Sessions | none in the last 15 min
+head | Helios | offline
+text | macOS (M4) · seen just now
 warn | Offline: ssh failed (Connection timed out)
-meter | 
-text | Claude Code: signed in · sessions unknown · 1 process
-text | gh: signed in
-head | Ares | idle · seen just now
-meter | 
-text | Claude Code: signed in · no active session · 1 process
-text | gh: signed in
+sect | Sessions | unknown while offline
+head | Ares | idle
+text | Windows 10 Pro · seen just now
+kv | Docker: unknown · CI: unknown
+text | Claude limits: checking…
+sect | Sessions | none in the last 15 min
+button | Show more details | all work on every machine
+foot | Updated hh:mm · every 60 s · sign-in every 10 min · pinned · right-click for the menu
+## all, cap 2
+title | Machines | 1 working · 3 idle · 1 offline · 6 sessions running
+head | Zeus | working
+text | Windows 11 Home · seen just now · this PC
+kv | Docker: unknown · CI: unknown
+text | Claude limits: checking…
+sect | Sessions | 6 active
+sess | p1 | 1 min ago
+step | Run the checks | 2/5 done
+sess | p2 (automated) | 2 min ago
+sess | +4 more
+head | Hades | idle
+text | Ubuntu 22.04 · seen just now
+kv | Docker: unknown · CI: unknown
+text | Claude limits: checking…
+sect | Sessions | none in the last 15 min
+head | Poseidon | idle
+text | Windows 11 Pro · seen just now
+warn | GitHub CLI (gh) is signed out
+kv | Docker: unknown · CI: unknown
+text | Claude limits: checking…
+sect | Sessions | none in the last 15 min
+head | Helios | offline
+text | macOS (M4) · seen just now
+warn | Offline: ssh failed (Connection timed out)
+sect | Sessions | unknown while offline
+head | Ares | idle
+text | Windows 10 Pro · seen just now
+kv | Docker: unknown · CI: unknown
+text | Claude limits: checking…
+sect | Sessions | none in the last 15 min
 button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · click to pin · right-click for the menu
 checking: Checking now… · last update hh:mm · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
 old: Updated hh:mm (7 min ago) · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
-menu ZE: Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
-menu HA: Open a terminal on Hades / Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
-menu PO: Open a terminal on Poseidon / Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
-menu HE: Open a terminal on Helios / Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
-menu AR: Open a terminal on Ares / Show more details / Refresh now / Open Olympus Machines / Open the log / Reset position / - / Close until the next sign-in
+menu ZE: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu HA: Open a terminal on Hades / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu PO: Open a terminal on Poseidon / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu HE: Open a terminal on Helios / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu AR: Open a terminal on Ares / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+menu items On, every 60 s: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+built menu matches the labels: True, Start with Windows enabled True
+menu items Off, every 300 s: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [1 minute, 2 minutes, x 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+built menu matches the labels: True, Start with Windows enabled True
+menu items Missing, every 300 s: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [1 minute, 2 minutes, x 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / Start with Windows (not installed) / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+built menu matches the labels: True, Start with Windows enabled False
+task xml: on On, off Off, no setting On, trigger off only On, empty Missing, broken Missing
+task commands: /Change /TN "Machines Widget" /ENABLE | /Change /TN "Machines Widget" /DISABLE
+settings: offset 40, interval 300, saved text offset=40;interval=300;compact=0;all_taskbars=1;alerts=1;alert_after=10;snooze_until=0;view.search=;view.state=;view.os=;view.sort=; round trip 300, old file (offset only) interval 60, bad interval 60, text interval 60
+settings defaults: alerts True, after 10, every taskbar True, compact False, snooze 0
+settings set: alerts False, after 30, every taskbar False, compact True, snooze +3600 s, round trip True
+settings damaged: alerts True, after 10, every taskbar True, compact False, snooze 0, huge snooze 0
+snooze: 1 hour -> today hh:mm, morning in the evening -> tomorrow hh:mm, morning after midnight -> today hh:mm, off 0, in 3 days -> Wed hh:mm
+menu snoozed: Show more details / Show all machines / Refresh now / - / Snoozed until today hh:mm [For 1 hour, Until tomorrow morning, -, Resume alerts now] / Alerts: on (after 30 min offline) [x Show alerts, -, After 5 minutes offline, After 10 minutes offline, After 15 minutes offline, x After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / x Compact pill / Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
+built snoozed menu matches the labels: True
+menu alerts off: Alerts: off, snooze enabled False, threshold enabled False, test alert enabled True
+alerts:
+  alerts at +0 min: none
+  alerts at +9 min: none
+  alerts at +10 min: Hades is offline
+  alerts at +11 min: none
+  alerts at +12 min: none
+  alerts at +13 min: none
+  alerts at +23 min: none
+  alerts at +30 min: none
+  alerts at +31 min: none (retry at +46 min)
+  alerts at +40 min: none (retry at +46 min)
+  alerts at +46 min: 3 machines are offline
+  alerts at +47 min: none
+  saved and read back: offline Hades,Poseidon,Ares, sent Hades,Poseidon,Ares, broken file 0
+  after a gap with no rounds the outage restarts at the next round: +63 min
+  handed to Windows: Hades is offline | No answer over ssh for 10 min (Connection timed out). Click to open Olympus Machines.
+  handed to Windows: Hades is offline | No answer over ssh for 18 min (Connection timed out). Click to open Olympus Machines.
+  handed to Windows: 3 machines are offline | Hades, Poseidon and Ares have not answered over ssh for a while. Click to open Olympus Machines.
+toast xml: <toast activationType="protocol" launch="https://example.com/?a=1&amp;b=2"><visual><binding template="ToastGeneric"><text>A &amp; B &lt;x&gt;</text><text>It&apos;s &quot;down&quot;</text><text placement="attribution">Machines widget</text></binding></visual></toast>
+toast script: apostrophe escaped True, app id True, exit codes True
+compact pill at 1: width 94 of 154, matches drawn True, cell edges between dots True, cells ZE HA AR
+compact pill at 1.25: width 118 of 192, matches drawn True, cell edges between dots True, cells ZE HA AR
+card notice: Alerts snoozed until today hh:mm / then button
+footers: every 60 s / every 2 min / every 10 min; labels 1 minute, 2 minutes, 5 minutes, 10 minutes
 work parse: ok True, runs 1, run 2026-11-23-01-07-0708 running 26/32 left 1 h 20 min, next task 27 "Add the export test", headless 70.2;62.1, containers 2, prompt Fix the login bug, key [hidden]
 work parse cut off: ok False, runs 1, error the work check's answer was cut off
 command prompt: /my-work-hours mixed until hh:mm go api
@@ -188,3 +267,94 @@ foot | Updated hh:mm · every 60 s while this view is open · scroll for more
 cells: ZE ZE HA AR AR
 pill layout at 1: width matches drawn pill yes, cell edges between codes yes
 pill layout at 1.25: width matches drawn pill yes, cell edges between codes yes
+config default: Zeus/ZE/local/-/Windows 11 Home/4, Hades/HA/unix/hades/Ubuntu 22.04/1, Poseidon/PO/win/poseidon/Windows 11 Pro/2, Helios/HE/unix/helios/macOS (M4)/1, Ares/AR/win/ares/Windows 10 Pro/0
+config 3 machines: Zeus/ZE/local/-/Windows 11 Home/4, Hades/HA/unix/hades-lan/Ubuntu 22.04/1, Build box/BU/unix/builder@build-1.test/Ubuntu 24.04/1
+config broken JSON: Zeus/ZE/local/-/Windows 11 Home/4, Hades/HA/unix/hades-lan/Ubuntu 22.04/1, Build box/BU/unix/builder@build-1.test/Ubuntu 24.04/1 | error: config.json: Invalid object passed in, ':' or '}' expected. (30): {"machines": [ {"name": "Zeus" (still using the last good config)
+config broken at the first start: Zeus/ZE/local/-/Windows 11 Home/4, Hades/HA/unix/hades/Ubuntu 22.04/1, Poseidon/PO/win/poseidon/Windows 11 Pro/2, Helios/HE/unix/helios/macOS (M4)/1, Ares/AR/win/ares/Windows 10 Pro/0 | error: config.json: Invalid JSON primitive: not. (showing the built-in machines)
+config refused: config.json: the file is not a JSON object (still using the last good config) | kept 3
+config refused: config.json: "machines" must list at least 1 machine (still using the last good config) | kept 3
+config refused: config.json: "machines" must list at least 1 machine (still using the last good config) | kept 3
+config refused: config.json: machine 1 is not an object (still using the last good config) | kept 3
+config refused: config.json: machine 1 has no "name" (still using the last good config) | kept 3
+config refused: config.json: A: "ssh" must be a host alias (letters, digits, . _ - @) (still using the last good config) | kept 3
+config refused: config.json: A: "ssh" must be a host alias (letters, digits, . _ - @) (still using the last good config) | kept 3
+config refused: config.json: A: "ssh" (the ssh host alias) is missing (still using the last good config) | kept 3
+config refused: config.json: A: "kind" must be "local" (this PC), "win" or "unix" (still using the last good config) | kept 3
+config refused: config.json: A: "code" must be 1 to 3 letters or digits (still using the last good config) | kept 3
+config refused: config.json: "zeus" is listed twice (still using the last good config) | kept 3
+config refused:  | kept 2
+config refused: config.json: only 1 machine can be "local" (this PC) (still using the last good config) | kept 3
+config refused: config.json: the name "A name that is far t…" is longer than 20 characters (still using the last good config) | kept 3
+config refused: config.json: "machines" lists 9; the pill has room for 8 (still using the last good config) | kept 3
+config example: parses to the built-in machines
+config local kind drops the ssh alias: Zeus/ZE/local/-/Windows 11 Home/4
+pill with 3 machines: codes ZE NO N2, width 102 (compact 62), height 34, cells 3, last cell Node 2
+pill with 8 machines: codes ZE NO N2 N3 N4 N5 N6 N7, width 249 (compact 142), height 34, cells 8, last cell Node 7
+history rows: Hades 168 (a level change or every 5 min), Zeus 168, Ares none (never checked), Helios none (late checks)
+history Hades days (UTC): - - - - - - - - - - - - 84.7 - 100 | total 88.1
+history Hades days (UTC-6): - - - - - - - - - - - - 84.7 - 100
+history Ares: - - - - - - - - - - - - - - - | total none
+history round trip: True, 9765 characters
+history prune, Hades rows: now 216, 15 days after Nov 20 hh:mm 111, 16 days after the last 0
+history damaged: {"v":1,"m":{"A":[[1,2],[5,0]]}}, not JSON 0
+history file: saved and loaded the same True, not dirty True
+history file damaged: 0 machines, kept as .corrupt True
+## uptime rows (sample)
+sect | Uptime, last 15 days | 100 % up
+uptime | Nov 8 | Today
+sect | Uptime, last 15 days | 98.3 % up
+uptime | Nov 8 | Today
+sect | Uptime, last 15 days | 93.5 % up
+uptime | Nov 8 | Today
+sect | Uptime, last 15 days | 99 % up
+uptime | Nov 8 | Today
+sect | Uptime, last 15 days | no history yet
+uptime | Nov 8 | Today
+uptime ZE: 100 100 100 100 100 100 100 100 100 100 100 100 100 100 100
+uptime HA: 100 100 100 100 75 100 100 100 100 100 100 100 100 100 100
+uptime PO: 100 100 100 100 100 100 100 100 100 10.1 100 95.8 100 100 100
+uptime HE: 100 100 100 100 100 100 - - 100 100 100 100 100 100 75
+uptime AR: - - - - - - - - - - - - - - -
+filter none: ZE HA PO HE AR
+filter "ubuntu": HA
+filter "timed out": HE
+filter "demo": ZE HA
+filter "SAMPLE report": HA
+filter "windows signed": PO
+filter "nothing-matches": none
+filter "runner-1": ZE
+filter state working: ZE HA
+filter state idle: PO
+filter state offline: HE AR
+filter os windows: ZE PO AR
+filter os linux: HA
+filter os macos: HE
+sort name: AR HA HE PO ZE
+sort state: ZE HA PO HE AR
+sort os: HE HA AR ZE PO
+sort seen: ZE HA HE PO AR
+sort sessions: ZE HA PO HE AR
+sort cpu: HA ZE PO HE AR
+sort disk: PO ZE HA HE AR
+sort uptime: PO HA HE ZE AR
+filter offline windows: AR
+list row ZE: Zeus (this PC) | working · seen 2 min ago | Windows 11 Home | 2 min ago | 2 | 23 % | 30 % | 100 % | 
+list row HA: Hades | working · seen 2 min ago | Ubuntu 22.04 | 2 min ago | 1 | 71 % | 30 % | 98.3 % | 
+list row PO: Poseidon | idle · seen 9 min ago | Windows 11 Pro | 9 min ago | 0 | 23 % | 93 % | 93.5 % | Heartbeat is 9 min old; GitHub CLI (gh) is signed out; Disk is 93 % full
+list row HE: Helios | offline · seen 2 min ago | macOS (M4) | 2 min ago | unknown | 23 % | 30 % | 99 % | Offline: ssh failed (Connection timed out)
+list row AR: Ares | offline · Olympus not reached | Windows 10 Pro | no heartbeat | unknown |  |  | no history yet | Offline: not checked yet
+view settings: search 'demo = api', state offline, os macos, sort cpu, alerts False, round trip True
+view settings damaged: state '', os '', sort '', search 200 characters
+card alert: Olympus not reached (timed out): hardware may be out of date
+card alert: config.json: Invalid object passed in, ':' or '}' expected. (1): { (still using the last good config)
+details alert: Olympus not reached (timed out): hardware may be out of date
+details alert: config.json: Invalid object passed in, ':' or '}' expected. (1): { (still using the last good config)
+alerts after Ares is removed: offline 2 -> 1, alerted 2 -> 1
+menu new items: Show all machines at 1, Edit config at 12 (Open the data folder at 13), clicks 11
+all machines window: Machines widget: all machines | 2 of 5 machines: Ares, Helios
+all machines window, first run: 4 of 5 machines: Ares, Hades, Helios, Poseidon
+TC-88 limits read 2 min ago => lims: 5-hour 95% used (resets Nov 20, 1:59pm)
+TC-88 limits read 2880 min ago => lims: 5-hour 95% used (resets Nov 20, 1:59pm) | text: Claude limits from 2 d ago
+TC-88 limits read 2 min ago, last check failed => lims: 5-hour 95% used (resets Nov 20, 1:59pm) | text: Claude limits from 2 min ago · last check failed
+TC-93 disk, memory 89.6 %, battery 29.6 % => Disk is 90 % full / Memory is 90 % used
+TC-98 long prompt with an emoji at the cut => 299 chars, half an emoji left False
