@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Windows: taking a screenshot (Win+Shift+S or Print Screen) no longer hides the pill for 1–2 s: the Snipping Tool overlay is no longer mistaken for a full-screen app.
 - Hover card: Claude limits from an old reading, or kept after a failed check, now say how old they are ("Claude limits from 2 d ago · last check failed") instead of looking current.
 - Hover card: disk, memory and battery warnings compare the rounded value the card shows, so "90 %" always warns as full and "30 %" is never called low.
 - Hover card: a long last prompt is cut before an emoji, never through the middle of it.
