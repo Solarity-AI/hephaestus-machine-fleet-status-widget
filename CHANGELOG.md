@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Windows: a widget whose window stopped responding for 2 minutes now restarts itself (checked every 30 s; right after sleep it never does), since its scheduled task never starts a 2nd copy while the hung one runs.
+- Windows: the top strip is now version 4: the CI pill sits at its left edge and stretches to fill the free space, while this pill keeps its own size on the right.
 - Windows: a screenshot also no longer hides the top strip, which took every pill on it away for 1–2 s (the strip is now version 3).
 - Windows: taking a screenshot (Win+Shift+S or Print Screen) no longer hides the pill for 1–2 s: the Snipping Tool overlay is no longer mistaken for a full-screen app.
 - Hover card: Claude limits from an old reading, or kept after a failed check, now say how old they are ("Claude limits from 2 d ago · last check failed") instead of looking current.
