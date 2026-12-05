@@ -12,6 +12,7 @@ shell XamlExplorerHostIslandWindow/explorer => True
 shell ControlCenterWindow/ShellHost => True
 shell Windows.UI.Core.CoreWindow/ShellHost => True
 shell Windows.UI.Core.CoreWindow/StartMenuExperienceHost => True
+shell XamlWindow/SnippingTool => True
 shell Chrome_WidgetWin_1/chrome => False
 shell UnrealWindow/Game => False
 strip version => 2, pill id fleet

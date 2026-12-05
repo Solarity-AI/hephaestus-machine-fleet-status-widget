@@ -5139,7 +5139,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             "Windows.UI.Input.InputSite.WindowClass", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland",
             "ControlCenterWindow" };
         static readonly string[] ShellProcesses = { "explorer", "StartMenuExperienceHost", "SearchHost", "SearchApp",
-            "ShellExperienceHost", "ShellHost", "TextInputHost" };
+            "ShellExperienceHost", "ShellHost", "TextInputHost",
+            // Screenshot overlays (Win+Shift+S, Print Screen) cover the monitor while you pick an area: not a full-screen app.
+            "SnippingTool", "ScreenClippingHost", "ScreenSketch" };
 
         internal static bool IsShellSurface(string cls, string process)
         {
@@ -5719,7 +5721,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             sb.Append("card below strip => " + Widget.CardY(strip, mon, workStrip, 2, 400, 8) + "\n");
             sb.Append("card above taskbar => " + Widget.CardY(task, mon, workTask, 1147, 400, 8) + "\n");
             string[][] shell = { new[] { "XamlExplorerHostIslandWindow", "explorer" }, new[] { "ControlCenterWindow", "ShellHost" },
-                new[] { "Windows.UI.Core.CoreWindow", "ShellHost" }, new[] { "Windows.UI.Core.CoreWindow", "StartMenuExperienceHost" },
+                new[] { "Windows.UI.Core.CoreWindow", "ShellHost" }, new[] { "Windows.UI.Core.CoreWindow", "StartMenuExperienceHost" }, new[] { "XamlWindow", "SnippingTool" },
                 new[] { "Chrome_WidgetWin_1", "chrome" }, new[] { "UnrealWindow", "Game" } };
             foreach (string[] c in shell) sb.Append("shell " + c[0] + "/" + c[1] + " => " + Widget.IsShellSurface(c[0], c[1]) + "\n");
             // Strip version 2: the strip's host packs every joined pill (WidgetStrip.cs). Managed, the pill asks only
