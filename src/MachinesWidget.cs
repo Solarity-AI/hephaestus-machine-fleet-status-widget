@@ -1408,6 +1408,67 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
     }
 
     // ------------------------------------------------------------------ the log (small, rotating) and paths
+    // Hang guard: the UI thread stamps Beat() on every tick; a background thread restarts the widget when that stamp is
+    // StaleSeconds old on 2 checks in a row. Right after sleep the 1st check can see an old stamp, the 2nd never does
+    // (the UI ticks again within a second), so a healthy widget is never replaced. The scheduled task can't do this
+    // check: it runs the widget itself and ignores new runs while it is still running, hung or not.
+    internal static class HangGuard
+    {
+        public const int CheckMs = 30000;
+        public const double StaleSeconds = 120;
+        static long beat = DateTime.UtcNow.Ticks;
+
+        public static void Beat() { Interlocked.Exchange(ref beat, DateTime.UtcNow.Ticks); }
+
+        // Pure: restart when this check and the one before both saw a stale stamp.
+        public static bool Decide(double ageSec, bool wasStale, out bool stale)
+        {
+            stale = ageSec >= StaleSeconds;
+            return stale && wasStale;
+        }
+
+        public static void Start(Action<string> log)
+        {
+            Thread t = new Thread(delegate()
+            {
+                bool wasStale = false;
+                while (true)
+                {
+                    Thread.Sleep(CheckMs);
+                    double age = (DateTime.UtcNow.Ticks - Interlocked.Read(ref beat)) / (double)TimeSpan.TicksPerSecond;
+                    bool stale;
+                    if (Decide(age, wasStale, out stale)) { Restart(age, log); return; }
+                    wasStale = stale;
+                }
+            });
+            t.IsBackground = true; t.Name = "hang guard"; t.Start();
+        }
+
+        // A new copy waits for this one's lock (--replace), then this one ends itself: its hung UI thread can't exit.
+        static void Restart(double age, Action<string> log)
+        {
+            try
+            {
+                Process me = Process.GetCurrentProcess();
+                try { log("hung: the UI thread was silent for " + ((int)age).ToString(CultureInfo.InvariantCulture) + " s; restarting (pid " + me.Id.ToString(CultureInfo.InvariantCulture) + ")"); } catch { }
+                ProcessStartInfo psi = new ProcessStartInfo(me.MainModule.FileName, "--replace");
+                psi.UseShellExecute = false;
+                psi.WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                Process.Start(psi);
+                me.Kill();
+            }
+            catch { }
+        }
+
+        // --replace: the copy that takes over waits up to 15 s for the hung one to let go of the single-instance lock.
+        public static bool TakeOver(Mutex mutex, string[] args)
+        {
+            if (args.Length != 1 || args[0] != "--replace") return false;
+            try { return mutex.WaitOne(15000); }
+            catch (AbandonedMutexException) { return true; }
+        }
+    }
+
     internal static class Log
     {
         static readonly object Gate = new object();
@@ -4945,6 +5006,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         void OnTick(object sender, EventArgs e)
         {
             ticks++;
+            HangGuard.Beat();
             SyncPlaced();
             Snapshot s = collector.Latest;
             // A config.json change can make the list shorter: a pointed-at cell past its end means none.
@@ -6361,6 +6423,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 using (ContextMenuStrip m = Widget.BuildMenu(true, 1f, h)) return m.Items.Count == Widget.BuildLabels(h).Count;
             });
             check("first-run state", delegate { Snapshot f = Widget.Placeholder(); return f.Machines[0].Level == "yellow" && f.Machines[1].Level == "red"; });
+            bool hs1, hs2, hs3;
+            check("hang guard: restarts only after 2 stale checks in a row; a stale stamp right after sleep alone never does", delegate {
+                return !HangGuard.Decide(150, false, out hs1) && hs1 && HangGuard.Decide(180, true, out hs2) && hs2 && !HangGuard.Decide(5, true, out hs3) && !hs3;
+            });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
             return fail == 0 ? 0 : 1;
@@ -6639,7 +6705,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             bool created;
             using (Mutex mutex = new Mutex(true, "Local\\SolarityMachinesWidget", out created))
             {
-                if (!created) return 0;
+                if (!created && !HangGuard.TakeOver(mutex, args)) return 0;
                 // Task Scheduler starts programs below normal priority. With the CPU at 100 % (Zeus, 2026-11-22 16:08,
                 // processor queue 75), the probes then waited 5 to 35 s just to start and every ssh timed out.
                 try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Normal; } catch { }
@@ -6647,7 +6713,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(Path.Combine(Log.Dir, "running.txt"), "running " + DateTime.Now.ToString("o") + "\n"); } catch { }
-                Log.Write("started (pid " + Process.GetCurrentProcess().Id + ")");
+                Log.Write("started (pid " + Process.GetCurrentProcess().Id + (args.Length == 1 && args[0] == "--replace" ? ", replacing a hung copy" : "") + ")");
+                HangGuard.Start(Log.Write);
                 Application.Run(new Widget());
             }
             return 0;
