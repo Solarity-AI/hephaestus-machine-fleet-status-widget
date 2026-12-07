@@ -1,7 +1,7 @@
 # Machines widget
 
 A narrow taskbar pill on Zeus (Windows 11) that shows the state of the owner's 5 computers at a glance, and what each
-one is doing. Point at a machine on it for a card with that machine's details.
+one is doing. Click a machine on it for a card with that machine's details.
 
 ![The card, drawn by --render-sample from fixed sample data](docs/card.png)
 
@@ -33,10 +33,10 @@ heartbeat counts the file cache as used memory.
 
 ## The card
 
-The card opens about 150 ms after the pointer stops on the pill and follows the machine under the pointer: that
-machine is shown in full, with every active session, and the other 4 show only their name line, any problems and
+The card opens when you click the pill (never on hover) on the machine you clicked; while it is open it follows the
+machine under the pointer: that machine is shown in full, with every active session, and the other 4 show only their name line, any problems and
 their freshest session ("+2 more" when there are others).
-Click the pill to pin the card on that machine; click it again, or anywhere outside the card, to close it.
+Click the pill again, or anywhere outside the card, to close it.
 
 A title row with the count per state and a strip with one segment per machine, then one tile per machine, with a rail
 in its state colour (an offline tile's stale numbers are dimmed):

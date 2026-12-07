@@ -42,8 +42,8 @@ What it shows and why is in [README.md](README.md).
 
 ## CI
 
-- This private repo has no CI: GitHub-hosted runners don't start for it, and the org's self-hosted runners are Linux, which can't build this Windows widget.
-- So `tests/run-tests.ps1` is the gate: run it locally and see "All tests passed" before every pull request.
+- `.github/workflows/ci.yml` runs `tests/run-tests.ps1` on a self-hosted Windows runner on every pull request (it waits while that PC sleeps).
+- Still run it locally and see "All tests passed" before every pull request.
 - Release by hand: run the tests, then `tools/package.ps1 -Version <x.y.z>`, then `gh release create v<x.y.z> --latest` with the zip, `SHA256SUMS.txt` and the notes `package.ps1` writes.
 
 ## See a change
