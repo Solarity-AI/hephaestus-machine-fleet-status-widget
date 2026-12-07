@@ -202,6 +202,9 @@ if (Test-Section 'install') {
     Write-Result ($errs.Count -eq 0) 'install.ps1 parses' (($errs | ForEach-Object { $_.Message }) -join ' | ')
     $iGate = $text.IndexOf('Invoke-SelfTest $new'); $iBackup = $text.IndexOf('Backup-Exe $exe'); $iUndo = $text.IndexOf('Undo-Install "')
     Write-Result ($iGate -gt 0 -and $iBackup -gt $iGate -and $iUndo -gt $iBackup) 'install.ps1 runs the gate, then the backup, then the rollback checks' "(gate $iGate, backup $iBackup, rollback $iUndo)"
+    # A failed install names where to look: the rollback prints the log's path before it stops.
+    $undo = [regex]::Match($text, '(?s)function Undo-Install.*?\n\}').Value
+    Write-Result ($undo -match "widget\.log" -and $undo.IndexOf('widget.log') -lt $undo.IndexOf('throw')) 'a rolled-back install points to widget.log' ''
 }
 
 if (Test-Section 'package') {
