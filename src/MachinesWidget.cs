@@ -2725,11 +2725,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // ------------------------------------------------ the hover card's size rule (DESIGN.md)
-        // Exactly 80% (CardShare) of the full monitor wide and 80% of it tall, whatever the content, never larger than
-        // the work area less EdgeGap DIP a side (which at 80% only a very short or narrow work area triggers); 2 columns
-        // of machine tiles from TwoColumnW DIP, 3 above ThreeColumnW DIP.
-        public const double CardShare = 0.8;
-        public const float EdgeGap = 12, TwoColumnW = 760, ThreeColumnW = 1600;
+        // The whole work area of the pill's monitor, wide and tall, whatever the content (the taskbar and the pill stay
+        // visible for the click that closes it); drawn CardZoom times the DPI scale, so the full-screen card's text, rows
+        // and spacing read easily; 2 columns of machine tiles from TwoColumnW DIP, 3 above ThreeColumnW DIP (zoomed DIP).
+        public const float CardZoom = 1.1f, TwoColumnW = 760, ThreeColumnW = 1600;
 
         // The card's width in pixels on a monitor monitorPx pixels wide whose work area is workPx wide, at scale sc.
         public static int CardWidth(int monitorPx, int workPx, float sc) { return CardSide(monitorPx, workPx, sc); }
@@ -2739,9 +2738,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         static int CardSide(int monitorPx, int workPx, float sc)
         {
-            double v = Math.Round(monitorPx * CardShare, MidpointRounding.AwayFromZero);
-            v = Math.Min(v, Math.Floor(workPx - 2 * EdgeGap * sc));
-            return Math.Max(1, (int)v);
+            return Math.Max(1, workPx);   // monitorPx and sc no longer change it; they stay for the callers
         }
 
         public static int Columns(int cardPx, float sc)
@@ -3369,8 +3366,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         public static Bitmap Details(Snapshot s, bool dark, float scale, int width, bool checking, DateTimeOffset now)
         {
+            // The hover card's grid: a column of machine tiles per TwoColumnW / ThreeColumnW DIP, as tall as its content
+            // (the window scrolls), so a full-screen view shows the machines side by side.
             Rectangle button;
-            return Paint(s, DetailRows(s, checking, now), width, dark, scale, false, out button);
+            CardFit fit = new CardFit(); fit.Rows = DetailRows(s, checking, now);
+            List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
+            Split(fit.Rows, top, tiles, bottom);
+            Grid g = Metrics(width, scale, false);
+            fit.Columns = g.Cols;
+            fit.Height = Math.Max(1, (int)Math.Ceiling(Layout(top, tiles, bottom, width, scale, false, g)));
+            return PaintGrid(s, fit, width, fit.Height, dark, scale, out button);
         }
 
         static int Height(string kind, float scale)
@@ -3445,8 +3450,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return Card(s, pinned, dark, scale, height, focus, checking, now, "", out button);
         }
 
-        // Without a monitor: 80% of the laptop's 1536-DIP screen (1229 DIP) wide; height: the card's fixed height.
-        public const float DefaultCardW = 1229;
+        // Without a monitor: the laptop's 1536-DIP work area wide; height: the card's fixed height.
+        public const float DefaultCardW = 1536;
 
         public static Bitmap Card(Snapshot s, bool pinned, bool dark, float scale, int height, int focus, bool checking, DateTimeOffset now, string notice, out Rectangle button)
         {
@@ -3803,66 +3808,6 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return b;
         }
 
-        // Draws rows on a card (framed: rounded with an edge, for the hover card) or a plain surface (the extended view).
-        static Bitmap Paint(Snapshot s, List<Row> rows, int w, bool dark, float scale, bool framed, out Rectangle button)
-        {
-            int pad = R(16 * scale), h = pad * 2;
-            foreach (Row r in rows) h += Height(r.Kind, scale);
-            button = Rectangle.Empty;
-            // The card's accent: red when any machine is offline, green when any is working, otherwise yellow.
-            string accentLevel = "yellow";
-            foreach (Machine m in s.Machines) if (m.Level == "green") accentLevel = "green";
-            foreach (Machine m in s.Machines) if (m.Level == "red") accentLevel = "red";
-            Color text = Palette.Text(dark), muted = Palette.Muted(dark), accent = Palette.Dot(accentLevel);
-            float tileL = pad, tileR = w - pad, cx = tileL + 12 * scale, badge = 24 * scale, ind = cx + badge + 10 * scale, right = tileR - 12 * scale;
-            Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            using (Graphics g = Graphics.FromImage(b))
-            {
-                Setup(g); g.Clear(Color.Transparent);
-                using (GraphicsPath p = framed ? Round(new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 12 * scale) : new GraphicsPath())
-                {
-                    if (!framed) p.AddRectangle(new RectangleF(0, 0, w, h));
-                    using (SolidBrush br = new SolidBrush(Palette.Card(dark))) g.FillPath(br, p);
-                    g.SetClip(p);
-                    using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, w, R(70 * scale)), Color.FromArgb(dark ? 46 : 30, accent), Color.FromArgb(0, accent), LinearGradientMode.Vertical))
-                        g.FillRectangle(br, 0, 0, w, R(70 * scale));
-                    using (SolidBrush br = new SolidBrush(accent)) g.FillRectangle(br, 0, 0, w, R(3 * scale));
-                    g.ResetClip();
-                    if (framed) using (Pen pen = new Pen(Palette.Edge(dark), 1f)) g.DrawPath(pen, p);
-                }
-                // Tiles first: one raised surface per machine, from its tstart row to its tend row, with a state rail.
-                {
-                    float ty = pad; float start = -1; Row tsRow = null;
-                    foreach (Row r in rows)
-                    {
-                        if (r.Kind == "tstart") { start = ty; tsRow = r; }
-                        ty += Height(r.Kind, scale);
-                        if (r.Kind == "tend" && tsRow != null)
-                        {
-                            RectangleF tr = new RectangleF(tileL, start, tileR - tileL, ty - start);
-                            using (GraphicsPath tp = Round(tr, 9 * scale))
-                            {
-                                using (SolidBrush br = new SolidBrush(Palette.Tile(dark))) g.FillPath(br, tp);
-                                g.SetClip(tp);
-                                using (SolidBrush br = new SolidBrush(tsRow.Level == "red" ? Palette.Alpha(Palette.Dot("red"), 150) : Palette.Dot(tsRow.Level))) g.FillRectangle(br, tr.X, tr.Y, 3 * scale, tr.Height);
-                                g.ResetClip();
-                                using (Pen pen = new Pen(Palette.TileEdge(dark), 1f)) g.DrawPath(pen, tp);
-                            }
-                            tsRow = null;
-                        }
-                    }
-                }
-                float y = pad;
-                using (Ctx c = new Ctx(g, s, dark, scale))
-                {
-                    c.w = w; c.pad = pad; c.cx = cx; c.ind = ind; c.right = right; c.badge = badge;
-                    foreach (Row r in rows) { int rh = Height(r.Kind, scale); DrawRow(c, r, y, rh); y += rh; }
-                    button = c.button;
-                }
-            }
-            return b;
-        }
-
         // One row, drawn between the surface's edges in c (the card, or a machine tile in the hover card's grid).
         static void DrawRow(Ctx k, Row r, float y, int rh)
         {
@@ -4167,7 +4112,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     string name = r.Left, sub = "";
                     int cut = r.Left.IndexOf(" · ", StringComparison.Ordinal);
                     if (cut > 0) { name = r.Left.Substring(0, cut); sub = r.Left.Substring(cut + 3); if (sub.StartsWith("resets ")) sub = "Resets " + sub.Substring(7); }
-                    float lx = pr.X + 13 * scale, lw = 128 * scale;
+                    // The label column fits its name and reset time (at least 128 DIP, at most 45% of the panel), so
+                    // "Resets Nov 22, 4:00" is never cut when the tile has room; the bar takes the rest.
+                    float lx = pr.X + 13 * scale, lw = Math.Max(g.MeasureString(name, chf).Width, g.MeasureString(sub, usf).Width) + 4 * scale;
+                    lw = Math.Max(128 * scale, Math.Min(lw, pr.Width * 0.45f));
                     g.DrawString(name, chf, tb, new RectangleF(lx, pr.Y + 4 * scale, lw, pr.Height / 2f - 3 * scale), one);
                     using (SolidBrush rb = new SolidBrush(Palette.Alpha(text, dark ? 190 : 170))) g.DrawString(sub, usf, rb, new RectangleF(lx, pr.Y + pr.Height / 2f, lw, pr.Height / 2f - 4 * scale), one);
                     string pct = r.Right.EndsWith(" used") ? r.Right.Substring(0, r.Right.Length - 5) : r.Right;
@@ -4596,7 +4544,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public void Display(Snapshot s, bool dark, float scale, bool checking)
         {
             bool themeChanged = dark != this.dark || !IsHandleCreated;
-            snap = s; this.dark = dark; this.scale = scale; this.checking = checking;
+            snap = s; this.dark = dark; this.scale = scale * Painter.CardZoom; this.checking = checking;   // the hover card's zoom
             if (themeChanged)
             {
                 BackColor = Palette.Card(dark); panel.BackColor = Palette.Card(dark);
@@ -4984,14 +4932,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (hidden && active == null) return;
             SyncPlaced();
             float sc = AScale; Native.RECT w = AWork; Rectangle at = AWin.Placed;
-            int gap = (int)Math.Round(6 * sc);
+            int gap = 0;   // the card lands exactly on the work area
             cardBusy = collector.Busy;
             if (pinned) outside.Start(); else outside.Stop();
             Rectangle btn;
-            // Exactly 80% x 80% of the monitor the pill is on (every Solarity widget's card), kept inside its work area.
+            // All of the work area of the monitor the pill is on (every Solarity widget's card), drawn CardZoom larger.
             Native.RECT m = AMon;
             int cw = Painter.CardWidth(m.Right - m.Left, w.Right - w.Left, sc), ch = Painter.CardHeight(m.Bottom - m.Top, w.Bottom - w.Top, sc);
-            using (Bitmap b = Painter.Card(shown, pinned, dark, sc, cw, ch, focus, cardBusy, DateTimeOffset.Now, Notice(), out btn))
+            using (Bitmap b = Painter.Card(shown, pinned, dark, sc * Painter.CardZoom, cw, ch, focus, cardBusy, DateTimeOffset.Now, Notice(), out btn))
             {
                 int x = at.X + at.Width / 2 - b.Width / 2;
                 x = Math.Max(w.Left + gap, Math.Min(w.Right - b.Width - gap, x));
@@ -5021,12 +4969,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 details = new DetailsForm();
                 details.FormClosed += delegate { collector.WantWork = false; details = null; };
-                float sc = AScale; Native.RECT wk = AWork; Rectangle at = AWin.Placed;
-                int gap = (int)Math.Round(8 * sc);
-                int w = Math.Min((int)(900 * sc), wk.Right - wk.Left - gap * 2), h = Math.Min((int)(1000 * sc), wk.Bottom - wk.Top - gap * 2);
-                int x = Math.Max(wk.Left + gap, Math.Min(wk.Right - w - gap, at.X + at.Width / 2 - w / 2));
+                // The whole work area of the pill's monitor, maximized there (its restore size is the same area).
+                float sc = AScale; Native.RECT wk = AWork;
                 details.MinimumSize = new Size((int)(480 * sc), (int)(320 * sc));
-                details.Bounds = new Rectangle(x, CardY(ATb, AMon, wk, at.Y, h, gap), w, h);
+                details.Bounds = new Rectangle(wk.Left, wk.Top, wk.Right - wk.Left, wk.Bottom - wk.Top);
+                details.WindowState = FormWindowState.Maximized;
             }
             // The work (runs, run times, containers) is collected only while the view is open: start a round now.
             bool have = false;
@@ -6346,14 +6293,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     });
                 }
             check("card draws", delegate { using (Bitmap b = Painter.Card(s, false, true, 1.25f, 1128)) return b.Width > 0 && b.Height == 1128; });
-            // The 80% x 80% size rule (every Solarity widget's): 80% of the monitor wide and 80% of it tall, never larger
-            // than the work area less 12 DIP a side; 2 columns from 760 DIP, 3 above 1600 DIP.
-            check("card is 80% of the monitor wide (1229 for 1536@1, 1843 for 2304@1.5, 2048 for 2560@1, 800 for 1000@1)", delegate { return Painter.CardWidth(1536, 1536, 1f) == 1229 && Painter.CardWidth(2304, 2304, 1.5f) == 1843 && Painter.CardWidth(2560, 2560, 1f) == 2048 && Painter.CardWidth(1000, 1000, 1f) == 800; });
-            check("card is 80% of the monitor tall, not of the work area (768 for 960/872, 1152 for 1440/1352, 1152 for 1440/1308@1.5)", delegate { return Painter.CardHeight(960, 872, 1f) == 768 && Painter.CardHeight(1440, 1352, 1f) == 1152 && Painter.CardHeight(1440, 1308, 1.5f) == 1152; });
-            check("card stays inside the work area less 12 DIP a side (400 for 500@1, 96 for 120@1, 476 tall for 960/500@1)", delegate { return Painter.CardWidth(500, 500, 1f) == 400 && Painter.CardWidth(120, 120, 1f) == 96 && Painter.CardHeight(960, 500, 1f) == 476; });
-            // The 2 screens at scale 1, a short and a long sample: the card is exactly 80% x 80% of the monitor, and its
-            // only click area (the Show more details button) lies inside it.
-            foreach (int[] mw in new int[][] { new int[] { 1536, 960, 872, 1229, 768 }, new int[] { 2560, 1440, 1352, 2048, 1152 } })
+            // The full-screen size rule (every Solarity widget's): all of the work area, wide and tall, drawn CardZoom larger;
+            // 2 columns from 760 DIP, 3 above 1600 DIP (zoomed DIP).
+            check("card is the work area wide (1536 for 1536@1, 2304 for 2304@1.5, 2560 for 2560@1, 500 for 500@1, never 0)", delegate { return Painter.CardWidth(1536, 1536, 1f) == 1536 && Painter.CardWidth(2304, 2304, 1.5f) == 2304 && Painter.CardWidth(2560, 2560, 1f) == 2560 && Painter.CardWidth(500, 500, 1f) == 500 && Painter.CardWidth(0, 0, 1f) == 1; });
+            check("card is the work area tall (872 for 960/872, 1352 for 1440/1352, 1308 for 1440/1308@1.5)", delegate { return Painter.CardHeight(960, 872, 1f) == 872 && Painter.CardHeight(1440, 1352, 1f) == 1352 && Painter.CardHeight(1440, 1308, 1.5f) == 1308; });
+            // The 2 screens at scale 1, a short and a long sample: the card is exactly the work area, and its only click
+            // area (the Show more details button) lies inside it.
+            foreach (int[] mw in new int[][] { new int[] { 1536, 960, 872, 1536, 872 }, new int[] { 2560, 1440, 1352, 2560, 1352 } })
                 foreach (bool heavy in new bool[] { false, true })
                 {
                     int[] m2 = mw; bool h2 = heavy;
@@ -6376,15 +6322,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (float sc in new float[] { 1f, 1.25f, 1.5f })
                 {
                     int[] a2 = area; float s2 = sc;
-                    check("80% x 80% card fits a " + area[0] + "x" + area[1] + " DIP monitor at " + sc.ToString(CultureInfo.InvariantCulture) + " in 2+ columns with every session", delegate
+                    check("full-screen card fits a " + area[0] + "x" + area[1] + " DIP monitor at " + sc.ToString(CultureInfo.InvariantCulture) + " in 2+ columns with every session", delegate
                     {
                         Snapshot x = Sample();
                         int mw = (int)Math.Round(a2[0] * s2), mh = (int)Math.Round(a2[1] * s2), wh = (int)Math.Round(a2[2] * s2);
                         int cw = Painter.CardWidth(mw, mw, s2), ch = Painter.CardHeight(mh, wh, s2);
-                        Painter.CardFit fit = Painter.Fit(x, false, s2, cw, ch, -1, false, x.At, "");
+                        float z2 = s2 * Painter.CardZoom;
+                        Painter.CardFit fit = Painter.Fit(x, false, z2, cw, ch, -1, false, x.At, "");
                         Rectangle btn;
-                        using (Bitmap b = Painter.Card(x, false, true, s2, cw, ch, -1, false, x.At, "", out btn))
-                            return fit.Columns == Painter.Columns(cw, s2) && fit.Columns >= 2 && fit.Cut == 0 && fit.Height <= ch && b.Width == cw && b.Height == ch && !btn.IsEmpty && new Rectangle(0, 0, b.Width, b.Height).Contains(btn);
+                        using (Bitmap b = Painter.Card(x, false, true, z2, cw, ch, -1, false, x.At, "", out btn))
+                            return fit.Columns == Painter.Columns(cw, z2) && fit.Columns >= 2 && fit.Cut == 0 && fit.Height <= ch && b.Width == cw && b.Height == ch && !btn.IsEmpty && new Rectangle(0, 0, b.Width, b.Height).Contains(btn);
                     });
                 }
             check("the room short content leaves goes to the bottom of the tile columns, the foot at the card's bottom", delegate
@@ -6396,7 +6343,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             });
             check("a 600 DIP card has 1 column, wraps its header chips and fits", delegate
             {
-                Snapshot x = Sample(); int cw = Painter.CardWidth(750, 750, 1f);
+                Snapshot x = Sample(); int cw = Painter.CardWidth(600, 600, 1f);
                 Painter.CardFit fit = Painter.Fit(x, false, 1f, cw, 1252, -1, false, x.At, "");
                 Rectangle btn;
                 using (Bitmap b = Painter.Card(x, false, true, 1f, cw, 1252, -1, false, x.At, "", out btn))
@@ -6540,8 +6487,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             // The usage checks run beside the round: wait for them, then collect again to show them.
             c.WaitUsage(45000); s = c.Collect(s);
             Collector.Save(s, Path.Combine(dir, "status.json"));
-            using (Bitmap b = Painter.Details(s, true, 1.25f, 1100, false, s.At)) b.Save(Path.Combine(dir, "details-laptop-dark.png"));
-            using (Bitmap b = Painter.Details(s, false, 1f, 880, false, s.At)) b.Save(Path.Combine(dir, "details-monitor-light.png"));
+            using (Bitmap b = Painter.Details(s, true, 1.25f * Painter.CardZoom, 1920, false, s.At)) b.Save(Path.Combine(dir, "details-laptop-dark.png"));
+            using (Bitmap b = Painter.Details(s, false, Painter.CardZoom, 2560, false, s.At)) b.Save(Path.Combine(dir, "details-monitor-light.png"));
             return 0;
         }
 
@@ -6581,7 +6528,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     using (Bitmap b = Painter.Pill(s.Machines, dark, scale, false)) b.Save(Path.Combine(dir, "pill-" + t + ".png"));
                     using (Bitmap b = Painter.Pill(s.Machines, dark, scale, true)) b.Save(Path.Combine(dir, "pill-hover-" + t + ".png"));
                     using (Bitmap b = WorkAreaCard(s, dark, scale, scale == 1f ? 2560 : 1536, scale == 1f ? 1440 : 960, scale == 1f ? 2560 : 1536, scale == 1f ? 1352 : 872)) b.Save(Path.Combine(dir, "card-" + t + ".png"));
-                    using (Bitmap b = Painter.Details(s, dark, scale, (int)(880 * scale), false, s.At)) b.Save(Path.Combine(dir, "details-" + t + ".png"));
+                    using (Bitmap b = Painter.Details(s, dark, scale * Painter.CardZoom, scale == 1f ? 2560 : (int)(1536 * scale), false, s.At)) b.Save(Path.Combine(dir, "details-" + t + ".png"));
                 }
         }
 
@@ -6596,7 +6543,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             Func<int, int> px = delegate(int dip) { return (int)Math.Round(dip * scale); };
             int cw = Painter.CardWidth(px(monW), px(workW), scale), ch = Painter.CardHeight(px(monH), px(workH), scale);
-            return Painter.Card(s, false, dark, scale, cw, ch, -1, false, s.At, "", out btn);
+            return Painter.Card(s, false, dark, scale * Painter.CardZoom, cw, ch, -1, false, s.At, "", out btn);
         }
 
         // A busy sample: Zeus with 7 sessions and 3 disks, Hades with 3 sessions, so the lists are long.
@@ -6654,8 +6601,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (float scale in new float[] { 1f, 1.5f })
                 {
                     string pc = scale == 1f ? "100" : "150";
-                    using (Bitmap b = WorkAreaCard(Sample(), dark, scale, 1536, 960, 1536, 872)) b.Save(Path.Combine(dir, "card-80-laptop-" + pc + "-" + t + ".png"));
-                    using (Bitmap b = WorkAreaCard(Sample(), dark, scale, 2560, 1440, 2560, 1352)) b.Save(Path.Combine(dir, "card-80-dell-" + pc + "-" + t + ".png"));
+                    using (Bitmap b = WorkAreaCard(Sample(), dark, scale, 1536, 960, 1536, 872)) b.Save(Path.Combine(dir, "card-full-laptop-" + pc + "-" + t + ".png"));
+                    using (Bitmap b = WorkAreaCard(Sample(), dark, scale, 2560, 1440, 2560, 1352)) b.Save(Path.Combine(dir, "card-full-dell-" + pc + "-" + t + ".png"));
                 }
                 using (Bitmap b = WorkAreaCard(HeavySample(), dark, 1.25f, 1536, 960, 1536, 872)) b.Save(Path.Combine(dir, "card-heavy-laptop-" + t + ".png"));
                 using (Bitmap b = WorkAreaCard(Sample(), dark, 1f, 1000, 1440, 1000, 1352)) b.Save(Path.Combine(dir, "card-narrow-" + t + ".png"));
