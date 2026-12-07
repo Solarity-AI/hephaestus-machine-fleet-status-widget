@@ -19,9 +19,12 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
 
 - **Pill:** 1 cell per machine, its 2-letter code over its state bar. Working glows, idle is solid, offline is a hollow
   outline, so state never relies on colour alone.
-- **Card size:** every Solarity widget's rule: exactly 80% of the monitor wide and 80% of it tall (1229 x 768 DIP on the
-  1536 x 960 laptop, 2048 x 1152 on the 2560 x 1440 monitor), whatever the content; never larger than the work area
-  minus 12 DIP a side; recomputed for the monitor and DPI it opens on. Content that is shorter leaves its room at the
+- **Card size:** every Solarity widget's rule: the whole work area of the pill's monitor, wide and tall (1536 x 872 DIP on
+  the 1536 x 960 laptop, 2560 x 1352 on the 2560 x 1440 monitor), whatever the content, so the taskbar and the pill stay
+  visible for the click that closes it; drawn 1.1x larger than the DPI alone (`CardZoom`), so the text, rows and spacing
+  read easily; recomputed for the monitor and DPI it opens on.
+- **Extended view (Show more details):** a window maximized on the pill's monitor, drawn with the same 1.1x zoom and the
+  card's grid: the machine tiles in 2 columns from 760 DIP, 3 above 1600 DIP, as tall as their content (it scrolls). Content that is shorter leaves its room at the
   bottom of the tile columns (the last tile of each column reaches down to the foot, which sits at the card's bottom),
   never between the header and the tiles; content that is taller shrinks with the ladder below, sessions last as "+N more".
 - **Grid:** 1 tile per machine, 2 columns from 760 DIP (the laptop included), 3 above 1600 DIP. Tiles are split across

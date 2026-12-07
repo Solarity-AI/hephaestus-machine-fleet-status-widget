@@ -101,16 +101,16 @@ if (Test-Section 'render') {
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     $p = Start-Process -FilePath $exe -ArgumentList @('--render-sample', "`"$dir`"") -Wait -PassThru -WindowStyle Hidden
     Write-Result ($p.ExitCode -eq 0) 'render-sample exits 0' "(exit $($p.ExitCode))"
-    # Each view: scale, the taskbar height in pixels (48 DIP) and the card's size from the 80% x 80% rule: exactly 80%
-    # of the monitor wide and tall (1536 x 960 DIP laptop at 125 %, 2560 x 1440 DIP monitor at 100 %).
-    foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60; w = 1536; h = 960 }, @{ n = 'monitor'; s = 1.0; bar = 48; w = 2048; h = 1152 })) {
+    # Each view: scale, the taskbar height in pixels (48 DIP) and the card's size from the full-screen rule: exactly the
+    # work area (1536 x 872 DIP laptop at 125 %, 2560 x 1352 DIP monitor at 100 %); the extended view as wide as it.
+    foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60; w = 1920; h = 1090 }, @{ n = 'monitor'; s = 1.0; bar = 48; w = 2560; h = 1352 })) {
         foreach ($t in 'dark', 'light') {
             foreach ($k in 'pill', 'pill-hover', 'card', 'details') {
                 $f = Join-Path $dir "$k-$($v.n)-$t.png"
                 if (-not (Test-Path $f)) { Write-Result $false "$k-$($v.n)-$t.png written" ''; continue }
                 $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $h = $img.Height; $img.Dispose()
-                if ($k -eq 'card') { Write-Result ($h -eq $v.h -and $w -eq $v.w) "$k-$($v.n)-$t ${w}x$h is exactly $($v.w)x$($v.h) px (80% x 80% of the monitor)" '' }
-                elseif ($k -eq 'details') { Write-Result ($w -le [int](900 * $v.s) -and $h -gt 300) "$k-$($v.n)-$t ${w}x$h fits the 900 DIP wide view (scrolls when taller)" '' }
+                if ($k -eq 'card') { Write-Result ($h -eq $v.h -and $w -eq $v.w) "$k-$($v.n)-$t ${w}x$h is exactly $($v.w)x$($v.h) px (the whole work area)" '' }
+                elseif ($k -eq 'details') { Write-Result ($w -eq $v.w -and $h -gt 300) "$k-$($v.n)-$t ${w}x$h is the work area wide (scrolls when taller)" '' }
                 else { Write-Result ($h -le $v.bar -and $w -le [int](200 * $v.s)) "$k-$($v.n)-$t ${w}x$h fits the taskbar" '' }
             }
         }
@@ -129,10 +129,11 @@ if (Test-Section 'render') {
             Write-Result ($h -le $v.bar -and $w -lt $fw) "compact-pill-$($v.n)-$t ${w}x$h fits the taskbar and is narrower than the full pill ($fw)" ''
         }
     }
-    # The 80% card at 100 % and 150 % on the laptop and the Dell, and the busy sample: exact width, 90 % height cap.
-    foreach ($c in @(@{ n = '80-laptop-100'; w = 1229; max = 820 }, @{ n = '80-laptop-150'; w = 1843; max = 1231 },
-                     @{ n = '80-dell-100'; w = 2048; max = 1252 }, @{ n = '80-dell-150'; w = 3072; max = 1879 },
-                     @{ n = 'heavy-laptop'; w = 1536; max = 1026 }, @{ n = 'heavy-monitor'; w = 2048; max = 1252 }, @{ n = 'narrow'; w = 800; max = 1252 })) {
+    # The full-screen card at 100 % and 150 % on the laptop and the Dell, and the busy sample: the work area's width and
+    # height.
+    foreach ($c in @(@{ n = 'full-laptop-100'; w = 1536; max = 872 }, @{ n = 'full-laptop-150'; w = 2304; max = 1308 },
+                     @{ n = 'full-dell-100'; w = 2560; max = 1352 }, @{ n = 'full-dell-150'; w = 3840; max = 2028 },
+                     @{ n = 'heavy-laptop'; w = 1920; max = 1090 }, @{ n = 'heavy-monitor'; w = 2560; max = 1352 }, @{ n = 'narrow'; w = 1000; max = 1352 })) {
         foreach ($t in 'dark', 'light') {
             $f = Join-Path $dir "card-$($c.n)-$t.png"
             if (-not (Test-Path $f)) { Write-Result $false "card-$($c.n)-$t.png written" ''; continue }

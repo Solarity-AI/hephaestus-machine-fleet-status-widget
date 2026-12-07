@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Hover card: fills the whole screen above the taskbar (was 80% x 80%), with 10% larger text and spacing, so it reads more easily.
+- Show more details: opens maximized on the pill's screen and shows the machines side by side in 2 or 3 columns (was 1 column, 900 DIP wide), with 10% larger text and spacing.
+- Claude usage meters: the reset time ("Resets Nov 22, 4:00 PM") is no longer cut with "..." when the tile has room.
 - Uptime history: a history.json another program held when the widget started (a backup or virus scan) is no longer written over with an empty history; its 15 days are read again and kept at the next save.
 - Saved files: settings, alerts, Claude usage and status.json are now written whole (through a temporary file), so a crash mid-write can't leave a half-written file, and a failed read or save of settings now shows in widget.log.
 - Install: a failed install that puts the previous version back now prints where widget.log is, and a failed build says the compiler errors are above.
