@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Windows: the card opens only when you click the pill and closes when you click it again (or click anywhere outside); pointing at the pill no longer opens it.
 - Windows: a widget whose window stopped responding for 2 minutes now restarts itself (checked every 30 s; right after sleep it never does), since its scheduled task never starts a 2nd copy while the hung one runs.
 - Windows: the top strip is now version 4: the CI pill sits at its left edge and stretches to fill the free space, while this pill keeps its own size on the right.
 - Windows: a screenshot also no longer hides the top strip, which took every pill on it away for 1–2 s (the strip is now version 3).
