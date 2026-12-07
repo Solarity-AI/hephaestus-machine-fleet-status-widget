@@ -46,13 +46,14 @@ function Undo-Install([string]$why) {
         Start-Process -FilePath $exe -WorkingDirectory $dir
         Write-Host '   Your previous version was put back and restarted.'
     } else { Write-Host '   There was no previous version to put back.' }
+    Write-Host "   Details: $(Join-Path $dir 'widget.log')"
     throw $why
 }
 
 # 1. Build next to the installed exe: a failed build leaves the installed widget running as it was.
 Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue
 & $csc /nologo /codepage:65001 /optimize+ /target:winexe "/out:$new" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll $src
-if ($LASTEXITCODE -ne 0) { Write-Step 'X' 'Build failed; the installed version was not changed' 'Red'; throw 'Build failed' }
+if ($LASTEXITCODE -ne 0) { Write-Step 'X' 'Build failed; the installed version was not changed. The compiler errors are above.' 'Red'; throw 'Build failed' }
 Write-Step 'OK' "Built $new" 'Green'
 
 # 2. The self-test gate: offline checks of the new build; a failure leaves the installed version alone.

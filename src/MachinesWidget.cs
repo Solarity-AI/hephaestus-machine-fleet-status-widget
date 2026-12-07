@@ -979,7 +979,7 @@ namespace MachinesWidget
             try
             {
                 if (!File.Exists(h.Path2)) return h;
-                string text = File.ReadAllText(h.Path2, Encoding.UTF8);
+                string text = Log.ReadShared(h.Path2);
                 UptimeHistory r = Parse(text); r.Path2 = path;
                 if (r.Rows.Count == 0 && text.Trim().Length > 0 && J.Parse(text) == null)
                 {
@@ -989,19 +989,55 @@ namespace MachinesWidget
                 }
                 return r;
             }
-            catch { return h; }
+            catch (Exception e)
+            {
+                // The file is there but could not be read: an empty history saved over it would lose up to 15 days.
+                h.Unread = true;
+                Log.Write("history.json not read (" + e.Message + "); kept, it is read again before the next save");
+                return h;
+            }
+        }
+
+        // True while history.json exists but could not be read; Save reads it again and keeps its rows first.
+        public bool Unread;
+
+        // The rows of the file read late go before each machine's first row in memory.
+        void MergeOlder(UptimeHistory old)
+        {
+            lock (gate)
+                foreach (KeyValuePair<string, List<long[]>> kv in old.Rows)
+                {
+                    List<long[]> l;
+                    if (!Rows.TryGetValue(kv.Key, out l)) { Rows[kv.Key] = kv.Value; continue; }
+                    long first = l.Count > 0 ? l[0][0] : long.MaxValue;
+                    List<long[]> older = kv.Value.FindAll(delegate(long[] r) { return r[0] < first; });
+                    l.InsertRange(0, older);
+                }
         }
 
         // Written every 5 min while something changed, and when the widget closes; atomic, so a power cut can't leave
         // an empty file. Drops the old rows from memory too.
         public void Save(long now)
         {
+            if (Unread)
+            {
+                try
+                {
+                    if (File.Exists(Path2))
+                    {
+                        string old = Log.ReadShared(Path2);
+                        UptimeHistory o = Parse(old);
+                        if (o.Rows.Count == 0 && old.Trim().Length > 0 && J.Parse(old) == null) try { File.Copy(Path2, Path2 + ".corrupt", true); } catch { }
+                        MergeOlder(o);
+                    }
+                    Unread = false;
+                }
+                catch (Exception e) { Log.Write("history.json still not read (" + e.Message + "); not written over"); SavedAt = now; return; }
+            }
             string text = Serialize(now);
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(Path2));
-                string tmp = Path2 + ".tmp"; File.WriteAllText(tmp, text, new UTF8Encoding(false));
-                if (File.Exists(Path2)) File.Replace(tmp, Path2, null); else File.Move(tmp, Path2);
+                Log.WriteAtomic(Path2, text);
                 UptimeHistory pruned = Parse(text);
                 lock (gate) { Rows.Clear(); foreach (KeyValuePair<string, List<long[]>> kv in pruned.Rows) Rows[kv.Key] = kv.Value; }
                 Dirty = false;
@@ -1206,6 +1242,9 @@ namespace MachinesWidget
     // ------------------------------------------------------------------ the read-only probes run on the remote machines
     internal static class Probes
     {
+        // Every ssh call starts the same way: never ask for a password, give up connecting after 5 s, print only errors.
+        public static string SshArgs(string alias) { return "-o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR " + alias + " "; }
+
         // POSIX sh (Hades: bash, Helios: zsh as login shell), read from stdin: `ssh host sh -s [-- auth]`.
         public const string Unix = @"PATH=""$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH""; export PATH
 A=; W=; for a in ""$@""; do case $a in auth) A=1;; work) W=1;; esac; done
@@ -1457,7 +1496,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Process.Start(psi);
                 me.Kill();
             }
-            catch { }
+            catch (Exception e) { try { log("restart failed: " + e.Message); } catch { } }
         }
 
         // --replace: the copy that takes over waits up to 15 s for the hung one to let go of the single-instance lock.
@@ -1486,6 +1525,28 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     File.AppendAllText(FilePath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  " + line + "\r\n");
                 }
                 catch { }
+            }
+        }
+
+        // The saved files (history, settings, alerts, usage, status) go through a .tmp file and a swap, so a crash or
+        // power cut mid-write leaves the old file, never a half-written one. UTF-8 without a BOM, as before.
+        public static void WriteAtomic(string path, string text)
+        {
+            string dir = Path.GetDirectoryName(Path.GetFullPath(path));
+            Directory.CreateDirectory(dir);
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, text, new UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+        }
+
+        // Reads a saved file, waiting out a short lock (a backup or virus scan holding it) with 3 tries 200 ms apart.
+        // Throws when it still can't, so the caller knows the file is there but unread, not missing.
+        public static string ReadShared(string path)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { return File.ReadAllText(path, Encoding.UTF8); }
+                catch (IOException) { if (i >= 2 || !File.Exists(path)) throw; Thread.Sleep(200); }
             }
         }
     }
@@ -1570,7 +1631,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             try
             {
                 if (!File.Exists(UsageCache)) return;
-                object j = J.Parse(File.ReadAllText(UsageCache));
+                object j = J.Parse(Log.ReadShared(UsageCache));
                 Dictionary<string, object> d = j as Dictionary<string, object>;
                 if (d == null) return;
                 lock (usage) foreach (KeyValuePair<string, object> kv in d) { UsageInfo u = UsageInfo.FromDict(kv.Value); if (u.Ok) usage[kv.Key] = u; }
@@ -1585,8 +1646,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 Dictionary<string, object> d = new Dictionary<string, object>();
                 foreach (KeyValuePair<string, UsageInfo> kv in usage) if (kv.Value.Ok) d[kv.Key] = kv.Value.ToDict();
-                Directory.CreateDirectory(Log.Dir);
-                File.WriteAllText(UsageCache, J.Write(d), new UTF8Encoding(false));
+                Log.WriteAtomic(UsageCache, J.Write(d));
             }
             catch (Exception e) { Log.Write("usage cache not saved: " + Short(e)); }
         }
@@ -1648,7 +1708,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 string ssh = Ssh;
                 if (ssh == null) throw new Exception("ssh.exe not found");
-                string args = "-o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR " + m.Alias + " ";
+                string args = Probes.SshArgs(m.Alias);
                 r = m.Kind == "win" ? Proc.Run(ssh, "-n " + args + "\"" + Probes.WinUsageCommand + "\"", null, UsageTimeoutMs)
                     : Proc.Run(ssh, args + "sh -s", Probes.UnixUsage.Replace("\r", ""), UsageTimeoutMs);
             }
@@ -1962,7 +2022,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             string ssh = Ssh;
             if (ssh == null) { m.ProbeOk = false; m.ProbeError = "ssh.exe not found"; return; }
-            string args = "-o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR " + m.Alias + " ";
+            string args = Probes.SshArgs(m.Alias);
             string input = null;
             ProcResult wr = null; Task wt = null;
             if (m.Kind == "win")
@@ -2321,8 +2381,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 root["generatedAt"] = s.At.ToString("o"); root["seconds"] = Math.Round(s.Seconds, 1);
                 root["olympusOk"] = s.OlympusOk; root["olympusError"] = s.OlympusError; root["runnerListOk"] = s.CiOk; root["configError"] = s.ConfigError;
                 root["machines"] = ms;
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                File.WriteAllText(path, J.Write(root), new UTF8Encoding(false));
+                Log.WriteAtomic(path, J.Write(root));
             }
             catch (Exception e) { Log.Write("status.json not written: " + e.Message); }
         }
@@ -4196,7 +4255,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static string FilePath { get { return Path.Combine(Log.Dir, "settings.txt"); } }
         public static Settings Load()
         {
-            try { return Parse(File.ReadAllLines(FilePath)); } catch { return new Settings(); }
+            if (!File.Exists(FilePath)) return new Settings();
+            try { return Parse(Log.ReadShared(FilePath).Split(new string[] { "\r\n", "\n", "\r" }, StringSplitOptions.None)); }
+            catch (Exception e) { Log.Write("settings.txt not read (" + e.Message + "); using the defaults"); return new Settings(); }
         }
         // "key=<number>" lines; anything else, or a value that is not a choice, is ignored (the default stays).
         public static Settings Parse(string[] lines) { return Parse(lines, DateTimeOffset.UtcNow.ToUnixTimeSeconds()); }
@@ -4236,7 +4297,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
         public void Save()
         {
-            try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(FilePath, Serialize()); } catch { }
+            try { Log.WriteAtomic(FilePath, Serialize()); } catch (Exception e) { Log.Write("settings.txt not saved: " + e.Message); }
         }
     }
 
@@ -4366,7 +4427,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             string p = Path.Combine(Log.Dir, "alerts.json");
             OfflineAlerts a;
-            try { a = File.Exists(p) ? Parse(File.ReadAllText(p)) : new OfflineAlerts(); } catch { a = new OfflineAlerts(); }
+            try { a = File.Exists(p) ? Parse(Log.ReadShared(p)) : new OfflineAlerts(); }
+            catch (Exception e) { Log.Write("alerts.json not read (" + e.Message + "); starting with no outages"); a = new OfflineAlerts(); }
             a.Path2 = p;
             return a;
         }
@@ -4374,7 +4436,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         void Save()
         {
             if (Path2.Length == 0) return;
-            try { Directory.CreateDirectory(Log.Dir); string tmp = Path2 + ".tmp"; File.WriteAllText(tmp, Serialize()); if (File.Exists(Path2)) File.Replace(tmp, Path2, null); else File.Move(tmp, Path2); }
+            try { Log.WriteAtomic(Path2, Serialize()); }
             catch (Exception e) { Log.Write("could not save alerts: " + e.Message); }
         }
 
@@ -5520,7 +5582,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             string script = Path.Combine(Log.Dir, "uninstall.ps1");
             if (!File.Exists(script)) { MessageBox.Show("The uninstaller is not installed next to the widget. Run uninstall.ps1 from the repo folder instead.", "Machines widget", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-            if (MessageBox.Show("Remove the Machines widget from this PC?\n\nThis stops it, removes its scheduled task and deletes its folder (settings and log included).", "Machines widget", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (MessageBox.Show("Uninstall the Machines widget from this PC?\n\nThis stops it, removes its scheduled task and deletes its folder (settings and log included).", "Machines widget", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             try
             {
                 ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell\\v1.0\\powershell.exe"),
@@ -5530,7 +5592,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Process.Start(psi);
                 Log.Write("uninstall started from the menu");
             }
-            catch (Exception e) { MessageBox.Show("The uninstaller could not be started: " + e.Message, "Machines widget"); }
+            catch (Exception e) { MessageBox.Show("The uninstaller could not be started: " + e.Message + "\n\nRun uninstall.ps1 from the repo folder instead.", "Machines widget"); }
         }
 
         // Windows Terminal running ssh to the machine's alias; plain cmd when Windows Terminal is missing.
@@ -6099,6 +6161,28 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 File.WriteAllText(hpath, "{\"v\":1,\"m\":{\"Hades\":[[1,");
                 UptimeHistory dmg = UptimeHistory.Load(hpath);
                 sb.Append("history file damaged: " + dmg.Rows.Count + " machines, kept as .corrupt " + File.Exists(hpath + ".corrupt") + "\n");
+                // A history.json another program held at start (a backup or virus scan) is added to, never written over.
+                Func<string> keys = delegate { UptimeHistory a = UptimeHistory.Load(hpath); List<string> k = new List<string>(a.Rows.Keys); k.Sort(StringComparer.Ordinal); return k.Count == 0 ? "none" : string.Join(" ", k.ToArray()); };
+                File.WriteAllText(hpath, "{\"v\":1,\"m\":{\"Old\":[[" + (nowH - 3600).ToString(CultureInfo.InvariantCulture) + ",2]]}}");
+                UptimeHistory lk;
+                using (new FileStream(hpath, FileMode.Open, FileAccess.Read, FileShare.None)) lk = UptimeHistory.Load(hpath);
+                lk.Rows["Hades"] = new List<long[]> { new long[] { nowH - 60, 2 } }; lk.Dirty = true;
+                using (new FileStream(hpath, FileMode.Open, FileAccess.Read, FileShare.None)) lk.Save(nowH);
+                string stillLocked = keys();
+                lk.Save(nowH);
+                sb.Append("history file locked at start: after a save while still locked " + stillLocked + ", after the next save " + keys() + "\n");
+                // Saved files are swapped in whole: the new text replaces the old one and no .tmp is left behind.
+                string apath = Path.Combine(hdir, "atomic.txt");
+                foreach (string f in new string[] { apath, apath + ".tmp" }) if (File.Exists(f)) File.Delete(f);
+                Log.WriteAtomic(apath, "first"); string a1 = File.ReadAllText(apath);
+                Log.WriteAtomic(apath, "second é"); byte[] a2 = File.ReadAllBytes(apath);
+                sb.Append("atomic write: new file '" + a1 + "', replaced '" + Encoding.UTF8.GetString(a2) + "', BOM " + (a2.Length > 2 && a2[0] == 0xEF) + ", .tmp left " + File.Exists(apath + ".tmp")
+                    + ", read back '" + Log.ReadShared(apath) + "'\n");
+                // The age wording at each boundary (cards, footers and lists all use it).
+                List<string> ages = new List<string>();
+                foreach (double am in new double[] { -5, 0, 0.99, 1, 59.9, 60, 2879, 2880, double.PositiveInfinity }) ages.Add(am.ToString(CultureInfo.InvariantCulture) + " => " + Rules.Ago(am));
+                sb.Append("ages: " + string.Join(" | ", ages.ToArray()) + "\n");
+                sb.Append("ssh options: " + Probes.SshArgs("demo-host") + "|\n");
                 // The extended view's uptime rows and the status file, from the sample.
                 Snapshot smp = Sample();
                 List<Row> up = new List<Row>();

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Uptime history: a history.json another program held when the widget started (a backup or virus scan) is no longer written over with an empty history; its 15 days are read again and kept at the next save.
+- Saved files: settings, alerts, Claude usage and status.json are now written whole (through a temporary file), so a crash mid-write can't leave a half-written file, and a failed read or save of settings now shows in widget.log.
+- Install: a failed install that puts the previous version back now prints where widget.log is, and a failed build says the compiler errors are above.
+- Menu: the Uninstall confirmation now says "Uninstall" like the menu item, and if the uninstaller can't start it says to run uninstall.ps1 from the repo folder.
+- Windows: a hung widget that fails to restart itself now writes why to widget.log.
+
 ## 1.1.0 (2026-12-07)
 
 - Windows: the card opens only when you click the pill and closes when you click it again (or click anywhere outside); pointing at the pill no longer opens it.

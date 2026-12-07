@@ -299,6 +299,10 @@ history prune, Hades rows: now 216, 15 days after Nov 20 hh:mm 111, 16 days afte
 history damaged: {"v":1,"m":{"A":[[1,2],[5,0]]}}, not JSON 0
 history file: saved and loaded the same True, not dirty True
 history file damaged: 0 machines, kept as .corrupt True
+history file locked at start: after a save while still locked Old, after the next save Hades Old
+atomic write: new file 'first', replaced 'second é', BOM False, .tmp left False, read back 'second é'
+ages: -5 => just now | 0 => just now | 0.99 => just now | 1 => 1 min ago | 59.9 => 59 min ago | 60 => 1 h ago | 2879 => 47 h ago | 2880 => 2 d ago | Infinity => never
+ssh options: -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR demo-host |
 ## uptime rows (sample)
 sect | Uptime, last 15 days | 100 % up
 uptime | Nov 8 | Today
