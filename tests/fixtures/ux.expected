@@ -33,7 +33,7 @@ kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
 sect | Sessions | none in the last 15 min
 button | Show more details | all work on every machine
-foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
+foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
 ## focus Poseidon, pinned
 title | Machines | 1 working · 3 idle · 1 offline · 6 sessions running
 head | Zeus | working
@@ -69,7 +69,7 @@ kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
 sect | Sessions | none in the last 15 min
 button | Show more details | all work on every machine
-foot | Updated hh:mm · every 60 s · sign-in every 10 min · pinned · right-click for the menu
+foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
 ## all, cap 2
 title | Machines | 1 working · 3 idle · 1 offline · 6 sessions running
 head | Zeus | working
@@ -102,9 +102,9 @@ kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
 sect | Sessions | none in the last 15 min
 button | Show more details | all work on every machine
-foot | Updated hh:mm · every 60 s · sign-in every 10 min · click to pin · right-click for the menu
-checking: Checking now… · last update hh:mm · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
-old: Updated hh:mm (7 min ago) · every 60 s · sign-in every 10 min · point at a machine · click to pin · right-click for the menu
+foot | Updated hh:mm · every 60 s · sign-in every 10 min · click the pill again to close · right-click for the menu
+checking: Checking now… · last update hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
+old: Updated hh:mm (7 min ago) · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
 menu ZE: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
 menu HA: Open a terminal on Hades / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in
 menu PO: Open a terminal on Poseidon / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.0.0) / Uninstall... / - / Close until the next sign-in

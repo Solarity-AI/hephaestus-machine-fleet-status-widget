@@ -3,7 +3,7 @@
 // transcript changed in the last 5 min or a headless `claude -p` run is going); yellow = idle (reachable, no such work);
 // red = offline (ssh fails, the check did not answer in time, or it has not been checked yet; this PC is never red).
 // Problems (signed out, old heartbeat, full disk) are listed in the card but do not change the colour.
-// Hover or left-click shows a card with each machine's state, hardware, Claude Code sessions with
+// A left click shows a card (the next click on the pill, or a click outside, closes it; hover never opens it) with each machine's state, hardware, Claude Code sessions with
 // their current task step, gh and Claude sign-in, Docker and CI runners; right-click opens the menu; drag moves it.
 // The menu, as in the AI usage widgets: a Windows notification when a machine stays offline for 5, 10, 15 or 30 min
 // (Alerts; Snooze alerts for 1 hour or until tomorrow morning), a Compact pill (state dots only) and Show on every
@@ -2751,6 +2751,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return l;
         }
 
+        // A left click on a pill: true when the card is open afterwards. It opens a closed card, moves an open card to
+        // another pill, and closes the card when it is already open on this pill. Hover never opens it (owner, 2026-12-06).
+        public static bool ClickOpensCard(bool cardShown, bool samePill) { return !cardShown || !samePill; }
+
         public static Bitmap Pill(List<Machine> ms, bool dark, float scale, bool hover) { return Pill(ms, dark, scale, hover, false); }
 
         public static Bitmap Pill(List<Machine> ms, bool dark, float scale, bool hover, bool compact)
@@ -3057,7 +3061,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             double age = (now - s.At).TotalMinutes;
             string foot = (checking ? "Checking now… · last update " : "Updated ") + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
                 + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · " + Collector.EveryText(Collector.IntervalSec) + " · sign-in every 10 min"
-                + (pinned ? " · pinned" : focus >= 0 ? " · point at a machine · click to pin" : " · click to pin") + " · right-click for the menu";
+                + (focus >= 0 ? " · point at a machine" : "") + " · click the pill again to close · right-click for the menu";
             rows.Add(new Row("foot", foot, ""));
             return rows;
         }
@@ -4797,7 +4801,6 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         readonly Layered pill = new Layered(), card = new Layered();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         // Opens the card a moment after the pointer stops on the pill (fast, but no flash when it only passes over).
-        readonly System.Windows.Forms.Timer hoverDelay = new System.Windows.Forms.Timer();
         // While the card is pinned: a click anywhere else closes it, like a Windows flyout.
         readonly System.Windows.Forms.Timer outside = new System.Windows.Forms.Timer();
         readonly Settings cfg = Settings.Load();
@@ -4805,7 +4808,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         readonly Collector collector = new Collector();
         Snapshot shown;
         Native.RECT tb, mon, work;
-        int trayLeft, ticks, leaveTicks, dragStartX, dragOrigX;
+        int trayLeft, ticks, dragStartX, dragOrigX;
         int focus = -1;          // the machine whose pill cell is under the pointer: the card shows it in full
         bool cardBusy;           // whether the shown card said "Checking now"
         Rectangle cardButton;    // the card's "Show more details" button, in screen pixels
@@ -4855,7 +4858,6 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             collector.Start();
             Housekeep();
             timer.Interval = 500; timer.Tick += OnTick; timer.Start();
-            hoverDelay.Interval = HoverDelayMs; hoverDelay.Tick += delegate { hoverDelay.Stop(); SyncPlaced(); if (!mouseDown && AWin.Shown2 && AWin.Placed.Contains(Cursor.Position)) ShowCard(); };
             outside.Interval = 50; outside.Tick += OutsideTick;
         }
 
@@ -5146,18 +5148,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         void ExtraMouseMove(Bar b)
         {
-            Activate(b);
-            PointAt(Cursor.Position);
-            if (!card.Shown2 && !hoverDelay.Enabled) hoverDelay.Start();
+            if (b == active) PointAt(Cursor.Position);
         }
 
         void ExtraMouseUp(Bar b, MouseEventArgs e)
         {
+            bool same = b == active;
             Activate(b);
             if (e.Button == MouseButtons.Right) { ShowMenu(Painter.PillCellAt(Painter.PillCellEnds(shown.Machines, b.Scale, cfg.Compact), Cursor.Position.X - b.Win.Placed.X)); return; }
             if (e.Button != MouseButtons.Left) return;
             PointAt(Cursor.Position);
-            if (pinned) HideCard(); else { pinned = true; ShowCard(); }
+            if (Painter.ClickOpensCard(card.Shown2, same)) { pinned = true; ShowCard(); } else HideCard();
         }
 
         // Puts a pill back above the taskbar when a taskbar click has raised the taskbar over it.
@@ -5333,7 +5334,6 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // ------------------------------------------------ hover card, pinning, dragging
-        public const int HoverDelayMs = 150;
 
         // The timer's half-second check: the hover look, a backup for opening the card, and hiding it after the pointer
         // has left both the pill and the card for a moment (so it can travel from one to the other).
@@ -5344,15 +5344,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             bool inMain = !hidden && pill.Shown2 && pill.Placed.Contains(c);
             Bar overExtra = ExtraAt(c);
             bool inPill = inMain || overExtra != null;
-            bool inCard = card.Shown2 && card.Placed.Contains(c);
             if (inMain != hover) { hover = inMain; Redraw(); }
             if (overExtra != hoverBar) { hoverBar = overExtra; RedrawExtras(); }
-            if (inPill || inCard)
-            {
-                leaveTicks = 0;
-                if (inPill) { Activate(inMain ? null : overExtra); PointAt(c); if (!card.Shown2 && !hoverDelay.Enabled) hoverDelay.Start(); }
-            }
-            else if (card.Shown2 && !pinned && ++leaveTicks >= 2) HideCard();
+            // Hover never opens or closes the card (a click does); over the pill the open card follows the machine under it.
+            if (inPill && (inMain ? null : overExtra) == active) PointAt(c);
         }
 
         // The pointer is on the pill: the card follows the machine under it, at once when the card is open.
@@ -5364,7 +5359,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (card.Shown2) ShowCard();
         }
 
-        void HideCard() { card.HideQuiet(); pinned = false; outside.Stop(); hoverDelay.Stop(); }
+        void HideCard() { card.HideQuiet(); pinned = false; outside.Stop(); }
 
         void OutsideTick(object sender, EventArgs e)
         {
@@ -5395,9 +5390,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 if (hidden) return;
                 SyncPlaced();
-                Activate(null);
-                PointAt(Cursor.Position);
-                if (!card.Shown2 && !hoverDelay.Enabled) hoverDelay.Start();
+                if (active == null) PointAt(Cursor.Position);
                 return;
             }
             int dx = Cursor.Position.X - dragStartX;
@@ -5416,6 +5409,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         void PillMouseUp(object sender, MouseEventArgs e)
         {
+            bool same = active == null;
             Activate(null);
             SyncPlaced();
             if (e.Button == MouseButtons.Right) { ShowMenu(Painter.PillCellAt(Painter.PillCellEnds(shown.Machines, scale, cfg.Compact), Cursor.Position.X - pill.Placed.X)); return; }
@@ -5432,7 +5426,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 return;
             }
             PointAt(Cursor.Position);
-            if (pinned) HideCard(); else { pinned = true; ShowCard(); }
+            // 1 click opens the card, the next click on the same pill closes it; a click on another pill moves it there.
+            if (Painter.ClickOpensCard(card.Shown2, same)) { pinned = true; ShowCard(); } else HideCard();
         }
 
         void CardMouseUp(object sender, MouseEventArgs e)
@@ -5440,7 +5435,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (e.Button == MouseButtons.Right) { ShowMenu(focus); return; }
             if (e.Button != MouseButtons.Left) return;
             if (cardButton.Contains(Cursor.Position)) { ShowDetails(); return; }
-            pinned = !pinned; ShowCard();
+            // A left click on the card itself keeps it open; the pill or a click outside closes it.
         }
 
         // ------------------------------------------------ menu (plain items, no shortcuts)
@@ -6424,6 +6419,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             });
             check("first-run state", delegate { Snapshot f = Widget.Placeholder(); return f.Machines[0].Level == "yellow" && f.Machines[1].Level == "red"; });
             bool hs1, hs2, hs3;
+            check("click toggle: a click opens a closed card, closes it on the same pill, moves it to another pill", delegate {
+                return Painter.ClickOpensCard(false, true) && !Painter.ClickOpensCard(true, true) && Painter.ClickOpensCard(true, false);
+            });
             check("hang guard: restarts only after 2 stale checks in a row; a stale stamp right after sleep alone never does", delegate {
                 return !HangGuard.Decide(150, false, out hs1) && hs1 && HangGuard.Decide(180, true, out hs2) && hs2 && !HangGuard.Decide(5, true, out hs3) && !hs3;
             });

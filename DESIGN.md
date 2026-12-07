@@ -3,19 +3,19 @@
 ## Brief
 
 - **Who:** the owner, watching a small fleet of their own computers (5 built in, more from `config.json`).
-- **When:** at a glance, many times a day, from the taskbar pill; the hover card when something looks off.
+- **When:** at a glance, many times a day, from the taskbar pill; the details card (a click on the pill) when something looks off.
 - **Decision it helps make:** which machine is working, idle or offline, and is any of them near a limit (disk, RAM,
   Claude Code 5-hour or weekly limit)?
 - **Next action:** go to the machine that is offline or full, or open "Show more details" for every session's prompt.
 - **Evidence they need:** the state verdict per machine, its hardware, every disk, Docker, CI runners, its Claude Code
   limits and every session with its plan step.
 
-Hardest screen: the hover card on the 14" laptop (1536 x 960 DIP screen, 1536 x 872 DIP work area under the top strip) with 5 machines and several sessions each.
+Hardest screen: the details card on the 14" laptop (1536 x 960 DIP screen, 1536 x 872 DIP work area under the top strip) with 5 machines and several sessions each.
 
 ## Direction: "Solarity widget family"
 
 The pill and card follow the other Solarity taskbar widgets (CI Widget, HW Widget, AI usage widgets): a dark or light
-capsule on the taskbar or the shared widget strip, and a card that opens on hover.
+capsule on the taskbar or the shared widget strip, and a card that opens on a click (never on hover) and closes on the next click.
 
 - **Pill:** 1 cell per machine, its 2-letter code over its state bar. Working glows, idle is solid, offline is a hollow
   outline, so state never relies on colour alone.

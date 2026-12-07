@@ -130,7 +130,7 @@ notification ("Helios is offline", or "2 machines are offline"), once per outage
 and this PC never alert. **Alerts** turns them off and on and has **Send a test alert**; **Snooze alerts** holds them
 for 1 hour or until tomorrow morning (the menu then says "Snoozed until …" and has Resume alerts now, and the card
 says "Alerts snoozed until …"). **Compact pill** shows only the state dots. **Show on every taskbar** (on by default)
-puts a copy of the pill on each other monitor's taskbar; hover, click and the menu work there too, but only the main
+puts a copy of the pill on each other monitor's taskbar; a click and the menu work there too, but only the main
 pill can be dragged. All of these are saved in settings.txt.
 
 ## Data sources
