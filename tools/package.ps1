@@ -8,10 +8,11 @@
     dist\release-notes.md       this version's section of CHANGELOG.md
 
     The same steps as the AI usage widgets' tools\package.ps1. The version comes from Program.Version in
-    src\MachinesWidget.cs. It must match the newest CHANGELOG.md heading and, when -Version is given (the release
-    workflow passes the tag without its "v"), that value too.
+    src\MachinesWidget.cs. It must match the newest version heading in CHANGELOG.md (## Unreleased is skipped) and,
+    when -Version is given (the release tag without its "v"; releases are made by hand, see
+    .claude\skills\release-machines-widget\SKILL.md), that value too.
 .EXAMPLE
-    powershell -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1 -Version 1.1.0
 #>
 param([string]$Version, [string]$Dist)
 $ErrorActionPreference = 'Stop'
