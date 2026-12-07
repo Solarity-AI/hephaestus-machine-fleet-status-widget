@@ -5,10 +5,10 @@
 # Run:  powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1
 # One section while you work (the full run is still the check before a pull request):
 #       powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1 -Only levels
-#       (plan, levels, probe, ux, strip, render, install, package; several as -Only plan,ux)
+#       (plan, levels, probe, ux, strip, render, install, package, agents; several as -Only plan,ux)
 param([string[]]$Only = @())
 $ErrorActionPreference = 'Stop'
-$sections = 'plan', 'levels', 'probe', 'ux', 'strip', 'render', 'install', 'package'
+$sections = 'plan', 'levels', 'probe', 'ux', 'strip', 'render', 'install', 'package', 'agents'
 # powershell -File passes "-Only plan,ux" as 1 string: split it here.
 $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
 foreach ($s in $Only) {
@@ -210,7 +210,13 @@ if (Test-Section 'package') {
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $dist = Join-Path $out 'dist'
     $log = Join-Path $out 'package.txt'
-    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'tools\package.ps1')`"", '-Dist', "`"$dist`"") -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $log
+    # Run from PowerShell 7 (Claude Code's PowerShell tool), the child Windows PowerShell inherits PowerShell 7's
+    # module path and loses Get-FileHash and other cmdlets: give it Windows PowerShell's own module path.
+    $savedModulePath = $env:PSModulePath
+    $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+    try {
+        $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'tools\package.ps1')`"", '-Dist', "`"$dist`"") -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $log
+    } finally { $env:PSModulePath = $savedModulePath }
     Write-Result ($p.ExitCode -eq 0) 'tools\package.ps1 exits 0' ("(exit $($p.ExitCode); " + ((Get-Content $log -ErrorAction SilentlyContinue) -join ' | ') + ")")
     $zipPath = Join-Path $dist 'machines-widget.zip'
     if (Test-Path $zipPath) {
@@ -220,12 +226,50 @@ if (Test-Section 'package') {
             Write-Result ($names -contains $n) "zip holds $n" ''
         }
         Write-Result (-not ($names | Where-Object { $_ -match '\.(exe|pdb)$' -or $_ -like 'tests/*' })) 'zip holds no exe, pdb or tests' ''
-        $sum = (Get-Content (Join-Path $dist 'SHA256SUMS.txt') -Encoding UTF8 | Select-Object -First 1)
+        $sumsPath = Join-Path $dist 'SHA256SUMS.txt'
+        $sum = $(if (Test-Path -LiteralPath $sumsPath) { Get-Content -LiteralPath $sumsPath -Encoding UTF8 | Select-Object -First 1 } else { '(no SHA256SUMS.txt)' })
         $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
         Write-Result ($sum -eq "$hash  machines-widget.zip") 'SHA256SUMS.txt matches the zip' "(got '$sum')"
-        $notes = [IO.File]::ReadAllText((Join-Path $dist 'release-notes.md'))
+        $notesPath = Join-Path $dist 'release-notes.md'
+        $notes = $(if (Test-Path -LiteralPath $notesPath) { [IO.File]::ReadAllText($notesPath) } else { '' })
         Write-Result ($notes -match 'Get-FileHash' -and $notes -notmatch '(?m)^## ') 'release-notes.md holds 1 version and the checksum step' ''
     } else { Write-Result $false 'machines-widget.zip written' '' }
+}
+
+if (Test-Section 'agents') {
+    Write-Host ''
+    Write-Host 'Agent instructions and guard rules' -ForegroundColor Cyan
+    # AGENTS.md is what every AI agent session loads first: each class it maps, section it lists and repo path it names
+    # must exist, and .claude/settings.json must parse and keep the rules that stop live modes and shared-file edits.
+    $agents = [IO.File]::ReadAllText((Join-Path $root 'AGENTS.md'))
+    $src = [IO.File]::ReadAllText((Join-Path $root 'src\MachinesWidget.cs'))
+    $map = [regex]::Match($agents, '(?s)## Build and layout(.*?)\n## ').Groups[1].Value
+    $classes = @([regex]::Matches($map, '`([A-Z][A-Za-z]+)`') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $missing = @($classes | Where-Object { $src -notmatch "\b(class|struct|enum) $_\b|\bstatic [\w<>\[\]]+ $_\(" })
+    Write-Result ($classes.Count -ge 15 -and $missing.Count -eq 0) "AGENTS.md maps $($classes.Count) classes and methods that exist in src/MachinesWidget.cs" "(missing: $($missing -join ', '))"
+    $listed = @($sections | Where-Object { $agents -match ('`' + $_ + '`') })
+    Write-Result ($listed.Count -eq $sections.Count) "AGENTS.md lists all $($sections.Count) -Only sections" "(listed: $($listed -join ', '))"
+    $paths = @([regex]::Matches($agents, '`((?:src|tools|tests|\.github|\.claude|docs)/[A-Za-z0-9_./-]+\.[a-z0-9]+)`') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $gone = @($paths | Where-Object { -not (Test-Path -LiteralPath (Join-Path $root $_)) })
+    Write-Result ($paths.Count -ge 8 -and $gone.Count -eq 0) "the $($paths.Count) repo paths AGENTS.md names exist" "(missing: $($gone -join ', '))"
+    $settings = $null
+    try { $settings = [IO.File]::ReadAllText((Join-Path $root '.claude\settings.json')) | ConvertFrom-Json } catch { }
+    Write-Result ($null -ne $settings) '.claude/settings.json parses' ''
+    $deny = @(); $allow = @()
+    if ($settings) { $deny = @($settings.permissions.deny); $allow = @($settings.permissions.allow) }
+    $needDeny = @('Edit(./src/WidgetStrip.cs)', 'Write(./src/WidgetStrip.cs)', 'Bash(ssh:*)')
+    foreach ($tool in 'Bash', 'PowerShell') { foreach ($m in '*--render *', '*--render-focus*', '*--render-details*') { $needDeny += "$tool($m)" } }
+    $lost = @($needDeny | Where-Object { $deny -notcontains $_ })
+    Write-Result ($lost.Count -eq 0) 'settings deny the live render modes, ssh and in-place WidgetStrip.cs edits' "(missing: $($lost -join ', '))"
+    # Every deny rule above must leave the offline test mode alone (a pattern is a prefix with * wildcards).
+    $sampleCmd = 'tests/out/MachinesWidget-test.exe --render-sample tests/out/render'
+    $hits = @($deny | Where-Object { $_ -match '^(Bash|PowerShell)\((.*)\)$' } | Where-Object {
+        $pat = [regex]::Match($_, '^(?:Bash|PowerShell)\((.*)\)$').Groups[1].Value -replace ':\*$', '*'
+        $sampleCmd -like $pat })
+    Write-Result ($hits.Count -eq 0) 'no deny rule matches the offline --render-sample mode' "(matched by: $($hits -join ', '))"
+    $needAllow = @('Bash(powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1:*)', 'PowerShell(./tests/run-tests.ps1:*)', 'Bash(sh tools/privacy-check.sh)')
+    $lostAllow = @($needAllow | Where-Object { $allow -notcontains $_ })
+    Write-Result ($lostAllow.Count -eq 0) 'settings allow the verify command from Bash and PowerShell and the privacy check' "(missing: $($lostAllow -join ', '))"
 }
 
 Write-Host ''

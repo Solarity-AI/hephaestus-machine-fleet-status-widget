@@ -1,37 +1,43 @@
 # Rules for AI agents
 
-Verify: `powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1` (Windows only; works the same from Bash and
-PowerShell; about 25 s; prints `All tests passed` and exits 0).
-CI (`.github/workflows/ci.yml`, a Windows runner on the owner's PC, offline while it sleeps) runs it on every pull
-request; still run it locally first and paste its last line in the PR.
-One section while you work: add `-Only <section>` (`plan`, `levels`, `probe`, `ux`, `strip`, `render`, `install`,
-`package`; several as
-`-Only plan,ux`). It ends `Section(s) … passed (not the full run)`, which is not PR proof.
+Verify (Windows only): `powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1` from Bash, or
+`./tests/run-tests.ps1` from Claude Code's PowerShell tool (it refuses a nested `powershell` call). About 1–1.5 min
+(73 s measured); prints `All tests passed` and exits 0. Run it as written, without a pipe: a passing run prints about
+6 KB, and a failure line names the check and what it got.
+One section while you work (about 10 s): add `-Only <section>` (`plan`, `levels`, `probe`, `ux`, `strip`, `render`,
+`install`, `package`, `agents`; several as `-Only plan,ux`). It ends `Section(s) … passed (not the full run)`, which
+is not PR proof.
 
 A Windows taskbar pill that shows the state of the owner's 5 computers (working, idle, offline) by running ssh checks.
 What it shows and why is in [README.md](README.md).
 
 ## Build and layout
 
-- `src/MachinesWidget.cs`: the whole app, 1 C# file, built with Windows' own `csc.exe`
+- `src/MachinesWidget.cs`: the whole app, 1 C# file of about 6,700 lines, built with Windows' own `csc.exe`
   (`%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`), no .NET SDK, so C# 5 only. Its header comment lists
-  every command-line mode. Where things live, by class name:
+  every command-line mode. Jump to a class with `git grep -n "class <Name>" src/MachinesWidget.cs` and read that
+  range, not the whole file. Where things live, by class name:
   - `Rules`: the 3 states and the problem rules (working within 5 min, stale heartbeat, full disk, low battery).
   - `Probes`: the read-only ssh probe scripts sent to each machine; `Collector`: one collection round, parsing the
-    probe output and the Olympus heartbeats.
+    probe output and the Olympus heartbeats; `Proc`: child processes with timeouts, never with a console window.
   - `SessionParser`, `Plan`, `Prompts`: reading a Claude Code transcript (task step, last prompt); `WorkInfo`,
     `UsageInfo`: the extended view's work-hours runs and Claude usage.
   - `MachineConfig`: the machine list from `config.json` (live-reloaded; the built-in 5 when there is none);
     `UptimeHistory`: `history.json` and the 15-day uptime bars.
-  - `Painter`: drawing the pill, card, menu and extended view; `Widget`: the window, hover, menu and timers;
-    `DetailsForm`: the extended view window; `AllMachinesForm` and `MachineFilter`: the Show all machines list;
-    `Program`: `Main`, the test modes and `Sample()` data.
+  - `Painter`, `Palette`: drawing the pill, card, menu and extended view, and their colours; `Widget`: the window,
+    hover, menu and timers; `DetailsForm`: the extended view window; `AllMachinesForm` and `MachineFilter`: the Show
+    all machines list.
+  - `Settings`: `settings.txt`; `OfflineAlerts` and `Toast`: the offline notifications and their snooze;
+    `StartupTask`: the Start with Windows scheduled task; `HangGuard`: restarts a hung widget; `Log`: `widget.log`.
+  - `Program`: `Main`, `Program.Version`, the test modes and `Sample()` data.
 - `src/WidgetStrip.cs`: shared with `Solarity-AI/ai-weekly-usage-widgets` (`shared/WidgetStrip.cs`); keep every copy
-  identical, so change it there first.
+  identical, so change it there first, then copy it here whole (`.claude/settings.json` denies editing it in place).
 - `tests/run-tests.ps1`: builds a test copy into `tests/out` and runs the test modes (`--test-plan`, `--test-levels`,
   `--test-probe`, `--test-ux`, `--test-strip`, `--render-sample`) against `tests/fixtures`
   (`*.jsonl` input, `*.expected` output, `levels.txt` colour cases); then the installer's self-test gate and swap
-  (`tools/install-swap.ps1`, on stub files in `tests/out/install`) and the release zip (`tools/package.ps1 -Dist`).
+  (`tools/install-swap.ps1`, on stub files in `tests/out/install`), the release zip (`tools/package.ps1 -Dist`) and
+  the `agents` section, which checks that this file's class map, section list and paths match the code and that
+  `.claude/settings.json` keeps its guard rules.
 - `--selftest <report>`: the offline checks `install.ps1` runs on a new build before it replaces the installed one.
 - `tools/package.ps1`: builds `dist/machines-widget.zip`, `SHA256SUMS.txt` and `release-notes.md` (dist/ is ignored).
 - `install.ps1`, `uninstall.ps1`, `Install Machines Widget.cmd`: install on the owner's PC. Agents never run them. The
@@ -40,11 +46,14 @@ What it shows and why is in [README.md](README.md).
   in `settings.txt` (with the all-machines list's search, filters and sort), the alert state in `alerts.json`; the
   machine list in `config.json` and the uptime rows in `history.json`. Test modes never read any of these files.
 
-## CI
+## CI and release
 
-- `.github/workflows/ci.yml` runs `tests/run-tests.ps1` on a self-hosted Windows runner on every pull request (it waits while that PC sleeps).
-- Still run it locally and see "All tests passed" before every pull request.
-- Release by hand: run the tests, then `tools/package.ps1 -Version <x.y.z>`, then `gh release create v<x.y.z> --latest` with the zip, `SHA256SUMS.txt` and the notes `package.ps1` writes.
+- `.github/workflows/ci.yml` runs the verify command on every pull request that changes more than Markdown or
+  `docs/`, on a self-hosted Windows runner on the owner's PC (it waits while that PC sleeps). Still run it locally
+  first.
+- Release: the project skill `.claude/skills/release-machines-widget/SKILL.md` has every step (the version lives in
+  `Program.Version`, `.github/ISSUE_TEMPLATE/bug.yml` and `tests/fixtures/ux.expected`). The release files come from
+  `powershell -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1 -Version <x.y.z>`.
 
 ## See a change
 
@@ -56,9 +65,8 @@ What it shows and why is in [README.md](README.md).
 
 ## Changelog
 
-- Every user-visible change adds 1 plain-words line under `## Unreleased` in `CHANGELOG.md`; a release renames that heading to
-  `## <version> (<date>)` and `Program.Version` in `src/MachinesWidget.cs` follows it.
-- `sh tools/privacy-check.sh` fails on tokens and Windows user folders in tracked files; run it before a pull request.
+- Every user-visible change adds 1 plain-words line under `## Unreleased` in `CHANGELOG.md`; a release renames that
+  heading to `## <version> (<date>)` and `Program.Version` in `src/MachinesWidget.cs` follows it.
 
 ## Rules
 
@@ -67,12 +75,15 @@ What it shows and why is in [README.md](README.md).
 - Fixtures are synthetic: no real host names, IPs, user names or credentials.
 - Agents never ssh to the real machines and never run the installed widget against them; use the test modes.
   `--render`, `--render-focus` and `--render-details` are live modes, not test modes: they ssh to every machine and
-  call Olympus with the owner's token. Agents never run them; `--render-sample` is the offline one.
+  call Olympus with the owner's token. Agents never run them (`.claude/settings.json` denies them); `--render-sample`
+  is the offline one.
 - No keyboard shortcuts anywhere.
 
 ## Shipping
 
 - 1 issue per piece of work, then a branch `feat/<issue>-<slug>` or `fix/<issue>-<slug>`.
-- Commit subjects `feat: … (#<issue>)` or `fix: … (#<issue>)`; the pull request says `Fixes #<issue>` and pastes the
-  verify command's last line under How verified.
+- Before a pull request: the full verify run, and `sh tools/privacy-check.sh` (fails on tokens and Windows user
+  folders in tracked files; prints `privacy-check: clean`).
+- Commit subjects `feat: … (#<issue>)` or `fix: … (#<issue>)`; the pull request follows
+  `.github/pull_request_template.md`: `Fixes #<issue>` and the verify command's last line under How verified.
 - Squash merge.

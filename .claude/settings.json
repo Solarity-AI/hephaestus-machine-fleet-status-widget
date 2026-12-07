@@ -13,7 +13,12 @@
       "PowerShell(git log:*)",
       "Bash(gh issue view:*)",
       "Bash(gh pr view:*)",
-      "Bash(gh pr checks:*)"
+      "Bash(gh pr checks:*)",
+      "PowerShell(./tests/run-tests.ps1:*)",
+      "PowerShell(.\\tests\\run-tests.ps1:*)",
+      "PowerShell(& ./tests/run-tests.ps1:*)",
+      "Bash(sh tools/privacy-check.sh)",
+      "PowerShell(sh tools/privacy-check.sh)"
     ],
     "deny": [
       "Read(./.env)",
@@ -41,7 +46,15 @@
       "Bash(git reset --hard:*)",
       "Bash(git clean -f:*)",
       "Bash(rm -rf:*)",
-      "Bash(gh repo delete:*)"
+      "Bash(gh repo delete:*)",
+      "Edit(./src/WidgetStrip.cs)",
+      "Write(./src/WidgetStrip.cs)",
+      "Bash(*--render *)",
+      "Bash(*--render-focus*)",
+      "Bash(*--render-details*)",
+      "PowerShell(*--render *)",
+      "PowerShell(*--render-focus*)",
+      "PowerShell(*--render-details*)"
     ]
   }
 }
