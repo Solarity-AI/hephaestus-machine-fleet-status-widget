@@ -67,9 +67,11 @@ Colours are roles in `src/MachinesWidget.cs` (`Palette`); components never use r
   20 / 30, so every text colour is at least 4.5:1 on the card, both tile gradient ends and every tint in both themes
   (a self-test checks it; the lowest pair is about 4.53:1).
 - Never pink, magenta, rose or purple-to-blue gradients: offline is #F87171 red, as in the CI Widget. **Red never fills
-  a surface** (tinted red reads rose): offline tiles, problem bands, red limits panels and the header use a slate
-  surface (#64748B) and keep red on the rail, the mark, the bar and the text; red chips are outlined, not filled.
-  Self-tests check the palette and every state tint against a pink/magenta hue band (285–352°).
+  a surface** (tinted red reads rose): offline tiles, problem bands, red limits panels (the card's and Show more
+  details'), offline pill cells and the header use a slate surface (#64748B) and keep red on the rail, the mark, the
+  bar and the text; red chips are outlined, not filled. Self-tests check the palette and every state tint against a
+  pink/magenta hue band (285–352°), and scan the drawn pill, card and extended view for any pink-tinted surface
+  (a pinkish block at least 13 x 13 px; rails, bars and text are thinner).
 - Bars: 6 DIP, a one-hue gradient (lighter → full) on a track; limits bars carry 70% and 90% ticks and a ring at the
   current value.
 - Type: Segoe UI; title 20 px and tile names 16 px semibold, every other text 14.7 px (11 pt), numbers in Segoe UI

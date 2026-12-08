@@ -10,6 +10,7 @@
 - Install: a failed install that puts the previous version back now prints where widget.log is, and a failed build says the compiler errors are above.
 - Menu: the Uninstall confirmation now says "Uninstall" like the menu item, and if the uninstaller can't start it says to run uninstall.ps1 from the repo folder.
 - Windows: a hung widget that fails to restart itself now writes why to widget.log.
+- Show more details and the pill: a Claude limit over 90% and an offline machine's pill cell no longer tint their background pink; the background stays slate and red marks only the stripe, bar and numbers.
 
 ## 1.1.0 (2026-12-07)
 

@@ -2459,6 +2459,39 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             float h = c.GetHue(), s = c.GetSaturation(), b = c.GetBrightness();
             return s >= 0.25f && b > 0.15f && b < 0.95f && h >= 285f && h <= 352f;
         }
+        // How many pixels of a drawn image sit inside a pink-tinted surface: a pinkish pixel (even a faint, greyish pink)
+        // whose row and column are pinkish for 6 px on each side. Rails, bars, marks and text are thinner than that, so
+        // only a filled surface counts. The drawn-pixel check behind "red never fills a surface": it also catches a
+        // painter that tints a panel with Dot() instead of Surface().
+        public static int PinkSurfacePixels(Bitmap bmp)
+        {
+            const int R = 6;
+            int w = bmp.Width, h = bmp.Height;
+            System.Drawing.Imaging.BitmapData d = bmp.LockBits(new Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            int[] px = new int[w * h];
+            try
+            {
+                for (int y = 0; y < h; y++)
+                    System.Runtime.InteropServices.Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), px, y * w, w);
+            }
+            finally { bmp.UnlockBits(d); }
+            bool[] pink = new bool[w * h];
+            for (int i = 0; i < px.Length; i++)
+            {
+                Color c = Color.FromArgb(px[i]);
+                float hu = c.GetHue(), s = c.GetSaturation(), b = c.GetBrightness();
+                pink[i] = c.A == 255 && s >= 0.10f && b > 0.10f && b < 0.97f && hu >= 285f && hu <= 352f;
+            }
+            int n = 0;
+            for (int y = R; y < h - R; y++)
+                for (int x = R; x < w - R; x++)
+                {
+                    bool all = true;
+                    for (int k = -R; k <= R && all; k++) all = pink[y * w + x + k] && pink[(y + k) * w + x];
+                    if (all) n++;
+                }
+            return n;
+        }
 
         // WCAG contrast between a text colour (alpha composited over bg) and an opaque background.
         public static double Contrast(Color fg, Color bg)
@@ -2835,7 +2868,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         g.SetClip(p);
                         for (int i = 0; i < ms.Count; i++)
                         {
-                            Color c = Palette.Dot(ms[i].Level);
+                            // Each cell's wash uses the state's surface: slate for offline, since red never fills a surface.
+                            Color c = Palette.Surface(ms[i].Level, dark);
                             RectangleF cr = new RectangleF(pad + i * cell - (i == 0 ? pad : 0), 0, cell + (i == 0 || i == ms.Count - 1 ? pad : 0), h);
                             using (LinearGradientBrush tb = new LinearGradientBrush(new RectangleF(cr.X, -1, cr.Width, h + 2), Palette.Alpha(c, 0), Palette.Alpha(c, Palette.Tint(ms[i].Level, dark)), LinearGradientMode.Vertical))
                                 g.FillRectangle(tb, cr);
@@ -4101,13 +4135,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 {
                     // A Claude Code limit as a tinted panel: name and reset time, a thick bar with marks at the
                     // yellow (70%) and red (90%) thresholds, and the share used in large coloured digits.
-                    Color c = Palette.Dot(r.Level), ink = Palette.Ink(r.Level, dark);
+                    // The panel's fill and outline use the state's surface (slate when red: red never fills a surface);
+                    // red stays on the rail, the bar and the digits.
+                    Color c = Palette.Dot(r.Level), ink = Palette.Ink(r.Level, dark), sc = Palette.Surface(r.Level, dark);
                     RectangleF pr = new RectangleF(ind - 6 * scale, y + 2 * scale, right - ind + 6 * scale, rh - 4 * scale);
                     using (GraphicsPath pp = Round(pr, 8 * scale))
                     {
-                        using (LinearGradientBrush br = new LinearGradientBrush(pr, Palette.Alpha(c, dark ? 70 : 52), Palette.Alpha(c, dark ? 18 : 12), LinearGradientMode.Horizontal)) g.FillPath(br, pp);
+                        using (LinearGradientBrush br = new LinearGradientBrush(pr, Palette.Alpha(sc, dark ? 70 : 52), Palette.Alpha(sc, dark ? 18 : 12), LinearGradientMode.Horizontal)) g.FillPath(br, pp);
                         g.SetClip(pp); using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, pr.X, pr.Y, 4 * scale, pr.Height); g.ResetClip();
-                        using (Pen pen = new Pen(Palette.Alpha(c, dark ? 120 : 110), 1.2f * scale)) g.DrawPath(pen, pp);
+                        using (Pen pen = new Pen(Palette.Alpha(sc, dark ? 120 : 110), 1.2f * scale)) g.DrawPath(pen, pp);
                     }
                     string name = r.Left, sub = "";
                     int cut = r.Left.IndexOf(" · ", StringComparison.Ordinal);
@@ -6443,6 +6479,22 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 return v[0] == "Helios and Ares offline · Poseidon needs a look" && v[1] == "red" && v2[1] == "green" && v2[0].StartsWith("All ");
             });
             check("extended view draws", delegate { using (Bitmap b = Painter.Details(s, false, 1f, 880, false, s.At)) return b.Width > 0 && b.Height > 0; });
+            foreach (bool dk in new bool[] { true, false })
+            {
+                bool d2 = dk;
+                // The sample's weekly limit at 93% draws a red limits panel; its surface stays slate, with red only on
+                // its rail, bar and digits (before the fix, the dark laptop render had about 14,000 pink surface pixels).
+                check("Show more details fills no surface with pink, red limits panels included (" + (dk ? "dark" : "light") + ")", delegate
+                {
+                    using (Bitmap b = Painter.Details(s, d2, 1.25f * Painter.CardZoom, 1920, false, s.At)) return Palette.PinkSurfacePixels(b) == 0;
+                });
+                // The same drawn-pixel rule on the hover card and the pill, which share the state colours.
+                check("the hover card and pill fill no surface with pink (" + (dk ? "dark" : "light") + ")", delegate
+                {
+                    using (Bitmap c = Painter.Card(s, false, d2, 1.25f, 1128)) using (Bitmap p = Painter.Pill(s.Machines, d2, 1.25f, false))
+                        return Palette.PinkSurfacePixels(c) == 0 && Palette.PinkSurfacePixels(p) == 0;
+                });
+            }
             check("menu matches its labels", delegate
             {
                 Widget.MenuHandlers h = new Widget.MenuHandlers();
