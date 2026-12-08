@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The card's verdict is larger, on a soft chip; the runner, session and claude -p totals are quieter than the working, idle and offline chips; tiles keep their own height on a tall screen; groups inside a tile have more space between them; the pill's codes are 10 pt over a thicker state bar.
 - Hover card: fills the whole screen above the taskbar (was 80% x 80%), with 10% larger text and spacing, so it reads more easily.
 - Show more details: opens maximized on the pill's screen and shows the machines side by side in 2 or 3 columns (was 1 column, 900 DIP wide), with 10% larger text and spacing.
 - Claude usage meters: the reset time ("Resets Nov 22, 4:00 PM") is no longer cut with "..." when the tile has room.
