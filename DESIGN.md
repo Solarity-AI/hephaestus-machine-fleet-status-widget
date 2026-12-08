@@ -17,7 +17,7 @@ Hardest screen: the details card on the 14" laptop (1536 x 960 DIP screen, 1536 
 The pill and card follow the other Solarity taskbar widgets (CI Widget, HW Widget, AI usage widgets): a dark or light
 capsule on the taskbar or the shared widget strip, and a card that opens on a click (never on hover) and closes on the next click.
 
-- **Pill:** 1 cell per machine, its 2-letter code over its state bar. Working glows, idle is solid, offline is a hollow
+- **Pill:** 1 cell per machine, its 2-letter code (10 pt) over its 4 DIP state bar. Working glows, idle is solid, offline is a hollow
   outline, so state never relies on colour alone.
 - **Card size:** every Solarity widget's rule: the whole work area of the pill's monitor, wide and tall (1536 x 872 DIP on
   the 1536 x 960 laptop, 2560 x 1352 on the 2560 x 1440 monitor), whatever the content, so the taskbar and the pill stay
@@ -25,18 +25,21 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   read easily; recomputed for the monitor and DPI it opens on.
 - **Extended view (Show more details):** a window maximized on the pill's monitor, drawn with the same 1.1x zoom and the
   card's grid: the machine tiles in 2 columns from 760 DIP, 3 above 1600 DIP, as tall as their content (it scrolls). Content that is shorter leaves its room at the
-  bottom of the tile columns (the last tile of each column reaches down to the foot, which sits at the card's bottom),
-  never between the header and the tiles; content that is taller shrinks with the ladder below, sessions last as "+N more".
+  bottom of the tile columns (each tile keeps its own height, never stretched to match a taller neighbour; the foot sits
+  at the card's bottom), never between the header and the tiles; content that is taller shrinks with the ladder below, sessions last as "+N more".
 - **Grid:** 1 tile per machine, 2 columns from 760 DIP (the laptop included), 3 above 1600 DIP. Tiles are split across
   the columns so the tallest column is as short as possible, keeping the machines' order down each column.
-- **Header:** the title and 1 hero verdict line beside it (a warning icon and "Helios and Ares offline · Poseidon needs a
-  look", or "All 5 machines reachable" in green), then the totals as coloured chips: working, idle, offline, runners
-  online, sessions running, claude -p runs. A faint wash of the card's state colour (slate when red) fades down the header.
+- **Header:** the title and 1 hero verdict line beside it, 18 px on a soft chip of its state's surface (a warning icon
+  and "Helios and Ares offline · Poseidon needs a look", or "All 5 machines reachable" in green), then the totals: the
+  state chips (working, idle, offline) tinted, and the activity totals (runners online, sessions running, claude -p
+  runs) quiet, with a small mark and muted words (a runner state that is not green keeps its ink). A faint wash of the card's state colour (slate when red) fades down the header.
 - **Tile surface:** a soft 4-layer shadow, a vertical gradient (lighter at the top), a top highlight, a 4-DIP state rail
   on the left that fades out, and a faint state wash across the head; the machine glyph sits in a rounded badge.
 - **Icons:** Segoe Fluent Icons (Segoe MDL2 Assets as fallback, a dot when neither exists): box for Docker, gears for CI
   runners and busy runners, command prompt for Sessions, clock for the Claude limits, warning for the hero line,
   chevron on the footer button.
+- **Groups inside a tile:** the meters, the Docker and CI panels, the limits and the sessions each start 8 DIP below
+  the row before (none on a tight card), twice the gap inside a group.
 - **Tile, top to bottom:** name and state chip (the verdict first); OS, power, uptime and when it was seen; problems
   (yellow, red when offline); CPU, RAM and every disk as meters (label and value over a bar); Docker and CI runners as
   small panels; the Claude Code 5-hour and weekly limits side by side with 70% and 90% marks; every session with its

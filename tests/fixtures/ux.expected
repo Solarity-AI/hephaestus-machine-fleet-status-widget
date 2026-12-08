@@ -146,8 +146,8 @@ alerts:
   handed to Windows: 3 machines are offline | Hades, Poseidon and Ares have not answered over ssh for a while. Click to open Olympus Machines.
 toast xml: <toast activationType="protocol" launch="https://example.com/?a=1&amp;b=2"><visual><binding template="ToastGeneric"><text>A &amp; B &lt;x&gt;</text><text>It&apos;s &quot;down&quot;</text><text placement="attribution">Machines widget</text></binding></visual></toast>
 toast script: apostrophe escaped True, app id True, exit codes True
-compact pill at 1: width 94 of 154, matches drawn True, cell edges between dots True, cells ZE HA AR
-compact pill at 1.25: width 118 of 192, matches drawn True, cell edges between dots True, cells ZE HA AR
+compact pill at 1: width 94 of 163, matches drawn True, cell edges between dots True, cells ZE HA AR
+compact pill at 1.25: width 118 of 204, matches drawn True, cell edges between dots True, cells ZE HA AR
 card notice: Alerts snoozed until today hh:mm / then button
 footers: every 60 s / every 2 min / every 10 min; labels 1 minute, 2 minutes, 5 minutes, 10 minutes
 work parse: ok True, runs 1, run 2026-11-23-01-07-0708 running 26/32 left 1 h 20 min, next task 27 "Add the export test", headless 70.2;62.1, containers 2, prompt Fix the login bug, key [hidden]
@@ -288,8 +288,8 @@ config refused: config.json: the name "A name that is far t…" is longer than 2
 config refused: config.json: "machines" lists 9; the pill has room for 8 (still using the last good config) | kept 3
 config example: parses to the built-in machines
 config local kind drops the ssh alias: Zeus/ZE/local/-/Windows 11 Home/4
-pill with 3 machines: codes ZE NO N2, width 102 (compact 62), height 34, cells 3, last cell Node 2
-pill with 8 machines: codes ZE NO N2 N3 N4 N5 N6 N7, width 249 (compact 142), height 34, cells 8, last cell Node 7
+pill with 3 machines: codes ZE NO N2, width 108 (compact 62), height 34, cells 3, last cell Node 2
+pill with 8 machines: codes ZE NO N2 N3 N4 N5 N6 N7, width 265 (compact 142), height 34, cells 8, last cell Node 7
 history rows: Hades 168 (a level change or every 5 min), Zeus 168, Ares none (never checked), Helios none (late checks)
 history Hades days (UTC): - - - - - - - - - - - - 84.7 - 100 | total 88.1
 history Hades days (UTC-6): - - - - - - - - - - - - 84.7 - 100

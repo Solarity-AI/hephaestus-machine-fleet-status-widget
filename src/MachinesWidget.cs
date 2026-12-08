@@ -2810,8 +2810,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             public float[] CodeWidth, DotX, CodeX, Ends;   // DotX: each state bar's left edge; Ends: each cell's right edge
         }
 
-        static Font PillFont(float scale) { return new Font("Segoe UI Semibold", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel); }
+        static Font PillFont(float scale) { return new Font("Segoe UI Semibold", PillCodePx * scale, FontStyle.Regular, GraphicsUnit.Pixel); }
 
+        // The code is 10 pt (13.3 px) over a 4 DIP state bar, so a cell reads at a glance from the desk.
+        public const float PillCodePx = 13.3f, PillBarH = 4f;
         public static PillLayout LayOut(List<Machine> ms, float scale) { return LayOut(ms, scale, false); }
 
         // compact (the menu's Compact pill, as in the AI usage widgets): no machine codes, each cell only its state dot,
@@ -2848,7 +2850,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         public static Bitmap Pill(List<Machine> ms, bool dark, float scale, bool hover, bool compact)
         {
-            using (Font cf = new Font("Segoe UI Semibold", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font cf = PillFont(scale))
             using (StringFormat mid = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 PillLayout lay = LayOut(ms, scale, compact);
@@ -2888,8 +2890,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             if (i > 0) g.DrawLine(sep, x, 9 * scale, x, h - 9 * scale);
                             if (compact) { float d = CompactDot * scale; Mark(g, ms[i].Level, new RectangleF(lay.DotX[i], (h - d) / 2f, d, d), scale); continue; }
                             bool off = ms[i].Level == "red";
-                            g.DrawString(ms[i].Code, cf, off ? mb : tb, new RectangleF(x - 2 * scale, 3.5f * scale, cell + 4 * scale, 17 * scale), mid);
-                            Mark(g, ms[i].Level, new RectangleF(x + 6 * scale, 23.5f * scale, cell - 12 * scale, 3.2f * scale), scale);
+                            g.DrawString(ms[i].Code, cf, off ? mb : tb, new RectangleF(x - 2 * scale, 2.5f * scale, cell + 4 * scale, 19 * scale), mid);
+                            Mark(g, ms[i].Level, new RectangleF(x + 6 * scale, 23f * scale, cell - 12 * scale, PillBarH * scale), scale);
                         }
                 }
                 return b;
@@ -3453,11 +3455,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         // A total as a small coloured chip: the state mark, then the text in the state's ink. Working and idle are tinted,
         // offline is an outline (the shape tells it apart, like the mark), the rest neutral or the link blue.
-        static void Chip(Graphics g, string text, string level, RectangleF r, Font f, bool dark, float scale)
+        // The activity totals (runners, sessions, claude -p runs) are quiet: no surface, a small mark and muted words
+        // (a non-green state keeps its ink), so the 3 state chips lead.
+        internal static bool Quiet(string key) { return key == "runners" || key == "sessions" || key == "runs"; }
+        static void Chip(Graphics g, string text, string level, RectangleF r, Font f, bool dark, float scale) { Chip(g, text, level, r, f, dark, scale, false); }
+        static void Chip(Graphics g, string text, string level, RectangleF r, Font f, bool dark, float scale, bool quiet)
         {
             float rad = r.Height / 2;
             bool state = level == "green" || level == "yellow" || level == "red";
             Color c = Palette.ChipColor(level, dark);
+            if (quiet)
+            {
+                float qd = 6 * scale, qx = r.X + 8 * scale;
+                if (state) Mark(g, level, new RectangleF(qx, r.Y + (r.Height - qd) / 2, qd, qd), scale);
+                using (SolidBrush qb = new SolidBrush(level == "green" || !state ? Palette.Muted(dark) : Palette.Ink(level, dark)))
+                using (StringFormat qf = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
+                    g.DrawString(text, f, qb, new RectangleF(qx + qd + 5 * scale, r.Y, r.Right - qx - qd - 6 * scale, r.Height), qf);
+                return;
+            }
             if (level == "red") { Outline(g, Palette.Alpha(c, 200), RectangleF.Inflate(r, -0.6f * scale, -0.6f * scale), rad, 1.2f * scale); }
             else Fill(g, Palette.Alpha(c, Palette.TextTint(dark)), r, rad);
             float d = 8 * scale, tx = r.X + (state ? 9 : 13) * scale;
@@ -3602,6 +3617,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static int Lines(int n, int per) { return Math.Max(1, (n + per - 1) / per); }
         const float GaugeSlot = 96, LimitsTwo = 300;
 
+        // The space above a tile row that starts a group (the meters, the Docker and CI panels, the limits, the sessions):
+        // 8 DIP, twice the gap inside a group, so the groups read apart; none on a tight card.
+        static float Lead(Row r, float scale, bool tight)
+        {
+            if (tight) return 0;
+            return r.Kind == "bars" || r.Kind == "kv" || r.Kind == "lims" || r.Kind == "sect" ? 8 * scale : 0;
+        }
+
         // A row's height in the grid: rows of cells wrap to the span's width.
         static int RowH(Row r, float span, float scale, bool tight)
         {
@@ -3649,7 +3672,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             using (Bitmap probe = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(probe))
             using (Font tf = new Font("Segoe UI Semibold", TitlePx * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (Font hf = new Font("Segoe UI Semibold", TextPx * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font hf = new Font("Segoe UI Semibold", HeroPx * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             {
                 Setup(g);
                 float w = g.MeasureString(r.Left, tf).Width;
@@ -3657,7 +3680,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 return w;
             }
         }
-        const float HeroGap = 40;   // from the title to the verdict's words: 14 of space, the 18 DIP icon and 8 more
+        const float HeroGap = 52;   // from the title to the verdict's words: 14 of space, the chip's 10 of padding, the 20 DIP icon and 8 more
+        public const float HeroPx = 18f;   // the verdict: between the title (20) and the tile names (16), the line to read first
 
         // The facts row: each panel is its icon, label and value side by side; panels flow onto more lines when they
         // don't fit.
@@ -3719,8 +3743,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return Layout(top, tiles, bottom, w, scale, tight, g, 0);
         }
 
-        // fill > 0: the card is that tall; the room the content leaves stretches the last tile of every column down to
-        // the same line, so the foot sits at the card's bottom and no gap opens between the header and the tiles.
+        // fill > 0: the card is that tall; the foot sits at the card's bottom and the room the content leaves stays below
+        // the tile columns. Each tile keeps its own height: none is stretched to match a taller neighbour.
         static float Layout(List<Row> top, List<Tile> tiles, List<Row> bottom, int w, float scale, bool tight, Grid g, float fill)
         {
             float span = w - 2 * g.Pad, y = g.Pad;
@@ -3733,7 +3757,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             for (int k = 0; k < tiles.Count; k++)
             {
                 hs[k] = g.TilePadT + g.TilePadB;
-                foreach (Row r in tiles[k].Rows) hs[k] += RowH(r, inner, scale, tight);
+                foreach (Row r in tiles[k].Rows) hs[k] += Lead(r, scale, tight) + RowH(r, inner, scale, tight);
             }
             int[] col = Balance(hs, g.Cols, g.RowGap);
             for (int k = 0; k < tiles.Count; k++)
@@ -3747,19 +3771,28 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (tiles.Count > 0) end -= g.RowGap;
             float foot = g.SecGap + g.Pad;
             foreach (Row r in bottom) foot += RowH(r, span, scale, tight);
-            if (fill > end + foot && tiles.Count > 0)
-            {
-                end = fill - foot;
-                for (int c = 0; c < g.Cols; c++)
-                {
-                    int last = -1;
-                    for (int k = 0; k < tiles.Count; k++) if (col[k] == c) last = k;
-                    if (last < 0) continue;
-                    RectangleF tr = tiles[last].Rect;
-                    tiles[last].Rect = new RectangleF(tr.X, tr.Y, tr.Width, end - tr.Y);
-                }
-            }
+            if (fill > end + foot && tiles.Count > 0) end = fill - foot;
             return end + foot;
+        }
+
+        // Each tile's drawn height against the height of its rows, on a card of the given size (the self-test's check that
+        // no tile is stretched to fill the card).
+        internal static List<float[]> TileHeights(Snapshot s, float scale, int w, int h)
+        {
+            CardFit fit = Fit(s, false, scale, w, h, -1, false, s.At, "");
+            List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
+            Split(fit.Rows, top, tiles, bottom);
+            Grid gr = Metrics(w, scale, fit.Tight);
+            Layout(top, tiles, bottom, w, scale, fit.Tight, gr, h);
+            List<float[]> res = new List<float[]>();
+            float inner = Inner(gr, scale);
+            foreach (Tile t in tiles)
+            {
+                float own = gr.TilePadT + gr.TilePadB;
+                foreach (Row r in t.Rows) own += Lead(r, scale, fit.Tight) + RowH(r, inner, scale, fit.Tight);
+                res.Add(new float[] { t.Rect.Height, own });
+            }
+            return res;
         }
 
         // The hover card: a rounded panel with the family gradient, the header, the machine tiles in the grid and the foot.
@@ -3830,11 +3863,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             else using (Pen pen = new Pen(Palette.TileEdge(dark), 1f)) g.DrawPath(pen, tp);
                         }
                         float ty = tr.Y + gr.TilePadT;
-                        foreach (Row r in t.Rows) { float rh = RowH(r, inner, scale, fit.Tight); row(r, tr.X, tr.Right, ty, rh); ty += rh; }
+                        foreach (Row r in t.Rows) { ty += Lead(r, scale, fit.Tight); float rh = RowH(r, inner, scale, fit.Tight); row(r, tr.X, tr.Right, ty, rh); ty += rh; }
                     }
+                    // The foot sits at the card's bottom whatever the tiles' heights.
                     float end = y + gr.SecGap;
                     foreach (Tile t in tiles) end = Math.Max(end, t.Rect.Bottom + gr.SecGap);
-                    y = end;
+                    float footH = gr.Pad; foreach (Row r in bottom) footH += RowH(r, span, scale, fit.Tight);
+                    y = Math.Max(end, h - footH);
                     foreach (Row r in bottom) { float rh = RowH(r, span, scale, fit.Tight); row(r, pad, w - pad, y, rh); y += rh; }
                     button = c.button;
                 }
@@ -3871,16 +3906,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             float hx = pad + titleW + 14 * scale, hend = (beside ? cx2 - 12 * scale : w - pad);
                             if (hend - hx > 60 * scale)
                             {
+                                // An 18 px verdict on a soft chip of its state's surface (slate for red, which never fills a
+                                // surface), so it is the first thing read.
                                 Color hc = Palette.Ink(r.HeroLevel, dark);
-                                Icon(g, r.HeroLevel == "green" ? IcOk : IcWarn, hc, new RectangleF(hx, y + 1 * scale, 18 * scale, line), 16 * scale);
-                                using (SolidBrush hb = new SolidBrush(hc)) g.DrawString(r.Hero, chf, hb, new RectangleF(hx + 26 * scale, y + 2 * scale, hend - hx - 26 * scale, line), one);
+                                using (Font hf = new Font("Segoe UI Semibold", HeroPx * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+                                {
+                                    float tw = Math.Min(g.MeasureString(r.Hero, hf).Width, hend - hx - 38 * scale);
+                                    RectangleF hr = new RectangleF(hx, y + 3 * scale, tw + 38 * scale, line - 6 * scale);
+                                    Fill(g, Palette.Alpha(Palette.Surface(r.HeroLevel, dark), Palette.TextTint(dark)), hr, hr.Height / 2);
+                                    Icon(g, r.HeroLevel == "green" ? IcOk : IcWarn, hc, new RectangleF(hx + 10 * scale, y, 20 * scale, line), 18 * scale);
+                                    using (SolidBrush hb = new SolidBrush(hc)) g.DrawString(r.Hero, hf, hb, new RectangleF(hx + 34 * scale, y + 1 * scale, tw + 2 * scale, line), one);
+                                }
                             }
                         }
                         for (int i = 0; i < r.Cells.Count; i++)
                         {
                             // Below the title the chips wrap onto more lines on a narrow card.
                             if (!beside && cx2 > pad && cx2 + ws[i] > w - pad) { cx2 = pad; cy += R(30 * scale); }
-                            Chip(g, r.Cells[i][1], r.Cells[i][2], new RectangleF(cx2, cy, Math.Min(ws[i], w - pad - cx2), 24 * scale), chf, dark, scale);
+                            Chip(g, r.Cells[i][1], r.Cells[i][2], new RectangleF(cx2, cy, Math.Min(ws[i], w - pad - cx2), 24 * scale), chf, dark, scale, Quiet(r.Cells[i][0]));
                             cx2 += ws[i] + ChipGap * scale;
                         }
                         break;
@@ -6376,6 +6419,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 using (Bitmap a = Painter.Card(x, false, true, 1f, 2048, 700, -1, false, x.At, "", out small))
                 using (Bitmap b = Painter.Card(x, false, true, 1f, 2048, 1152, -1, false, x.At, "", out tall))
                     return a.Height == 700 && b.Height == 1152 && !small.IsEmpty && !tall.IsEmpty && tall.Y - small.Y == 452 && tall.Bottom <= 1152;
+            });
+            check("on a tall card every tile keeps its own height (none stretched to the foot) and the verdict, pill and quiet activity chips keep their sizes", delegate
+            {
+                Snapshot x = Sample();
+                List<float[]> hs = Painter.TileHeights(x, 1f, 2048, 1152);
+                bool own = hs.Count > 0;
+                foreach (float[] t in hs) if (Math.Abs(t[0] - t[1]) > 0.5f) own = false;
+                return own && Painter.HeroPx >= 18 && Painter.PillCodePx >= 13.3f && Painter.PillBarH >= 4 &&
+                    Painter.Quiet("sessions") && Painter.Quiet("runners") && Painter.Quiet("runs") && !Painter.Quiet("working") && !Painter.Quiet("offline");
             });
             check("a 600 DIP card has 1 column, wraps its header chips and fits", delegate
             {
