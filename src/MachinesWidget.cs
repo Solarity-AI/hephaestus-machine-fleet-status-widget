@@ -2637,6 +2637,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
     internal static class Painter
     {
+        // A task list's step row: its step, or what an empty step means (never a bare arrow).
+        internal static string StepLabel(string step, int done, int total)
+        {
+            if (!string.IsNullOrEmpty(step) && step.Trim().Length > 0) return step;
+            return total > 0 && done >= total ? "all steps done" : "next step not named yet";
+        }
+
         static GraphicsPath Round(RectangleF r, float rad)
         {
             GraphicsPath p = new GraphicsPath();
@@ -3140,7 +3147,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     SessionInfo x = m.Sessions[i];
                     Row se = new Row("sess", SessionLabel(x), (x.Agents > 0 ? "+" + N(x.Agents, "agent", "agents") + " · " : "") + Age(x.AgeMinutes));
                     se.Level = x.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow"; rows.Add(se);
-                    if (x.HasPlan) { Row st = new Row("step", x.Step, x.Done + "/" + x.Total + " done"); st.Muted = true; st.Done = x.Done; st.Total = x.Total; rows.Add(st); }
+                    if (x.HasPlan) { Row st = new Row("step", StepLabel(x.Step, x.Done, x.Total), x.Done + "/" + x.Total + " done"); st.Muted = true; st.Done = x.Done; st.Total = x.Total; rows.Add(st); }
                 }
                 if (m.Sessions.Count > cap) { Row more = new Row("sess", "+" + (m.Sessions.Count - cap).ToString(CultureInfo.InvariantCulture) + " more", ""); more.Muted = true; rows.Add(more); }
                 if (!lean && m.CiBusyNames.Count > 0) { Row ci = new Row("text", "Busy runners: " + string.Join(", ", m.CiBusyNames.ToArray()), ""); ci.Muted = true; ci.Icon = IcRunner; rows.Add(ci); }
@@ -3298,7 +3305,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     Row sr = new Row("sess", SessionLabel(x), (x.Agents > 0 ? "+" + N(x.Agents, "agent", "agents") + " · " : "") + Age(x.AgeMinutes));
                     sr.Level = x.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow"; rows.Add(sr);
                     if (x.Prompt.Length > 0) rows.Add(new Row("prompt", "Last prompt: “" + x.Prompt + "”", ""));
-                    if (x.HasPlan) { Row st = new Row("step", x.Step, x.Done + "/" + x.Total + " done"); st.Muted = true; st.Done = x.Done; st.Total = x.Total; rows.Add(st); }
+                    if (x.HasPlan) { Row st = new Row("step", StepLabel(x.Step, x.Done, x.Total), x.Done + "/" + x.Total + " done"); st.Muted = true; st.Done = x.Done; st.Total = x.Total; rows.Add(st); }
                     else { Row np = new Row("step", "no task list", ""); np.Muted = true; rows.Add(np); }
                 }
 
@@ -4794,6 +4801,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             list.AccessibleName = "Machines";
             for (int i = 0; i < Columns.Length; i++) list.Columns.Add(Columns[i], i == 0 ? 150 : i == 1 ? 210 : i == 2 ? 130 : i == 8 ? 230 : i == 7 ? 110 : 75);
             list.ColumnClick += delegate(object o, ColumnClickEventArgs e) { if (ColumnSort[e.Column].Length > 0) { sort = ColumnSort[e.Column]; Save(); Fill(); } };
+            // Problems, the last column, takes the window's spare width, and a row's tooltip shows them whole.
+            list.ShowItemToolTips = true;
+            list.Resize += delegate { FitLastColumn(); };
             list.ItemActivate += delegate { Open(); };
 
             Label hint = new Label();
@@ -4846,6 +4856,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             foreach (Machine m in rows)
             {
                 ListViewItem it = new ListViewItem(MachineFilter.Cells(m, now));
+                if (m.Problems.Count > 0) it.ToolTipText = string.Join(Environment.NewLine, m.Problems.ToArray());
                 it.Tag = m.Name;
                 it.ForeColor = m.Level == "red" ? Color.FromArgb(185, 28, 28) : m.Level == "yellow" ? Color.FromArgb(146, 100, 0) : Color.FromArgb(21, 128, 61);
                 it.UseItemStyleForSubItems = false;
@@ -4865,8 +4876,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             count.Text = rows.Count.ToString(CultureInfo.InvariantCulture) + " of " + snap.Machines.Count.ToString(CultureInfo.InvariantCulture) + (snap.Machines.Count == 1 ? " machine" : " machines");
         }
 
-        // For --test-ux and the render: the count and the rows as shown.
-        public string Shown()
+        // The Problems column's width: the list's spare width, at least ProblemsMinWidth.
+        internal const int ProblemsMinWidth = 230;
+        internal static int LastColumnWidth(int clientWidth, int[] others)
+        {
+            int used = 0; foreach (int w in others) used += w;
+            return Math.Max(ProblemsMinWidth, clientWidth - used - 4);
+        }
+
+        void FitLastColumn()
+        {
+            if (list.Columns.Count < 2) return;
+            int[] others = new int[list.Columns.Count - 1];
+            for (int i = 0; i < others.Length; i++) others[i] = list.Columns[i].Width;
+            list.Columns[list.Columns.Count - 1].Width = LastColumnWidth(list.ClientSize.Width, others);
+        }
+
+        // For --test-ux and the render: the count and the rows as shown (not Form.Shown, the event).
+        public string ShownText()
         {
             List<string> l = new List<string>();
             foreach (ListViewItem it in list.Items) l.Add(it.Text);
@@ -6259,11 +6286,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 using (AllMachinesForm f = new AllMachinesForm(ws))
                 {
                     f.NoSave = true; f.SetData(smp);
-                    sb.Append("all machines window: " + f.Text + " | " + f.Shown() + "\n");
+                    sb.Append("all machines window: " + f.Text + " | " + f.ShownText() + "\n");
                     f.SetData(Widget.Placeholder());
-                    sb.Append("all machines window, first run: " + f.Shown() + "\n");
+                    sb.Append("all machines window, first run: " + f.ShownText() + "\n");
                 }
             }
+            // A step row is never a bare arrow: an empty step says what it means.
+            sb.Append("step label: " + Painter.StepLabel("", 2, 5) + " | " + Painter.StepLabel(" ", 5, 5) + " | " + Painter.StepLabel("Ship it", 1, 2) + "\n");
+            // Problems, the last all-machines column, takes the spare width and never drops under its minimum.
+            sb.Append("problems column: " + AllMachinesForm.LastColumnWidth(1400, new int[] { 150, 210, 130, 75, 75, 75, 75, 110 }) + " | "
+                + AllMachinesForm.LastColumnWidth(700, new int[] { 150, 210, 130, 75, 75, 75, 75, 110 }) + "\n");
             // TC-88: Claude limits from an old reading, or kept after a failed check, say how old they are on the card.
             foreach (double[] tc88 in new double[][] { new double[] { 2, 0 }, new double[] { 2880, 0 }, new double[] { 2, 1 } })
             {

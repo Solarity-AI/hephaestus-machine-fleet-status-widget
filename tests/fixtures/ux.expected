@@ -357,6 +357,8 @@ alerts after Ares is removed: offline 2 -> 1, alerted 2 -> 1
 menu new items: Show all machines at 1, Edit config at 12 (Open the data folder at 13), clicks 11
 all machines window: Machines widget: all machines | 2 of 5 machines: Ares, Helios
 all machines window, first run: 4 of 5 machines: Ares, Hades, Helios, Poseidon
+step label: next step not named yet | all steps done | Ship it
+problems column: 496 | 230
 TC-88 limits read 2 min ago => lims: 5-hour 95% used (resets Nov 20, 1:59pm)
 TC-88 limits read 2880 min ago => lims: 5-hour 95% used (resets Nov 20, 1:59pm) | text: Claude limits from 2 d ago
 TC-88 limits read 2 min ago, last check failed => lims: 5-hour 95% used (resets Nov 20, 1:59pm) | text: Claude limits from 2 min ago · last check failed
