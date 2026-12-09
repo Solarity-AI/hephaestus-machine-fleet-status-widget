@@ -80,6 +80,14 @@ if (Test-Section 'ux') {
     $want = (Get-Content (Join-Path $fx 'ux.expected') -Encoding UTF8) -join "`n"
     $got = if (Test-Path $res) { (Get-Content $res -Encoding UTF8) -join "`n" } else { '(no output)' }
     Write-Result ($p.ExitCode -eq 0 -and $got -eq $want) 'focused card rows, footer, menu and pill cells match ux.expected' ("`n    diff: " + ((Compare-Object ($want -split "`n") ($got -split "`n") | ForEach-Object { $_.SideIndicator + ' ' + $_.InputObject }) -join ' | '))
+    # --save-score-token as the owner runs it (a token piped in), to a test file: saved encrypted, a bad one refused.
+    $tok = Join-Path $out 'score-token-test.dat'
+    Remove-Item -LiteralPath $tok -ErrorAction SilentlyContinue
+    $said = 'fake-score-token-0123456789abcdef' | & $exe --save-score-token $tok | Out-String; $rc = $LASTEXITCODE
+    $clear = (Test-Path $tok) -and ([IO.File]::ReadAllText($tok) -match 'fake-score-token')
+    $bad = 'two words' | & $exe --save-score-token $tok | Out-String; $rcBad = $LASTEXITCODE
+    Write-Result ($rc -eq 0 -and $said -match 'score token saved' -and (Test-Path $tok) -and -not $clear -and $rcBad -eq 1 -and $bad -match 'nothing saved') '--save-score-token saves a piped token encrypted and refuses a bad one' "(exit $rc, said '$($said.Trim())', in clear $clear, bad exit $rcBad)"
+    Remove-Item -LiteralPath $tok -ErrorAction SilentlyContinue
 }
 
 if (Test-Section 'strip') {

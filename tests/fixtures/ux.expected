@@ -410,3 +410,52 @@ button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
 open on a 1536x872 card: AE HM; after closing AE and opening CH: HM TR CH
 open on a 2560x1352 card: AE HM TR; after closing AE and opening CH: HM TR CH
+score colours: none => – muted | 0 => 0 red | 49 => 49 red | 50 => 50 yellow | 79 => 79 yellow | 80 => 80 green | 100 => 100 green
+score parse zeus: 86, weakest Shipped work, shipped −3 pts, busy −3 pts, pace full points, quality −3 pts, ci −3 pts, health −2 pts
+score parse hades: 71, weakest Shipped work, shipped −13 pts, busy −1 pt, pace −11 pts, quality −3 pts, ci not measured, health full points
+score parse poseidon: 41, weakest Shipped work, shipped −24 pts, busy −10 pts, pace −12 pts, quality −6 pts, ci −5 pts, health −2 pts
+score parse helios: –, weakest none, shipped not measured, busy not measured, pace not measured, quality not measured, ci not measured, health not measured
+score answers: 401 error: the read token was refused (HTTP 401) | 503 error: the dashboard has no scores yet (HTTP 503) | 302 error: HTTP 302 | HTML error: the answer is not a scores list | no machines error: the answer is not a scores list | empty list ok, 0 keys | cut off error: the answer is not a scores list
+scores off (no token): AE off, HM off, TR off, CH off, AN off
+scores, API refused: AE – (the read token was refused (HTTP 401)), HM – (the read token was refused (HTTP 401)), TR – (the read token was refused (HTTP 401)), CH – (the read token was refused (HTTP 401)), AN – (the read token was refused (HTTP 401))
+scores, last read 20 min ago: AE – (last read 20 min ago: HTTP 503), HM – (last read 20 min ago: HTTP 503), TR – (last read 20 min ago: HTTP 503), CH – (last read 20 min ago: HTTP 503), AN – (last read 20 min ago: HTTP 503)
+scores, last read 14 min ago: AE 86, HM 71, TR 41, CH – (no score yet today), AN – (the dashboard has no score for this machine)
+scores, a real 0 and an unknown id: AE – (the dashboard has no score for this machine), HM – (the dashboard has no score for this machine), TR – (the dashboard has no score for this machine), CH – (the dashboard has no score for this machine), AN 0, AN colour red
+pill redraw key changes: scores arrive True, 1 score changes True
+score pill at 1: height 40 (without scores 34, compact 34), fits the strip True, width same as without True
+score pill at 1.25: height 50 (without scores 42, compact 42), fits the strip True, width same as without True
+score pill at 1.5: height 60 (without scores 51, compact 51), fits the strip True, width same as without True
+## score rows (sample)
+head | Aegis
+sect | Score today | 86 of 100 · weakest: Shipped work · computed 7 min ago
+sess | Shipped work · 9 of 10 planned issues closed | −3 pts
+sess | Busy time · work running 6.8 of 8 hours | −3 pts
+sess | AI pace | full points
+sess | Quality · 1 pull request needed a second CI run | −3 pts
+sess | CI service · 2 runner jobs queued over 10 min | −3 pts
+sess | Health · disk 91 % full | −2 pts
+head | Helm
+sect | Score today | 71 of 100 · weakest: Shipped work · computed 7 min ago
+sess | Shipped work · 3 of 5 planned issues closed | −13 pts
+sess | Busy time · work running 7.6 of 8 hours | −1 pt
+sess | AI pace · weekly use half the pace target | −11 pts
+sess | Quality · 1 pull request needed a second CI run | −3 pts
+sess | CI service | not measured
+sess | Health | full points
+head | Trident
+sect | Score today | 41 of 100 · weakest: Shipped work · computed 7 min ago
+sess | Shipped work · 1 of 5 planned issues closed | −24 pts
+sess | Busy time · work running 4 of 8 hours | −10 pts
+sess | AI pace · weekly use well behind the pace target | −12 pts
+sess | Quality · 2 pull requests needed a second CI run | −6 pts
+sess | CI service · 1 runner offline for 3 h | −5 pts
+sess | Health · battery under 20 % twice | −2 pts
+head | Chariot
+sect | Score today | –
+text | No score yet today
+head | Ancile
+sect | Score today | –
+text | The dashboard has no score for this machine
+score part levels: yellow yellow green yellow yellow yellow red yellow red yellow muted (muted) green red red red yellow yellow yellow
+status.json scoreToday: AE 86, HM 71, TR 41, CH null, AN null
+score token: round trip True, clear in the blob False, saved 0, clear in the file False, loads back True, bad shape refused 1 (kept True), empty removes 0 (file left False), damaged file reads as none True

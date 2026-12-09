@@ -18,7 +18,9 @@ The pill and card follow the other Solarity taskbar widgets (CI Widget, HW Widge
 capsule on the taskbar or the shared widget strip, and a card that opens on a click (never on hover) and closes on the next click.
 
 - **Pill:** 1 cell per machine, its 2-letter code (10 pt) over its 4 DIP state bar. Working glows, idle is solid, offline is a hollow
-  outline, so state never relies on colour alone.
+  outline, so state never relies on colour alone. With today's score set up, the pill grows from 34 to 40 DIP (the
+  strip's height, same width) and each cell adds a 12 DIP score chip under the bar: green and amber on a soft fill,
+  red only as an outline (red never fills a surface), "–" in a grey outline. The compact pill stays dots only.
 - **Card size:** every Solarity widget's rule: the whole work area of the pill's monitor, wide and tall (1536 x 872 DIP on
   the 1536 x 960 laptop, 2560 x 1352 on the 2560 x 1440 monitor), whatever the content, so the taskbar and the pill stay
   visible for the click that closes it; drawn 1.1x larger than the DPI alone (`CardZoom`), so the text, rows and spacing

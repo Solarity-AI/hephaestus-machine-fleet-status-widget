@@ -163,8 +163,29 @@ held each probe's start up by 5 to 35 seconds):
    in) and `claude auth status` (`loggedIn`).
 4. **GitHub runners**: `gh api` on Aegis for the Solarity-AI org runners and the Marketing-Max-Engineering and
    olympus-console repo runners, mapped to machines by name prefix. Skipped silently when it fails.
+5. **Today's score** (optional) every 5 minutes: `GET https://dashboard.solarityai.com/api/scores/today` from the
+   company dashboard, matched to each machine by its seat (zeus, hades, poseidon, helios, ares). See
+   [Today's score](#todays-score).
 
 The probe writes nothing on the remote machines.
+
+## Today's score
+
+Once a read token is saved, the pill gets a second row: each machine's 0–100 productivity score for today, as a small
+chip under its state bar (80 and up green, 50–79 amber, under 50 red outline), and the card's tile head shows
+"Score N". Show more details lists the 6 parts (shipped work, busy time, AI pace, quality, CI service, health) with
+the points each lost and why. A machine the dashboard has no score for, a refused token, a failed read or a score
+older than 15 minutes shows "–", never 0; the reason is in the extended view and `widget.log`.
+
+Save the token (from the dashboard's `DAY_SCORES_TOKEN`) on this PC; it is encrypted for this Windows user (DPAPI)
+in `score-token.dat` and never logged:
+
+```powershell
+node ~/.local/bin/read-secret.mjs | & "$env:USERPROFILE\.local\state\machines-widget\MachinesWidget.exe" --save-score-token
+```
+
+An empty input removes the token, and the pill goes back to 1 row. Without a token the widget never calls the
+dashboard.
 
 ## Install
 
@@ -211,6 +232,7 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\uninstall.ps1"
 | `%USERPROFILE%\.local\state\machines-widget\alerts.json` | when each machine went offline and which outages were already alerted, so a restart does not alert twice |
 | `%USERPROFILE%\.local\state\machines-widget\closed.txt` | written by "Close until the next sign-in" |
 | `%USERPROFILE%\.local\state\machines-widget\config.json` | which machines to show (optional; Edit config creates it); `config.example.json` beside it is the built-in list |
+| `%USERPROFILE%\.local\state\machines-widget\score-token.dat` | the dashboard read token for today's score, encrypted for this Windows user (optional) |
 | `%USERPROFILE%\.local\state\machines-widget\history.json` | each machine's state rows for the last 15 days, for the uptime bars; a damaged file is kept as `history.json.corrupt` |
 
 ## Test

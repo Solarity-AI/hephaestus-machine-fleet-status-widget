@@ -21,7 +21,8 @@ What it shows and why is in [README.md](README.md).
   - `Probes`: the read-only ssh probe scripts sent to each machine; `Collector`: one collection round, parsing the
     probe output and the Olympus heartbeats; `Proc`: child processes with timeouts, never with a console window.
   - `SessionParser`, `Plan`, `Prompts`: reading a Claude Code transcript (task step, last prompt); `WorkInfo`,
-    `UsageInfo`: the extended view's work-hours runs and Claude usage.
+    `UsageInfo`: the extended view's work-hours runs and Claude usage; `Scores`, `DayScore`: today's 0–100 score per
+    machine from the company dashboard (`--save-score-token`, the DPAPI read token, the pill chip and the 6 parts).
   - `MachineConfig`: the machine list from `config.json` (live-reloaded; the built-in 5 when there is none);
     `UptimeHistory`: `history.json` and the 15-day uptime bars.
   - `Painter`, `Palette`: drawing the pill, card, menu and extended view, and their colours; `Widget`: the window,
