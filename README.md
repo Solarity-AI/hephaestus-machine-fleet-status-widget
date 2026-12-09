@@ -1,6 +1,6 @@
 # Machines widget
 
-A narrow taskbar pill on Zeus (Windows 11) that shows the state of the owner's 5 computers at a glance, and what each
+A narrow taskbar pill on Aegis (Windows 11) that shows the state of the owner's 5 computers at a glance, and what each
 one is doing. Click a machine on it for a card with that machine's details.
 
 ![The card, drawn by --render-sample from fixed sample data](docs/card.png)
@@ -24,11 +24,11 @@ see: working is solid with a soft glow, idle is solid, offline is a hollow outli
 | yellow | idle | reachable, with no such work |
 | red | offline | ssh fails, the check did not answer within the 45 s round, or it has not been checked yet |
 
-Zeus is this PC, so it is never red. The desktop app's own Claude Code processes run without `-p`, so an open but
+Aegis is this PC, so it is never red. The desktop app's own Claude Code processes run without `-p`, so an open but
 idle desktop session stays yellow. Problems (gh or Claude Code signed out, a heartbeat more than 6 min old, a disk or
 memory at 90 % or more, battery under 30 % off AC) are listed in the card but do not change the colour. Busy GitHub
 Actions runners are shown in the card and do not count as working.
-On the Mac (Helios) the memory rule uses macOS's own free-memory level (`kern.memorystatus_level`), because the
+On the Mac (Chariot) the memory rule uses macOS's own free-memory level (`kern.memorystatus_level`), because the
 heartbeat counts the file cache as used memory.
 
 ## The card
@@ -41,14 +41,24 @@ Click the pill again, or anywhere outside the card, to close it.
 A title row with the count per state and a strip with one segment per machine, then one tile per machine, with a rail
 in its state colour (an offline tile's stale numbers are dimmed):
 
-- a monogram badge (Zeus a thunderbolt, Hades a helm, Poseidon a trident, Helios a sun, Ares a sword) tinted by the
+- a monogram badge (Aegis a thunderbolt, Helm a helm, Trident a trident, Chariot a sun, Ancile a sword) tinted by the
   state, name, OS, battery or AC, uptime, when Olympus last heard from it ("seen 2 min ago") and the state as a chip
 - any problem in plain words, as a tinted callout (shown for every machine, in focus or not)
 - CPU, RAM and disk as small meters (a meter turns yellow at the 90 % problem level for RAM and disks)
 - Claude Code: signed in or out, the number of active sessions, of running `claude -p` runs and of `claude` processes
 - each active session: project, title, how long since it last changed, running subagents, and its current task step
   with a progress bar and "k/n done" (replayed from the session's `update_plan`, `wrap_up` and `TodoWrite` tool calls)
-- gh signed in or out, Docker containers and runners, GitHub runners online and busy
+- gh signed in or out, Docker containers and runners (from the ssh probe's `docker ps` when Olympus has no Docker
+  line), GitHub runners online and busy
+- compute pool: the job it runs (repo#issue or idle), its weekly pace against the target and its seat
+- a stale or missing heartbeat as 1 small badge in the head
+
+Machines were renamed on 2026-12-08: Zeus is Aegis (AE), Hades is Helm (HM), Poseidon is Trident (TR), Helios is
+Chariot (CH) and Ares is Ancile (AN). Their ssh aliases, runner names and pool seats keep the old words, and heartbeats,
+history and alerts under either name count for the same machine.
+
+Each tile is closed (its verdict and 2 to 4 numbers) or open (everything); click a tile to switch it. The card opens as
+many as fit, working machines first, and an offline machine takes 1 line.
 
 A session without a task list takes 1 line. When Olympus does not answer, a callout above the footer says so. The
 footer says "Checking now…" while a round runs (also right after Refresh now) and adds the result's age, as in
@@ -108,7 +118,7 @@ opens it:
 ```json
 {
   "machines": [
-    { "name": "Zeus", "code": "ZE", "kind": "local", "os": "Windows 11 Home", "runners": [] },
+    { "name": "Aegis", "code": "AE", "kind": "local", "os": "Windows 11 Home", "runners": [] },
     { "name": "Build box", "ssh": "build-box", "kind": "unix", "os": "Ubuntu 24.04" }
   ]
 }
@@ -121,12 +131,12 @@ checks the file every 5 s and before each round and uses a saved change at once.
 the last good list and shows the reason in the card, for example "config.json: … (still using the last good config)".
 
 Right-click the pill or the card for: Open a terminal on <machine> (on that machine's cell, or the card showing it;
-Windows Terminal running `ssh <alias>`, not on Zeus), Show more details, Show all machines, Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log, Edit config, Open the data folder,
+Windows Terminal running `ssh <alias>`, not on Aegis), Show more details, Show all machines, Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log, Edit config, Open the data folder,
 Reset position, Start with Windows (on or off: the scheduled task that starts the widget at sign-in and every 5 minutes), About (shows the version), Uninstall (asks first, then runs the installed uninstall.ps1), Close until the next sign-in. Refresh every sets how often the machines are checked: 1, 2, 5 or 10 minutes (1 minute by default; saved in settings.txt). Drag the pill to move it; Reset position puts it back to the left of
 the other taskbar pills.
 
 Offline alerts: when a machine's checks have failed for 10 minutes (Alerts sets 5, 10, 15 or 30), Windows shows a
-notification ("Helios is offline", or "2 machines are offline"), once per outage. A machine that was never checked
+notification ("Chariot is offline", or "2 machines are offline"), once per outage. A machine that was never checked
 and this PC never alert. **Alerts** turns them off and on and has **Send a test alert**; **Snooze alerts** holds them
 for 1 hour or until tomorrow morning (the menu then says "Snoozed until …" and has Resume alerts now, and the card
 says "Alerts snoozed until …"). **Compact pill** shows only the state dots. **Show on every taskbar** (on by default)
@@ -142,8 +152,8 @@ held each probe's start up by 5 to 35 seconds):
 1. **Olympus heartbeats** (hardware, Docker): the `olympus_machines` MCP tool at
    `https://olympus-pantheon.up.railway.app/api/mcp`, with the Bearer header Claude Code already keeps in
    `~/.claude.json` (`mcpServers.olympus`). The token stays in memory; it is never logged or written.
-2. **Claude Code activity**: a read-only probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on Hades,
-   Poseidon, Helios and Ares, and a local scan on Zeus. It reads `~/.claude/projects/*/*.jsonl` files that changed in
+2. **Claude Code activity**: a read-only probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on Helm,
+   Trident, Chariot and Ancile, and a local scan on Aegis. It reads `~/.claude/projects/*/*.jsonl` files that changed in
    the last 15 minutes (subagent files count too) and sends back only the title, working folder, plan lines and a few user lines (for the last prompt, masked by the widget), plus
    the number of running `claude` processes whose arguments include `-p` or `--print`.
    Windows machines get the whole probe inside `powershell -EncodedCommand` (never on stdin: Windows OpenSSH
@@ -151,7 +161,7 @@ held each probe's start up by 5 to 35 seconds):
    stdin through `sh -s`.
 3. **Sign-in state** every 10 minutes per machine (and on Refresh now): `gh auth status -h github.com` (exit 0 = signed
    in) and `claude auth status` (`loggedIn`).
-4. **GitHub runners**: `gh api` on Zeus for the Solarity-AI org runners and the Marketing-Max-Engineering and
+4. **GitHub runners**: `gh api` on Aegis for the Solarity-AI org runners and the Marketing-Max-Engineering and
    olympus-console repo runners, mapped to machines by name prefix. Skipped silently when it fails.
 
 The probe writes nothing on the remote machines.

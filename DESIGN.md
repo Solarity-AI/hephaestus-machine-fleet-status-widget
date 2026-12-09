@@ -27,10 +27,26 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   card's grid: the machine tiles in 2 columns from 760 DIP, 3 above 1600 DIP, as tall as their content (it scrolls). Content that is shorter leaves its room at the
   bottom of the tile columns (each tile keeps its own height, never stretched to match a taller neighbour; the foot sits
   at the card's bottom), never between the header and the tiles; content that is taller shrinks with the ladder below, sessions last as "+N more".
-- **Grid:** 1 tile per machine, 2 columns from 760 DIP (the laptop included), 3 above 1600 DIP. Tiles are split across
-  the columns so the tallest column is as short as possible, keeping the machines' order down each column.
+- **Grid:** 1 tile per machine, 2 columns from 760 DIP (the laptop included), 3 above 1600 DIP, with 16 px between
+  tiles across and down at 100% scale (`TileGap`, scaled by the DPI, not by `CardZoom`). Tiles are split across the
+  columns so the tallest column is as short as possible, keeping the machines' order down each column; each column's
+  free room sits only at its bottom and is never taller than 1 tile row (a self-test checks both screens).
+- **Closed and open tiles:** a closed tile shows its head (name, heartbeat badge, state chip), the verdict line and 2 to
+  4 numbers (CPU, RAM, disk, the 5-hour and weekly limits as "5-hour 0%"); a click on the tile opens or closes it. An
+  offline machine is always 1 line (name, "offline · seen …"). The card opens tiles to fill its room in this order: the
+  machine in focus and the user's clicks, then working machines, then idle ones, each kept open only if the card still
+  fits without shrinking anything else. Room still left then makes open tiles rich in the same order (last prompt,
+  work-hours runs, containers, 15-day uptime, Claude usage and gh sign-in), and after that the content is drawn up to
+  1.5x larger (`FillZoom`, in 5% steps) while the columns, the rich tiles and every session still fit; the gaps stay
+  16 px.
+- **Heartbeat badge:** a stale or missing Olympus heartbeat is 1 small chip in the tile's head ("heartbeat 9 min old",
+  "no heartbeat"), not a problem line.
+- **Names:** the shown names are Aegis (AE), Helm (HM), Trident (TR), Chariot (CH) and Ancile (AN); the ssh aliases,
+  runner names, pool seats and the old Olympus names (Zeus, Hades, Poseidon, Helios, Ares) map to them.
+- **Pool row:** a machine that runs compute-pool jobs shows its job (repo#issue, or "idle"), its weekly pace against the
+  target and its seat ("Trident · poseidon@ seat").
 - **Header:** the title and 1 hero verdict line beside it, 18 px on a soft chip of its state's surface (a warning icon
-  and "Helios and Ares offline · Poseidon needs a look", or "All 5 machines reachable" in green), then the totals: the
+  and "Chariot and Ancile offline · Trident needs a look", or "All 5 machines reachable" in green), then the totals: the
   state chips (working, idle, offline) tinted, and the activity totals (runners online, sessions running, claude -p
   runs) quiet, with a small mark and muted words (a runner state that is not green keeps its ink). A faint wash of the card's state colour (slate when red) fades down the header.
 - **Tile surface:** a soft 4-layer shadow, a vertical gradient (lighter at the top), a top highlight, a 4-DIP state rail
