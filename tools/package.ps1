@@ -3,6 +3,7 @@
     Builds the release download in dist\ and checks that the version is the same everywhere.
 .DESCRIPTION
     dist\machines-widget.zip    the widget's source, its installer and uninstaller, "Install Machines Widget.cmd",
+                                the daily release updater (widget-release-update.ps1),
                                 the README, CHANGELOG and LICENSE (the installer builds the exe on the PC itself)
     dist\SHA256SUMS.txt         the zip's checksum
     dist\release-notes.md       this version's section of CHANGELOG.md
@@ -38,6 +39,7 @@ $notes = ($notes -replace '^[^\n]*\n', '').Trim()
 if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
 [void](New-Item -ItemType Directory -Path $dist)
 $files = @('src/MachinesWidget.cs', 'src/WidgetStrip.cs', 'install.ps1', 'uninstall.ps1', 'tools/install-swap.ps1',
+           'tools/release-update.ps1', 'widget-release-update.ps1',
            'Install Machines Widget.cmd', 'CHANGELOG.md', 'LICENSE')
 foreach ($f in $files) { if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { throw "Missing $f" } }
 
