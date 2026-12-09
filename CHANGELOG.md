@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.0 (2026-12-08)
+
 - A task list row with no step text says "next step not named yet" (or "all steps done") instead of a bare arrow; in Show all machines the Problems column takes the spare width and a row's tooltip shows its problems whole.
 - The card's verdict is larger, on a soft chip; the runner, session and claude -p totals are quieter than the working, idle and offline chips; tiles keep their own height on a tall screen; groups inside a tile have more space between them; the pill's codes are 10 pt over a thicker state bar.
 - Hover card: fills the whole screen above the taskbar (was 80% x 80%), with 10% larger text and spacing, so it reads more easily.
