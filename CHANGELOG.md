@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Release updates: after a good install, the widget checks GitHub every day at 00:00 (task "Machines Widget release update") and installs a newer release by itself, checksum-checked, keeping your settings; the uninstaller turns this off. A check that cannot be turned on is a note, never a failed install.
+- Today's score: with a dashboard read token saved (`--save-score-token`), the pill shows each machine's 0–100 productivity score for today as a coloured chip under its code (80+ green, 50–79 amber, under 50 red), the card's tile head shows it too, and Show more details lists the 6 parts with the points each lost. A missing or old score shows "–", never 0.
 - Machines have their new names (Aegis, Helm, Trident, Chariot, Ancile; codes AE, HM, TR, CH, AN), and heartbeats sent under either name count again, so the false "heartbeat is N min old" and Docker "unknown" lines are gone; a late heartbeat is now 1 small badge in the tile's head. The card packs tiles with 16 px gaps and no holes, shows closed tiles (verdict plus 2 to 4 numbers, click to open) and offline machines on 1 line, adds each machine's pool job, weekly pace and seat, and takes Docker from the ssh probe when Olympus has none. On a big screen the spare room goes to richer tiles (last prompt, runs, containers, uptime, Claude usage) and larger text instead of empty space.
 
 ## 1.2.0 (2026-12-08)

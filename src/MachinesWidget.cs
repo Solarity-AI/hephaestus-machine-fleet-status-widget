@@ -25,6 +25,9 @@
 // PNGs at both screen scales from fixed sample data with every state, plus the first-run state, a squeezed card, the
 // compact pill, the card while alerts are snoozed, the menu, the all-machines list and a 3-machine config.
 // Test modes and --render-sample never read config.json, history.json or settings.txt.
+// --save-score-token: reads the company dashboard's day-score read token from standard input and saves it with DPAPI
+// (this Windows user only) as score-token.dat; then each machine's score for today shows on the pill, card and extended
+// view, read every 5 min (an empty input removes it, which turns the scores off).
 // Live modes (no window, but they collect for real: ssh to every machine and the Olympus call; never in tests or by an
 // agent): --render <dir> writes the same PNGs from a real collection; --render-focus <dir> the card with each machine
 // in focus; --render-details <dir> the extended view, with the usage checks.
@@ -646,6 +649,7 @@ namespace MachinesWidget
         public List<SessionInfo> Sessions = new List<SessionInfo>();
         public WorkInfo Work;   // null when not collected (the extended view is closed)
         public UsageInfo Usage; // null until the first usage check after the extended view opened
+        public DayScore Score;  // today's productivity score; null when the scores are not set up (no read token)
         // sign-in (checked every 10 minutes); GhExit -1 = gh not installed
         public int? GhExit;
         public bool? ClaudeIn;
@@ -713,6 +717,228 @@ namespace MachinesWidget
         }
 
         public bool IsMac { get { return Os.StartsWith("macOS", StringComparison.Ordinal); } }
+    }
+
+    // ------------------------------------------------------------------ today's productivity score (issue 149)
+    // One part of a machine's day score, as the company dashboard sends it (GET /api/scores/today): Share is 0..1, or
+    // null when the part was not measured today (its weight then goes to the measured parts); Points what it earned.
+    internal sealed class ScorePart
+    {
+        public string Key = "", Label = "", Why = "";
+        public double Weight;
+        public double? Share, Points;
+        public int? Lost;   // the points it lost, out of what it could earn today; null = not measured
+    }
+
+    // A machine's score for today, 0 to 100. Value null = no score to show ("–", never 0): the dashboard has none for
+    // it yet, or it could not be read (Note says which). Machine.Score itself is null when scores are not set up.
+    internal sealed class DayScore
+    {
+        public int? Value;
+        public string Weakest = "", Note = "";
+        public DateTimeOffset? ComputedAt;
+        public List<ScorePart> Parts = new List<ScorePart>();
+    }
+
+    // The day scores: reading the dashboard's answer, matching it to the machines, the colour rule and the read token
+    // (saved with Windows' DPAPI for this user only, by --save-score-token; never logged or written in clear).
+    internal static class Scores
+    {
+        public const string Url = "https://dashboard.solarityai.com/api/scores/today";
+        public const double Minutes = 5;        // read every 5 min, beside the rounds
+        public const double StaleMinutes = 15;  // a last good answer older than this shows "–"
+        public static string TokenPath { get { return Path.Combine(Log.Dir, "score-token.dat"); } }
+
+        // 80 and up green, 50 to 79 amber, under 50 red; no score is muted ("–").
+        public static string Level(int? v) { return !v.HasValue ? "muted" : v.Value >= 80 ? "green" : v.Value >= 50 ? "yellow" : "red"; }
+        public static string Text(int? v) { return v.HasValue ? v.Value.ToString(CultureInfo.InvariantCulture) : "–"; }
+
+        // The dashboard's 200 answer, by machine id (lower case); null when the text is not a scores answer (an HTML
+        // sign-in page, a cut-off body, no machines list).
+        public static Dictionary<string, DayScore> Parse(string body)
+        {
+            object j = J.Parse(body ?? "");
+            object list = J.Get(j, "machines");
+            if (!(list is object[]) && !(list is System.Collections.ArrayList)) return null;
+            Dictionary<string, DayScore> d = new Dictionary<string, DayScore>(StringComparer.OrdinalIgnoreCase);
+            foreach (object o in J.Arr(list))
+            {
+                string id = J.Str(J.Get(o, "id")) ?? "";
+                if (id.Length == 0) continue;
+                DayScore s = new DayScore();
+                double? v = J.Num(J.Get(o, "score"));
+                if (v.HasValue && !double.IsNaN(v.Value)) s.Value = (int)Math.Round(Math.Max(0, Math.Min(100, v.Value)), MidpointRounding.AwayFromZero);
+                if (!s.Value.HasValue) s.Note = "no score yet today";
+                DateTimeOffset t;
+                if (DateTimeOffset.TryParse(J.Str(J.Get(o, "computedAt")) ?? "", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)) s.ComputedAt = t;
+                double measured = 0;
+                foreach (object p in J.Arr(J.Get(o, "parts")))
+                {
+                    ScorePart sp = new ScorePart();
+                    sp.Key = J.Str(J.Get(p, "key")) ?? ""; sp.Label = J.Str(J.Get(p, "label")) ?? sp.Key; sp.Why = J.Str(J.Get(p, "why")) ?? "";
+                    sp.Weight = J.Num(J.Get(p, "weight")) ?? 0;
+                    sp.Share = J.Num(J.Get(p, "share")); sp.Points = J.Num(J.Get(p, "points"));
+                    if (sp.Share.HasValue) { sp.Share = Math.Max(0, Math.Min(1, sp.Share.Value)); measured += sp.Weight; }
+                    s.Parts.Add(sp);
+                }
+                // What a part could earn today: its weight scaled up to 100 over the measured parts.
+                foreach (ScorePart sp in s.Parts)
+                {
+                    if (!sp.Share.HasValue || measured <= 0) continue;
+                    double avail = sp.Weight * 100 / measured;
+                    double got = sp.Points.HasValue ? sp.Points.Value : avail * sp.Share.Value;
+                    sp.Lost = (int)Math.Round(Math.Max(0, avail - got), MidpointRounding.AwayFromZero);
+                }
+                string weak = J.Str(J.Get(o, "weakest")) ?? "";
+                ScorePart wp = s.Parts.Find(delegate(ScorePart x) { return x.Key == weak; });
+                s.Weakest = wp != null ? wp.Label : weak;
+                d[id] = s;
+                string label = J.Str(J.Get(o, "label")) ?? "";
+                if (label.Length > 0 && !d.ContainsKey(label)) d[label] = s;
+            }
+            return d;
+        }
+
+        // An HTTP answer to the scores request: the scores, or an exception that says why not (shown as "–").
+        public static Dictionary<string, DayScore> Read(int status, string body)
+        {
+            if (status == 401) throw new Exception("the read token was refused (HTTP 401)");
+            if (status == 503) throw new Exception("the dashboard has no scores yet (HTTP 503)");
+            if (status != 200) throw new Exception("HTTP " + status);
+            Dictionary<string, DayScore> d = Parse(body);
+            if (d == null) throw new Exception("the answer is not a scores list");
+            return d;
+        }
+
+        // The score for one machine: its dashboard id is its pool seat (zeus, poseidon, ...), else its name or a former one.
+        public static DayScore Find(Dictionary<string, DayScore> got, Machine m)
+        {
+            DayScore s;
+            if (m.Seat.Length > 0 && got.TryGetValue(m.Seat, out s)) return s;
+            foreach (KeyValuePair<string, DayScore> kv in got) if (m.Is(kv.Key)) return kv.Value;
+            return null;
+        }
+
+        // Gives every machine its score for this round. on: a token is saved; got: the last good answer (null = none);
+        // why: the last read's error. Stale or missing answers give "–" with the reason, never 0.
+        public static void Apply(List<Machine> ms, bool on, Dictionary<string, DayScore> got, DateTimeOffset? readAt, string why, DateTimeOffset now)
+        {
+            foreach (Machine m in ms)
+            {
+                if (!on) { m.Score = null; continue; }
+                DayScore none = new DayScore();
+                if (got == null || !readAt.HasValue) { none.Note = why.Length > 0 ? why : "not read yet"; m.Score = none; continue; }
+                if (now - readAt.Value > TimeSpan.FromMinutes(StaleMinutes))
+                {
+                    none.Note = "last read " + (int)(now - readAt.Value).TotalMinutes + " min ago" + (why.Length > 0 ? ": " + why : "");
+                    m.Score = none; continue;
+                }
+                DayScore s = Find(got, m);
+                if (s == null) { none.Note = "the dashboard has no score for this machine"; m.Score = none; continue; }
+                m.Score = s;
+            }
+        }
+
+        // A part's reason without the "Lost N points: " the dashboard starts it with (the row shows the points apart).
+        public static string Reason(ScorePart p)
+        {
+            Match mt = Regex.Match(p.Why, "^Lost\\s+\\d+(\\.\\d+)?\\s+points?:\\s*", RegexOptions.IgnoreCase);
+            string why = (mt.Success ? p.Why.Substring(mt.Length) : p.Why).Trim();
+            // "Full points" or "Not measured today" only repeats the right side, so the row keeps just the part's name.
+            return Regex.IsMatch(why, "^(full points|not measured( today)?)\\.?$", RegexOptions.IgnoreCase) ? "" : why;
+        }
+
+        // The right side of a part's row: what it lost, or that it lost nothing or was not measured.
+        public static string LostText(ScorePart p)
+        {
+            if (!p.Lost.HasValue) return "not measured";
+            if (p.Lost.Value == 0) return "full points";
+            return "−" + p.Lost.Value.ToString(CultureInfo.InvariantCulture) + (p.Lost.Value == 1 ? " pt" : " pts");
+        }
+
+        // A part's dot follows the points it shows on the right, so the same loss always has the same colour: nothing lost
+        // green, under 10 points amber, 10 or more red; not measured a grey ring.
+        public static string PartLevel(ScorePart p)
+        {
+            if (!p.Share.HasValue || !p.Lost.HasValue) return "muted";
+            return p.Lost.Value == 0 ? "green" : p.Lost.Value < 10 ? "yellow" : "red";
+        }
+
+        // ------------------------------------------------ the read token, DPAPI (this Windows user only)
+        [StructLayout(LayoutKind.Sequential)]
+        struct Blob { public int Size; public IntPtr Data; }
+        [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern bool CryptProtectData(ref Blob input, string desc, IntPtr entropy, IntPtr reserved, IntPtr prompt, int flags, ref Blob output);
+        [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern bool CryptUnprotectData(ref Blob input, IntPtr desc, IntPtr entropy, IntPtr reserved, IntPtr prompt, int flags, ref Blob output);
+        [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+        const int NoUi = 1;
+
+        static byte[] Dpapi(byte[] data, bool protect)
+        {
+            Blob inb = new Blob(), outb = new Blob();
+            GCHandle h = GCHandle.Alloc(data, GCHandleType.Pinned);
+            try
+            {
+                inb.Size = data.Length; inb.Data = h.AddrOfPinnedObject();
+                bool ok = protect ? CryptProtectData(ref inb, "machines-widget score token", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, NoUi, ref outb)
+                                  : CryptUnprotectData(ref inb, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, NoUi, ref outb);
+                if (!ok) throw new Exception("DPAPI error " + Marshal.GetLastWin32Error());
+                byte[] r = new byte[outb.Size];
+                Marshal.Copy(outb.Data, r, 0, outb.Size);
+                return r;
+            }
+            finally { h.Free(); if (outb.Data != IntPtr.Zero) LocalFree(outb.Data); }
+        }
+        public static byte[] Protect(string text) { return Dpapi(Encoding.UTF8.GetBytes(text), true); }
+        public static string Unprotect(byte[] data) { return Encoding.UTF8.GetString(Dpapi(data, false)); }
+
+        // The saved token, or "" when there is none or it can't be opened (another user's file).
+        public static string LoadToken(string path)
+        {
+            try { return File.Exists(path) ? Unprotect(File.ReadAllBytes(path)).Trim() : ""; } catch { return ""; }
+        }
+
+        // --save-score-token: the token from standard input (one line, e.g. piped from read-secret), checked for shape,
+        // saved encrypted. An empty input deletes the saved token, which turns the scores off.
+        public static int SaveToken(string text, string path)
+        {
+            string t = (text ?? "").Trim();
+            if (t.Length == 0)
+            {
+                if (File.Exists(path)) File.Delete(path);
+                Console.WriteLine("✅ score token removed: the scores are off");
+                return 0;
+            }
+            if (t.Length < 16 || Regex.IsMatch(t, "\\s")) { Console.WriteLine("❌ that does not look like a token (one word, 16 or more characters); nothing saved"); return 1; }
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllBytes(path, Protect(t));
+            Console.WriteLine("✅ score token saved for this Windows user; the widget reads the scores within 5 min");
+            return 0;
+        }
+
+        // One read of the dashboard (no redirects: a sign-in page is a failure, not an answer).
+        public static Dictionary<string, DayScore> Fetch(string token)
+        {
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;   // TLS 1.2
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(Url);
+            req.Method = "GET"; req.Accept = "application/json"; req.AllowAutoRedirect = false;
+            req.Headers["Authorization"] = "Bearer " + token;
+            req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "machines-widget";
+            int status; string text;
+            try
+            {
+                using (HttpWebResponse res = (HttpWebResponse)req.GetResponse())
+                using (StreamReader r = new StreamReader(res.GetResponseStream(), Encoding.UTF8)) { status = (int)res.StatusCode; text = r.ReadToEnd(); }
+            }
+            catch (WebException we)
+            {
+                HttpWebResponse er = we.Response as HttpWebResponse;
+                if (er == null) throw new Exception(we.Status.ToString());
+                status = (int)er.StatusCode; text = "";
+            }
+            return Read(status, text);
+        }
     }
 
     // ------------------------------------------------------------------ config.json: which machines to show (live-reloaded)
@@ -1733,6 +1959,52 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             catch (Exception e) { Log.Write("usage cache not saved: " + Short(e)); }
         }
 
+        // ------------------------------------------------ today's scores (company dashboard, issue 149)
+        // Read every Scores.Minutes beside the rounds while a read token is saved; a failed read keeps the last good
+        // answer until it is Scores.StaleMinutes old, then each machine shows "–" (never 0).
+        readonly object scoreGate = new object();
+        Dictionary<string, DayScore> scoreGot;
+        DateTimeOffset? scoreAt, scoreTried;
+        bool scoreBusy;
+        string scoreErr = "";
+
+        // True while scores are set up (a token is saved); starts a read when one is due.
+        bool RefreshScores(DateTimeOffset now)
+        {
+            if (!File.Exists(Scores.TokenPath)) { lock (scoreGate) { scoreGot = null; scoreAt = null; scoreErr = ""; } return false; }
+            lock (scoreGate)
+            {
+                if (scoreBusy || (scoreTried.HasValue && now - scoreTried.Value < TimeSpan.FromMinutes(Scores.Minutes))) return true;
+                scoreBusy = true; scoreTried = now;
+            }
+            Proc.Spawn(delegate
+            {
+                Dictionary<string, DayScore> got = null; string err = "";
+                try
+                {
+                    string token = Scores.LoadToken(Scores.TokenPath);
+                    if (token.Length == 0) throw new Exception("the saved read token can't be opened; save it again");
+                    got = Scores.Fetch(token);
+                }
+                catch (Exception e) { err = Short(e); }
+                bool first;
+                lock (scoreGate)
+                {
+                    first = scoreAt == null && got != null;
+                    if (got != null) { scoreGot = got; scoreAt = DateTimeOffset.Now; }
+                    scoreErr = err; scoreBusy = false;
+                }
+                if (err.Length > 0) Log.Write("score read: " + err);
+                if (first) Wake();
+            });
+            return true;
+        }
+
+        void ApplyScores(List<Machine> ms, bool on, DateTimeOffset now)
+        {
+            lock (scoreGate) Scores.Apply(ms, on, scoreGot, scoreAt, scoreErr, now);
+        }
+
         void RefreshUsage(List<Machine> ms, DateTimeOffset now)
         {
             if (!usageLoaded) LoadUsage();
@@ -1881,6 +2153,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 if (old != null) { m.GhExit = old.GhExit; m.ClaudeIn = old.ClaudeIn; m.AuthAt = old.AuthAt; }
             }
             RefreshUsage(snap.Machines, now);
+            bool scoresOn = RefreshScores(now);
             object hb = null; string hbErr = "";
             object[] runners = null;
             List<Task> tasks = new List<Task>();
@@ -1932,6 +2205,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 }
 
             lock (usage) foreach (Machine m in snap.Machines) { UsageInfo u; if (usage.TryGetValue(m.Name, out u)) m.Usage = u; }
+            ApplyScores(snap.Machines, scoresOn, now);
             snap.OlympusOk = hb != null; snap.OlympusError = hbErr;
             if (hb != null) MergeHeartbeats(snap.Machines, hb);
             snap.CiOk = runners != null;
@@ -2531,6 +2805,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     o["dockerState"] = m.DockerState; o["containersRunning"] = m.Containers; o["dockerRunners"] = m.DockerRunners; o["dockerRunnersRunning"] = m.DockerRunnersUp;
                     o["ciRunners"] = m.CiTotal; o["ciOnline"] = m.CiOnline; o["ciBusy"] = m.CiBusy; o["ciBusyNames"] = m.CiBusyNames;
                     o["work"] = work;   // null unless the extended view is open
+                    // Today's score (issue 149): only when the scores are set up; null there means no score to show.
+                    if (m.Score != null) { o["scoreToday"] = m.Score.Value; o["scoreNote"] = m.Score.Note; }
                     if (m.UptimeDays != null)
                     {
                         List<object> days = new List<object>(); foreach (double? d in m.UptimeDays) days.Add(d.HasValue ? (object)Math.Round(d.Value * 100, 1) : null);
@@ -2595,6 +2871,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public static Color Muted(bool dark) { return dark ? Color.FromArgb(180, 186, 208) : Color.FromArgb(91, 100, 120); }
         // The alpha of a state tint that text sits on (chips, panels, problem bands): low enough for 4.5:1 text.
         public static int TextTint(bool dark) { return dark ? 24 : 30; }
+        // Text on a solid green or amber chip (the score chips): slate 900, over 9:1 on both.
+        public static readonly Color ChipInk = Color.FromArgb(15, 23, 42);
         // A chip's colour: the state's, the link blue, or neutral grey.
         public static Color ChipColor(string level, bool dark) { return level == "green" || level == "yellow" || level == "red" ? Dot(level) : level == "link" ? Link(dark) : Muted(dark); }
         // Surfaces: the card (a solid colour for the windows, a top-to-bottom gradient for the hover card), a machine tile
@@ -2806,6 +3084,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // Icon: a glyph drawn before a text row's words (Painter.Ic*); Hero and HeroLevel: the hover card title's verdict
         // line ("Helios and Ares offline"), drawn beside the title. Neither is part of the row's text.
         public string Icon = "", Hero = "", HeroLevel = "";
+        public string RightLevel = "";   // a "sess" row's right text in a state colour (a score part's lost points)
         public Row(string kind, string left, string right) { Kind = kind; Left = left ?? ""; Right = right ?? ""; Sub = ""; Level = ""; }
     }
 
@@ -2988,6 +3267,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         internal sealed class PillLayout
         {
             public float Pad, Cell; public int W, H;
+            public bool Scored;   // a third row with each machine's score for today (issue 149): the pill is 40 DIP tall
             public float[] CodeWidth, DotX, CodeX, Ends;   // DotX: each state bar's left edge; Ends: each cell's right edge
         }
 
@@ -3000,6 +3280,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // compact (the menu's Compact pill, as in the AI usage widgets): no machine codes, each cell only its state dot,
         // so the pill is about half as wide. The cell order, tint and hover per machine stay the same.
         public const float CompactCell = 16, CompactDot = 9;
+        // The pill with scores: the code centred at 9, the state bar 18.5 to 22.5, the score chip 24.5 to 36.5 (DIP).
+        public const float ScoredH = 40, ScoreChipY = 25f, ScoreChipH = 12, ScorePx = 11;
         public static PillLayout LayOut(List<Machine> ms, float scale, bool compact)
         {
             PillLayout l = new PillLayout(); int n = ms.Count;
@@ -3011,7 +3293,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 for (int i = 0; i < n; i++) { l.CodeWidth[i] = pg.MeasureString(ms[i].Code, cf, PointF.Empty, StringFormat.GenericTypographic).Width; cw = Math.Max(cw, l.CodeWidth[i]); }
             }
             l.Pad = 7 * scale; l.Cell = compact ? CompactCell * scale : Math.Max(26 * scale, cw + 11 * scale);
-            l.H = R(34 * scale); l.W = (int)Math.Ceiling(l.Pad * 2 + l.Cell * n);
+            // With the day scores set up, each cell gets a score chip under its state bar and the pill grows from 34 to
+            // 40 DIP, the shared strip's full height; the width stays the same. The compact pill stays dots only.
+            l.Scored = !compact && ms.Exists(delegate(Machine m) { return m.Score != null; });
+            l.H = R((l.Scored ? ScoredH : 34) * scale); l.W = (int)Math.Ceiling(l.Pad * 2 + l.Cell * n);
             for (int i = 0; i < n; i++)
             {
                 float x = l.Pad + i * l.Cell;
@@ -3071,12 +3356,42 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             if (i > 0) g.DrawLine(sep, x, 9 * scale, x, h - 9 * scale);
                             if (compact) { float d = CompactDot * scale; Mark(g, ms[i].Level, new RectangleF(lay.DotX[i], (h - d) / 2f, d, d), scale); continue; }
                             bool off = ms[i].Level == "red";
-                            g.DrawString(ms[i].Code, cf, off ? mb : tb, new RectangleF(x - 2 * scale, 2.5f * scale, cell + 4 * scale, 19 * scale), mid);
-                            Mark(g, ms[i].Level, new RectangleF(x + 6 * scale, 23f * scale, cell - 12 * scale, PillBarH * scale), scale);
+                            float codeY = lay.Scored ? -0.5f : 2.5f, barY = lay.Scored ? 18.5f : 23f;
+                            g.DrawString(ms[i].Code, cf, off ? mb : tb, new RectangleF(x - 2 * scale, codeY * scale, cell + 4 * scale, 19 * scale), mid);
+                            Mark(g, ms[i].Level, new RectangleF(x + 6 * scale, barY * scale, cell - 12 * scale, PillBarH * scale), scale);
+                            if (lay.Scored) ScoreChip(g, ms[i].Score, x, cell, dark, scale);
                         }
                 }
                 return b;
             }
+        }
+
+        // A cell's score for today on the pill: the number on a tint (green, amber) or in an outline (red, since red
+        // never fills a surface; "–" in grey when there is no score). Nothing when the machine has no score record.
+        static void ScoreChip(Graphics g, DayScore sc, float x, float cell, bool dark, float scale)
+        {
+            if (sc == null) return;
+            string level = Scores.Level(sc.Value), text = Scores.Text(sc.Value);
+            using (Font f = new Font("Segoe UI", ScorePx * scale, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (StringFormat mid = new StringFormat(StringFormatFlags.NoWrap | StringFormatFlags.NoClip) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                float tw = g.MeasureString(text, f, PointF.Empty, StringFormat.GenericTypographic).Width;
+                float cw = Math.Min(cell - 6 * scale, Math.Max(tw + 12 * scale, 22 * scale)), ch = ScoreChipH * scale;
+                RectangleF r = new RectangleF(x + (cell - cw) / 2, ScoreChipY * scale, cw, ch);
+                // Green and amber are solid with dark ink; red stays an outline (red never fills a surface); none is grey.
+                bool solid = level == "green" || level == "yellow";
+                if (solid) Fill(g, Palette.Dot(level), r, ch / 2);
+                else Outline(g, level == "red" ? Palette.Alpha(Palette.Dot("red"), 230) : Palette.Alpha(Palette.Muted(dark), 210), RectangleF.Inflate(r, -0.5f * scale, -0.5f * scale), ch / 2, 1f * scale);
+                using (SolidBrush b = new SolidBrush(solid ? Palette.ChipInk : Palette.Ink(level, dark))) g.DrawString(text, f, b, new RectangleF(r.X, r.Y + 0.25f * scale, r.Width, r.Height), mid);
+            }
+        }
+
+        // What the pill draws from the machines: each level and today's score, so a pill is redrawn when either changes.
+        internal static string PillKey(List<Machine> ms)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (Machine m in ms) sb.Append(m.Level[0]).Append(m.Score == null ? "" : m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "-").Append(',');
+            return sb.ToString();
         }
 
         // Where each machine's cell ends on the pill, in pixels from its left edge (the hairline between cells), the last
@@ -3639,6 +3954,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 if (m.Hb) { Row mr = new Row("meter", "", ""); mr.M = m; mr.Muted = off; rows.Add(mr); }
                 else { Row hw = new Row("text", Hardware(m), ""); hw.Muted = true; rows.Add(hw); }
                 UptimeRows(rows, m);
+                ScoreRows(rows, m, now);
 
                 UsageRows(rows, m, now);
 
@@ -3719,6 +4035,32 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public static string UptimeLevel(double share) { return share >= 0.95 ? "green" : share >= 0.80 ? "yellow" : "red"; }
 
         // The machine's Claude Code plan limits: the 5-hour and the weekly limit, each with a bar and when it resets.
+        // Today's productivity score (issue 149): the score, its weakest part and age in the header, then each of the 6
+        // parts with the points it lost. Nothing when scores are not set up; "–" and the reason when there is no score.
+        internal static void ScoreRows(List<Row> rows, Machine m, DateTimeOffset now)
+        {
+            DayScore sc = m.Score;
+            if (sc == null) return;
+            if (!sc.Value.HasValue)
+            {
+                rows.Add(new Row("sect", "Score today", "\u2013"));
+                string note = sc.Note.Length > 0 ? sc.Note : "not read yet";
+                Row n = new Row("text", char.ToUpperInvariant(note[0]) + note.Substring(1), ""); n.Muted = true; rows.Add(n);
+                return;
+            }
+            string sum = sc.Value.Value.ToString(CultureInfo.InvariantCulture) + " of 100"
+                + (sc.Weakest.Length > 0 ? " · weakest: " + sc.Weakest : "")
+                + (sc.ComputedAt.HasValue ? " · computed " + Age(Math.Max(0, (now - sc.ComputedAt.Value).TotalMinutes)) : "");
+            rows.Add(new Row("sect", "Score today", sum));
+            foreach (ScorePart p in sc.Parts)
+            {
+                string why = Scores.Reason(p);
+                Row pr = new Row("sess", p.Label + (why.Length > 0 ? " · " + why : ""), Scores.LostText(p));
+                pr.Level = Scores.PartLevel(p); pr.Muted = !p.Share.HasValue; rows.Add(pr);
+                if (pr.Level == "yellow" || pr.Level == "red") pr.RightLevel = pr.Level;
+            }
+        }
+
         static void UsageRows(List<Row> rows, Machine m, DateTimeOffset now)
         {
             UsageInfo u = m.Usage;
@@ -4416,6 +4758,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     float sx2 = left - 8 * scale - sw2;
                     if (seen.Length > 0) g.DrawString(seen, sf, mb, new RectangleF(sx2, y, sw2, rh), far);
                     float ox = ind - 2 * scale + nw + 4 * scale;
+                    if (m != null && m.Score != null)
+                    {
+                        // Today's score beside the name (issue 149): "Score 86" on a green or amber tint, a red or grey
+                        // outline for under 50 or none ("Score –", never 0).
+                        string sl = Scores.Level(m.Score.Value), stx = "Score " + Scores.Text(m.Score.Value);
+                        float bw3 = g.MeasureString(stx, usf).Width + 14 * scale, bh3 = 18 * scale;
+                        if (ox + 2 * scale + bw3 < sx2 - 6 * scale)
+                        {
+                            RectangleF sc3 = new RectangleF(ox + 2 * scale, y + (rh - bh3) / 2f, bw3, bh3);
+                            bool solid3 = sl == "green" || sl == "yellow";
+                            if (solid3) Fill(g, Palette.Dot(sl), sc3, bh3 / 2);
+                            else Outline(g, sl == "red" ? Palette.Alpha(Palette.Dot("red"), 230) : Palette.Alpha(muted, 210), RectangleF.Inflate(sc3, -0.5f * scale, -0.5f * scale), bh3 / 2, 1f * scale);
+                            using (SolidBrush sb3 = new SolidBrush(solid3 ? Palette.ChipInk : Palette.Ink(sl, dark)))
+                            using (StringFormat cen = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                                g.DrawString(stx, usf, sb3, sc3, cen);
+                            ox = sc3.Right + 6 * scale;
+                        }
+                    }
                     g.DrawString(r.Sub, sf, mb, new RectangleF(ox, y + 1 * scale, Math.Max(0, sx2 - ox - 6 * scale), rh), one);
                     break;
                 }
@@ -4685,12 +5045,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     Font font = r.Kind == "step" ? sf : f;
                     float bar = r.Kind == "step" && r.Total > 0 ? 36 * scale : 0;
                     float rw = r.Right.Length > 0 ? Math.Min((right - ind) * 0.34f, g.MeasureString(r.Right, sf).Width + 4 * scale) : 0;
-                    if (r.Kind == "sess" && r.Level.Length > 0) Dot(g, r.Level, x - 8 * scale, y + rh / 2f, 6 * scale, scale);
+                    if (r.Kind == "sess" && r.Level == "muted")
+                        Outline(g, Palette.Alpha(muted, 200), new RectangleF(x - 11 * scale, y + rh / 2f - 3 * scale, 6 * scale, 6 * scale), 3 * scale, 1f * scale);
+                    else if (r.Kind == "sess" && r.Level.Length > 0) Dot(g, r.Level, x - 8 * scale, y + rh / 2f, 6 * scale, scale);
                     // A text row with an icon (busy runners, Claude limits not read): the icon in the sub-text colour first.
                     if (r.Icon.Length > 0) { Icon(g, r.Icon, muted, new RectangleF(x - 2 * scale, y, 16 * scale, rh), 14 * scale); x += 20 * scale; }
                     string left = r.Kind == "step" && r.Right.Length > 0 ? "→ " + r.Left : r.Left;
                     g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y, right - rw - bar - x - (bar > 0 ? 8 * scale : 0), rh), one);
-                    if (rw > 0) g.DrawString(r.Right, sf, mb, new RectangleF(right - rw, y, rw, rh), far);
+                    if (rw > 0 && r.RightLevel.Length > 0)
+                        using (SolidBrush lb = new SolidBrush(Palette.Ink(r.RightLevel, dark))) g.DrawString(r.Right, sf, lb, new RectangleF(right - rw, y, rw, rh), far);
+                    else if (rw > 0) g.DrawString(r.Right, sf, mb, new RectangleF(right - rw, y, rw, rh), far);
                     if (bar > 0)
                     {
                         // The task list's progress as a green gradient bar before its "k/n done".
@@ -5430,13 +5794,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return s;
         }
 
-        string Levels() { StringBuilder sb = new StringBuilder(); foreach (Machine m in shown.Machines) sb.Append(m.Level[0]); return sb.ToString(); }
+        string Levels() { return Painter.PillKey(shown.Machines); }
 
         string Speech()
         {
             List<string> p = new List<string>();
             foreach (Machine m in shown.Machines)
-                p.Add(m.Name + " " + Rules.Word(m.Level));
+                p.Add(m.Name + " " + Rules.Word(m.Level) + (m.Score == null ? "" : ", score " + (m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "not available")));
             return "Machines: " + string.Join(", ", p.ToArray());
         }
 
@@ -6822,6 +7186,90 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     sb.Append("open on a " + area[0] + "x" + area[1] + " card: " + string.Join(" ", o1.ToArray()) + "; after closing AE and opening CH: " + string.Join(" ", o2.ToArray()) + "\n");
                 }
             }
+            // Issue 149: today's productivity score per machine (company dashboard): colours, parsing, a missing API ("–",
+            // never 0), the pill's score row, the extended view's parts and the DPAPI-saved read token.
+            {
+                List<string> lv = new List<string>();
+                foreach (int? v in new int?[] { null, 0, 49, 50, 79, 80, 100 }) lv.Add((v.HasValue ? v.Value.ToString(CultureInfo.InvariantCulture) : "none") + " => " + Scores.Text(v) + " " + Scores.Level(v));
+                sb.Append("score colours: " + string.Join(" | ", lv.ToArray()) + "\n");
+                Dictionary<string, DayScore> got = Scores.Parse(SampleScoresJson(now));
+                foreach (string id in new string[] { "zeus", "hades", "poseidon", "helios" })
+                {
+                    DayScore d = got[id]; List<string> pl = new List<string>();
+                    foreach (ScorePart p in d.Parts) pl.Add(p.Key + " " + Scores.LostText(p));
+                    sb.Append("score parse " + id + ": " + Scores.Text(d.Value) + ", weakest " + (d.Weakest.Length > 0 ? d.Weakest : "none") + ", " + string.Join(", ", pl.ToArray()) + "\n");
+                }
+                Func<int, string, string> read = delegate(int st, string body)
+                {
+                    try { Dictionary<string, DayScore> r = Scores.Read(st, body); return "ok, " + r.Count + " keys"; }
+                    catch (Exception e) { return "error: " + e.Message; }
+                };
+                sb.Append("score answers: 401 " + read(401, "") + " | 503 " + read(503, "") + " | 302 " + read(302, "") + " | HTML " + read(200, "<!DOCTYPE html><html>Sign in</html>")
+                    + " | no machines " + read(200, "{\"day\":\"2026-11-22\"}") + " | empty list " + read(200, "{\"machines\":[]}") + " | cut off " + read(200, "{\"machines\":[{\"id\":\"zeus\",") + "\n");
+                Func<List<Machine>, string> shown = delegate(List<Machine> l)
+                {
+                    List<string> o = new List<string>();
+                    foreach (Machine m in l) o.Add(m.Code + " " + (m.Score == null ? "off" : Scores.Text(m.Score.Value) + (m.Score.Note.Length > 0 ? " (" + m.Score.Note + ")" : "")));
+                    return string.Join(", ", o.ToArray());
+                };
+                List<Machine> sm = Machine.All();
+                Scores.Apply(sm, false, got, now, "", now); sb.Append("scores off (no token): " + shown(sm) + "\n");
+                Scores.Apply(sm, true, null, null, "the read token was refused (HTTP 401)", now); sb.Append("scores, API refused: " + shown(sm) + "\n");
+                Scores.Apply(sm, true, got, now.AddMinutes(-20), "HTTP 503", now); sb.Append("scores, last read 20 min ago: " + shown(sm) + "\n");
+                Scores.Apply(sm, true, got, now.AddMinutes(-14), "HTTP 503", now); sb.Append("scores, last read 14 min ago: " + shown(sm) + "\n");
+                Dictionary<string, DayScore> zero = Scores.Parse("{\"machines\":[{\"id\":\"ARES\",\"score\":0,\"parts\":[]},{\"id\":\"Box\",\"score\":120}]}");
+                Scores.Apply(sm, true, zero, now, "", now); sb.Append("scores, a real 0 and an unknown id: " + shown(sm) + ", AN colour " + Scores.Level(sm[4].Score.Value) + "\n");
+                // The pill is redrawn when only a score changes (its key carries the scores, not only the levels).
+                {
+                    List<Machine> k = Machine.All(); string k0 = Painter.PillKey(k);
+                    Scores.Apply(k, true, got, now, "", now); string k1 = Painter.PillKey(k);
+                    Scores.Apply(k, true, Scores.Parse(SampleScoresJson(now).Replace("\"score\":86", "\"score\":87")), now, "", now); string k2 = Painter.PillKey(k);
+                    sb.Append("pill redraw key changes: scores arrive " + (k0 != k1) + ", 1 score changes " + (k1 != k2) + "\n");
+                }
+                // The pill grows to the strip's 40 DIP for the score row, keeps its width, and the compact pill stays dots only.
+                Snapshot ps = Sample(); List<Machine> plain = Machine.All();
+                foreach (Machine m in plain) { m.Level = "green"; }
+                foreach (float sc in new float[] { 1f, 1.25f, 1.5f })
+                    using (Bitmap a = Painter.Pill(ps.Machines, true, sc, false)) using (Bitmap b = Painter.Pill(plain, true, sc, false))
+                    using (Bitmap c = Painter.Pill(ps.Machines, true, sc, false, true))
+                        sb.Append("score pill at " + sc.ToString(CultureInfo.InvariantCulture) + ": height " + a.Height + " (without scores " + b.Height + ", compact " + c.Height + "), fits the strip " + (a.Height <= SolarityWidgets.Strip.HeightDip * sc + 0.5f)
+                            + ", width same as without " + (a.Width == b.Width) + "\n");
+                List<Row> srows = new List<Row>();
+                foreach (Machine m in ps.Machines) { srows.Add(new Row("head", m.Name, "")); Painter.ScoreRows(srows, m, now); }
+                dump("score rows (sample)", srows);
+                foreach (Row r in srows) if (r.Kind == "sess") { sb.Append("score part levels: "); break; }
+                List<string> lvls = new List<string>(); foreach (Row r in srows) if (r.Kind == "sess") lvls.Add(r.Level + (r.Muted ? " (muted)" : ""));
+                sb.Append(string.Join(" ", lvls.ToArray()) + "\n");
+                // status.json carries the score (null = "–"), never the token.
+                string spath = Path.Combine(Path.GetTempPath(), "mw-score-test-" + Guid.NewGuid().ToString("N") + ".json");
+                try
+                {
+                    Collector.Save(ps, spath);
+                    object sj = J.Parse(File.ReadAllText(spath)); List<string> st = new List<string>();
+                    foreach (object o in J.Arr(J.Get(sj, "machines"))) { object v = J.Get(o, "scoreToday"); st.Add((J.Str(J.Get(o, "code")) ?? "") + " " + (v == null ? "null" : Convert.ToString(v, CultureInfo.InvariantCulture))); }
+                    sb.Append("status.json scoreToday: " + string.Join(", ", st.ToArray()) + "\n");
+                }
+                finally { try { File.Delete(spath); } catch { } }
+                // The read token: DPAPI round trip on a fake value, never stored in clear; a bad shape is refused; empty removes it.
+                string fake = "fake-score-token-0123456789abcdef", tpath = Path.Combine(Path.GetTempPath(), "mw-score-token-" + Guid.NewGuid().ToString("N") + ".dat");
+                try
+                {
+                    byte[] enc = Scores.Protect(fake);
+                    bool clear = Encoding.UTF8.GetString(enc).Contains(fake) || Encoding.Unicode.GetString(enc).Contains(fake);
+                    int saved = Scores.SaveToken("  " + fake + "\r\n", tpath);
+                    bool fileClear = File.ReadAllText(tpath, Encoding.UTF8).Contains(fake);
+                    string back = Scores.LoadToken(tpath);
+                    int bad = Scores.SaveToken("two words", tpath);
+                    string kept = Scores.LoadToken(tpath);
+                    int off = Scores.SaveToken("", tpath);
+                    bool left = File.Exists(tpath);
+                    File.WriteAllBytes(tpath, new byte[] { 1, 2, 3 });
+                    string broken = Scores.LoadToken(tpath);
+                    sb.Append("score token: round trip " + (Scores.Unprotect(enc) == fake) + ", clear in the blob " + clear + ", saved " + saved + ", clear in the file " + fileClear + ", loads back " + (back == fake)
+                        + ", bad shape refused " + bad + " (kept " + (kept == fake) + "), empty removes " + off + " (file left " + left + "), damaged file reads as none " + (broken.Length == 0) + "\n");
+                }
+                finally { try { File.Delete(tpath); } catch { } }
+            }
             // The footer's clock time depends on this PC's time zone.
             File.WriteAllText(outPath, Regex.Replace(sb.ToString(), "\\b\\d\\d:\\d\\d\\b", "hh:mm"), new UTF8Encoding(false));
             return 0;
@@ -7350,7 +7798,55 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             ar.ProbeOk = null; ar.HbKnown = false; ar.Hb = false; ar.ClaudeProcs = null; ar.Headless = null; ar.GhExit = null; ar.ClaudeIn = null;
             foreach (Machine m in s.Machines) Rules.Classify(m, now);
             SampleHistory(now.ToUnixTimeSeconds()).Apply(s.Machines, now.ToUnixTimeSeconds(), TimeSpan.Zero);
+            // Today's scores (issue 149): Aegis 86 green, Helm 71 amber (CI not measured), Trident 41 red, Chariot none
+            // yet and Ancile not listed, so both show "–".
+            Scores.Apply(s.Machines, true, Scores.Parse(SampleScoresJson(now)), now.AddMinutes(-3), "", now);
             return s;
+        }
+
+        // A made-up dashboard answer in the shape GET /api/scores/today sends (company dashboard, plan 3.4): each part's
+        // points are its share of what it could earn, its weight scaled up to 100 over the parts measured today.
+        internal static string SampleScoresJson(DateTimeOffset now)
+        {
+            string[] keys = { "shipped", "busy", "pace", "quality", "ci", "health" };
+            string[] labels = { "Shipped work", "Busy time", "AI pace", "Quality", "CI service", "Health" };
+            int[] w = { 30, 20, 20, 15, 10, 5 };
+            object[][] rows = {
+                new object[] { "zeus", "Aegis", new double?[] { 0.9, 0.85, 1, 0.8, 0.7, 0.6 }, new string[] { "9 of 10 planned issues closed", "work running 6.8 of 8 hours", "", "1 pull request needed a second CI run", "2 runner jobs queued over 10 min", "disk 91 % full" } },
+                new object[] { "hades", "Helm", new double?[] { 0.6, 0.95, 0.5, 0.8, null, 1 }, new string[] { "3 of 5 planned issues closed", "work running 7.6 of 8 hours", "weekly use half the pace target", "1 pull request needed a second CI run", "", "" } },
+                new object[] { "poseidon", "Trident", new double?[] { 0.2, 0.5, 0.4, 0.6, 0.5, 0.6 }, new string[] { "1 of 5 planned issues closed", "work running 4 of 8 hours", "weekly use well behind the pace target", "2 pull requests needed a second CI run", "1 runner offline for 3 h", "battery under 20 % twice" } },
+                new object[] { "helios", "Chariot", new double?[] { null, null, null, null, null, null }, new string[6] } };
+            List<object> ms = new List<object>();
+            foreach (object[] row in rows)
+            {
+                double?[] sh = (double?[])row[2]; string[] what = (string[])row[3];
+                double measured = 0; for (int i = 0; i < 6; i++) if (sh[i].HasValue) measured += w[i];
+                List<object> parts = new List<object>(); double total = 0, worst = -1; string weakest = null;
+                for (int i = 0; i < 6; i++)
+                {
+                    Dictionary<string, object> p = new Dictionary<string, object>();
+                    p["key"] = keys[i]; p["label"] = labels[i]; p["weight"] = w[i]; p["share"] = sh[i];
+                    if (sh[i].HasValue && measured > 0)
+                    {
+                        double avail = w[i] * 100.0 / measured, pts = Math.Round(avail * sh[i].Value, 1), lost = avail - pts;
+                        total += pts; p["points"] = pts;
+                        int ln = (int)Math.Round(lost, MidpointRounding.AwayFromZero);
+                        p["why"] = ln > 0 ? "Lost " + ln + " points: " + what[i] : "Full points";
+                        if (lost > worst) { worst = lost; weakest = keys[i]; }
+                    }
+                    else { p["points"] = null; p["why"] = "Not measured today"; }
+                    parts.Add(p);
+                }
+                Dictionary<string, object> m = new Dictionary<string, object>();
+                m["id"] = row[0]; m["label"] = row[1];
+                m["score"] = measured > 0 ? (object)(int)Math.Round(total, MidpointRounding.AwayFromZero) : null;
+                m["band"] = measured > 0 ? Scores.Level((int)Math.Round(total, MidpointRounding.AwayFromZero)).Replace("yellow", "amber") : "unknown";
+                m["parts"] = parts; m["weakest"] = weakest; m["computedAt"] = now.AddMinutes(-7).ToString("o");
+                ms.Add(m);
+            }
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["day"] = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); d["machines"] = ms; d["seats"] = new object[0];
+            return J.Write(d);
         }
 
         // 15 days of made-up uptime ending at the sample's noon (UTC): Zeus always up; Hades down for 6 h one night;
@@ -7387,6 +7883,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             if (args.Length == 3 && args[0] == "--test-levels") return TestLevels(args[1], args[2]);
             if (args.Length == 3 && args[0] == "--test-plan") return TestPlan(args[1], args[2]);
+            if ((args.Length == 1 || args.Length == 2) && args[0] == "--save-score-token")
+            {
+                // The day scores' read token from standard input, saved with DPAPI; the widget picks it up within 5 min.
+                // A second argument saves to that file instead (the tests, so they never touch the real token).
+                try { int rc = Scores.SaveToken(Console.In.ReadToEnd(), args.Length == 2 ? args[1] : Scores.TokenPath); Log.Write(rc == 0 ? "score token saved or removed" : "score token refused (bad shape)"); return rc; }
+                catch (Exception e) { Console.WriteLine("\u274C could not save the token: " + e.Message); return 1; }
+            }
             if (args.Length == 2 && args[0] == "--selftest")
             {
                 try { return SelfTest(args[1]); }
