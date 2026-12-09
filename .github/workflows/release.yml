@@ -24,7 +24,7 @@ jobs:
 
       - name: Find the version to release
         id: v
-        shell: powershell
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -45,17 +45,17 @@ jobs:
 
       - name: Tests
         if: steps.v.outputs.skip != 'true'
-        shell: powershell
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
 
       - name: Build the downloads
         if: steps.v.outputs.skip != 'true'
-        shell: powershell
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1 -Version '${{ steps.v.outputs.version }}'
 
       - name: Publish the release
         if: steps.v.outputs.skip != 'true'
-        shell: powershell
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
