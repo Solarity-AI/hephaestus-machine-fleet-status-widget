@@ -5,6 +5,8 @@
 # An update is safe: the new exe is built next to the installed one and must pass its self-test (--selftest) before
 # it replaces it; the installed exe is kept as MachinesWidget.old.exe until the new one runs and reports in, and is
 # put back and restarted when it does not (tools/install-swap.ps1).
+# Last, it turns on the daily 00:00 release check (widget-release-update.ps1, task "Machines Widget release update"),
+# which installs a newer GitHub release the same way; a failure there is a note, never a failed install.
 # Run:  powershell -ExecutionPolicy Bypass -File install.ps1
 $ErrorActionPreference = 'Stop'
 
@@ -22,6 +24,7 @@ $exe = Join-Path $dir 'MachinesWidget.exe'
 $new = Join-Path $dir 'MachinesWidget.new.exe'
 $report = Join-Path $dir 'selftest.txt'
 . (Join-Path $PSScriptRoot 'tools\install-swap.ps1')
+. (Join-Path $PSScriptRoot 'tools\release-update.ps1')
 New-Item -ItemType Directory -Force $dir | Out-Null
 
 # Stop a running copy so the exe can be replaced; a reinstall also ends "Close until the next sign-in".
@@ -77,6 +80,9 @@ Write-Step 'OK' "Installed $exe" 'Green'
 
 # The widget's Uninstall menu item runs this copy (the repo folder may be gone or moved).
 Copy-Item (Join-Path $PSScriptRoot 'uninstall.ps1') (Join-Path $dir 'uninstall.ps1') -Force
+# ...and turns the release check off with this copy of the updater.
+$updater = Join-Path $PSScriptRoot 'widget-release-update.ps1'
+if (Test-Path -LiteralPath $updater) { Copy-Item $updater (Join-Path $dir 'widget-release-update.ps1') -Force }
 
 $task = 'Machines Widget'
 $user = "$env:USERDOMAIN\$env:USERNAME"
@@ -110,3 +116,12 @@ Remove-OldExe $exe
 Write-Step 'OK' 'The widget is running; its first check takes up to 30 seconds' 'Green'
 Write-Host "   State: $(Join-Path $dir 'status.json')"
 Write-Host "   Log:   $(Join-Path $dir 'widget.log')"
+
+# 4. The daily 00:00 release check, only after a good install. A failure is a note: the widget is installed.
+if (Test-AppDataRedirected) {
+    Write-Step '!' 'Daily release check not turned on: this shell runs inside an app sandbox. Run Install Machines Widget.cmd from Explorer once to turn it on.' 'Yellow'
+} else {
+    $ru = Register-ReleaseUpdate -Updater $updater -SourceDir $PSScriptRoot
+    if ($ru.Ok) { Write-Step 'OK' "Daily release check at 00:00 is on (task '$ReleaseUpdateTask')" 'Green' }
+    else { Write-Step '!' ('Daily release check not turned on (exit {0}, {1} tries): {2}' -f $ru.Code, $ru.Tries, $ru.Why) 'Yellow' }
+}

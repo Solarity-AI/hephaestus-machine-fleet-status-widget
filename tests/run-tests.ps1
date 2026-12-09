@@ -206,6 +206,52 @@ if (Test-Section 'install') {
     # A failed install names where to look: the rollback prints the log's path before it stops.
     $undo = [regex]::Match($text, '(?s)function Undo-Install.*?\n\}').Value
     Write-Result ($undo -match "widget\.log" -and $undo.IndexOf('widget.log') -lt $undo.IndexOf('throw')) 'a rolled-back install points to widget.log' ''
+    # The daily release check is turned on last, after the new version runs, and a failure there never stops it.
+    $iOld = $text.IndexOf('Remove-OldExe $exe'); $iRu = $text.IndexOf('Register-ReleaseUpdate -Updater')
+    Write-Result ($iOld -gt 0 -and $iRu -gt $iOld -and $text.Substring($iRu) -notmatch 'throw|Undo-Install') 'install.ps1 turns on the release check only after a good install, and never fails on it' "(reported in $iOld, release check $iRu)"
+
+    Write-Host ''
+    Write-Host 'Daily release check (widget-release-update.ps1)' -ForegroundColor Cyan
+    . (Join-Path $root 'tools\release-update.ps1')
+    # Stub updaters stand in for widget-release-update.ps1: each run adds a line to tries.txt; a "locked" stub fails
+    # with an IOException the first $failFor times, the way a file held right after an install does.
+    $ruDir = Join-Path $tmp 'release-update'; New-Item -ItemType Directory -Force $ruDir | Out-Null
+    function New-StubUpdater([string]$Name, [int]$FailFor, [string]$Message) {
+        $path = Join-Path $ruDir "$Name.ps1"; $count = Join-Path $ruDir "$Name.tries.txt"
+        Remove-Item -LiteralPath $count -Force -ErrorAction SilentlyContinue
+        $body = @"
+param([switch]`$Register, [string]`$Widget, [string]`$Repo, [string]`$Asset, [string]`$Installer, [string]`$SourceDir)
+Add-Content -LiteralPath '$count' -Value "`$Widget|`$Repo|`$Asset|`$Installer"
+if (@(Get-Content -LiteralPath '$count').Count -le $FailFor) { [Console]::Error.WriteLine('$Message'); exit 1 }
+exit 0
+"@
+        Set-Content -LiteralPath $path -Value $body -Encoding ASCII
+        return $path
+    }
+    function Get-StubTries([string]$Name) { $c = Join-Path $ruDir "$Name.tries.txt"; if (Test-Path $c) { @(Get-Content -LiteralPath $c) } else { @() } }
+    $savedModulePath = $env:PSModulePath
+    $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+    try {
+        $r = Register-ReleaseUpdate -Updater (New-StubUpdater 'ok' 0 '') -SourceDir $root -PauseMs 10
+        $args0 = @(Get-StubTries 'ok')
+        Write-Result ($r.Ok -and $r.Tries -eq 1) 'a working updater registers on the first try' "(ok $($r.Ok), tries $($r.Tries), why '$($r.Why)')"
+        Write-Result ($args0.Count -eq 1 -and $args0[0] -eq 'Machines Widget|Solarity-AI/machine-fleet-status-widget|machines-widget.zip|install.ps1') 'it registers this repo, its zip and install.ps1' "(got '$($args0 -join ' / ')')"
+        $r = Register-ReleaseUpdate -Updater (New-StubUpdater 'locked1' 1 'System.IO.IOException: The process cannot access the file') -SourceDir $root -PauseMs 10
+        Write-Result ($r.Ok -and $r.Tries -eq 2) 'a file locked once (IOException) is retried and then registers' "(ok $($r.Ok), tries $($r.Tries))"
+        $r = $null; $threw = $false
+        try { $r = Register-ReleaseUpdate -Updater (New-StubUpdater 'locked' 99 'System.IO.IOException: locked for good') -SourceDir $root -PauseMs 10 } catch { $threw = $true }
+        Write-Result (-not $threw -and -not $r.Ok -and $r.Tries -eq 3 -and $r.Why -match 'IOException') 'a file that stays locked gives up after 3 tries with the reason, without throwing' "(threw $threw, tries $($r.Tries), why '$($r.Why)')"
+        $r = Register-ReleaseUpdate -Updater (New-StubUpdater 'broken' 99 'some other failure') -SourceDir $root -PauseMs 10
+        Write-Result (-not $r.Ok -and $r.Tries -eq 1 -and $r.Why -eq 'some other failure') 'any other failure is not retried and is reported' "(tries $($r.Tries), why '$($r.Why)')"
+        $r = Register-ReleaseUpdate -Updater (Join-Path $ruDir 'missing.ps1') -SourceDir $root
+        Write-Result (-not $r.Ok -and $r.Why -match 'missing') 'a missing updater is a note' "(why '$($r.Why)')"
+    } finally { $env:PSModulePath = $savedModulePath }
+    # The uninstaller turns the release check off (its task and folder) before it removes the widget's folder.
+    $un = [IO.File]::ReadAllText((Join-Path $root 'uninstall.ps1'))
+    $iUnreg = $un.IndexOf('-Unregister -Widget'); $iTask = $un.IndexOf("'Machines Widget release update'"); $iRm = $un.IndexOf('Remove-Item $dir')
+    Write-Result ($iUnreg -gt 0 -and $iTask -gt 0 -and $iRm -gt $iUnreg -and $iRm -gt $iTask) 'uninstall.ps1 removes the release check before the widget folder' "(unregister $iUnreg, task $iTask, remove $iRm)"
+    $errs = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($un, [ref]$null, [ref]$errs)
+    Write-Result ($errs.Count -eq 0) 'uninstall.ps1 parses' (($errs | ForEach-Object { $_.Message }) -join ' | ')
 }
 
 if (Test-Section 'package') {
@@ -226,7 +272,7 @@ if (Test-Section 'package') {
     if (Test-Path $zipPath) {
         $z = [IO.Compression.ZipFile]::OpenRead($zipPath)
         try { $names = @($z.Entries | ForEach-Object { $_.FullName }) } finally { $z.Dispose() }
-        foreach ($n in 'src/MachinesWidget.cs', 'src/WidgetStrip.cs', 'install.ps1', 'uninstall.ps1', 'tools/install-swap.ps1', 'Install Machines Widget.cmd', 'README.md', 'CHANGELOG.md', 'LICENSE') {
+        foreach ($n in 'src/MachinesWidget.cs', 'src/WidgetStrip.cs', 'install.ps1', 'uninstall.ps1', 'tools/install-swap.ps1', 'tools/release-update.ps1', 'widget-release-update.ps1', 'Install Machines Widget.cmd', 'README.md', 'CHANGELOG.md', 'LICENSE') {
             Write-Result ($names -contains $n) "zip holds $n" ''
         }
         Write-Result (-not ($names | Where-Object { $_ -match '\.(exe|pdb)$' -or $_ -like 'tests/*' })) 'zip holds no exe, pdb or tests' ''
@@ -237,6 +283,29 @@ if (Test-Section 'package') {
         $notesPath = Join-Path $dist 'release-notes.md'
         $notes = $(if (Test-Path -LiteralPath $notesPath) { [IO.File]::ReadAllText($notesPath) } else { '' })
         Write-Result ($notes -match 'Get-FileHash' -and $notes -notmatch '(?m)^## ') 'release-notes.md holds 1 version and the checksum step' ''
+        # The real updater, on the unzipped release as the nightly run sees it: -Register (as install.ps1 runs it)
+        # records the widget's version, which must be Program.Version (the release tag), and -Unregister removes it.
+        # No Task Scheduler change and no network: SOLARITY_WIDGET_UPDATE_NO_TASK and a scratch home.
+        $unz = Join-Path $out 'dist-unzipped'
+        if (Test-Path $unz) { Remove-Item -LiteralPath $unz -Recurse -Force }
+        [IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $unz)
+        $ruHome = Join-Path $out 'widget-updates'
+        if (Test-Path $ruHome) { Remove-Item -LiteralPath $ruHome -Recurse -Force }
+        $progVer = [regex]::Match([IO.File]::ReadAllText((Join-Path $root 'src\MachinesWidget.cs')), 'public const string Version = "([0-9.]+)";').Groups[1].Value
+        $saved = @($env:SOLARITY_WIDGET_UPDATE_HOME, $env:SOLARITY_WIDGET_UPDATE_NO_TASK, $env:PSModulePath)
+        $env:SOLARITY_WIDGET_UPDATE_HOME = $ruHome; $env:SOLARITY_WIDGET_UPDATE_NO_TASK = '1'
+        $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+        try {
+            . (Join-Path $unz 'tools\release-update.ps1')
+            $r = Register-ReleaseUpdate -Updater (Join-Path $unz 'widget-release-update.ps1') -SourceDir $unz
+            $cfgPath = Join-Path $ruHome 'machines-widget\config.json'
+            $cfg = $(if (Test-Path $cfgPath) { Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null })
+            Write-Result ($r.Ok -and $cfg -and $cfg.repo -eq 'Solarity-AI/machine-fleet-status-widget' -and $cfg.asset -eq 'machines-widget.zip' -and $cfg.installer -eq 'install.ps1' -and (Test-Path (Join-Path $unz $cfg.installer))) 'the zipped updater registers this repo, its zip and an installer the zip holds' "(ok $($r.Ok), why '$($r.Why)', config $($cfg | ConvertTo-Json -Compress))"
+            Write-Result ($cfg -and $cfg.version -eq $progVer) "the version the updater reads from the release is Program.Version ($progVer)" "(got '$($cfg.version)')"
+            Write-Result (Test-Path (Join-Path $ruHome 'machines-widget\widget-release-update.ps1')) 'the updater keeps its own copy for the nightly task' ''
+            $null = & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $unz 'widget-release-update.ps1') -Unregister -Widget 'Machines Widget' 2>&1
+            Write-Result ($LASTEXITCODE -eq 0 -and -not (Test-Path (Join-Path $ruHome 'machines-widget'))) 'the updater -Unregister (run by uninstall.ps1) removes it' "(exit $LASTEXITCODE)"
+        } finally { $env:SOLARITY_WIDGET_UPDATE_HOME, $env:SOLARITY_WIDGET_UPDATE_NO_TASK, $env:PSModulePath = $saved }
     } else { Write-Result $false 'machines-widget.zip written' '' }
 }
 

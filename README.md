@@ -183,8 +183,15 @@ An update is safe: the new build is made next to the installed one and must pass
 kept as `MachinesWidget.old.exe` until the new one starts and reports in within 90 s; if it does not, the previous
 version is put back and restarted.
 
+Release updates: after a good install, the installer turns on a daily check at 00:00 (the per-user task "Machines
+Widget release update", run by `widget-release-update.ps1`, the same file in every Solarity widget). It asks GitHub for
+this repo's latest release and, only when it is newer than the installed version, downloads `machines-widget.zip`,
+checks it against `SHA256SUMS.txt` and runs its `install.ps1`, which keeps your settings. A PC that was off or asleep
+at 00:00 checks at the next sign-in or wake. Log: `%LOCALAPPDATA%\Solarity\widget-updates\machines-widget\update.log`.
+The uninstaller turns it off.
+
 A release download is built with `powershell -ExecutionPolicy Bypass -File tools\package.ps1`: `dist\machines-widget.zip`
-(source, installer, README, CHANGELOG, LICENSE), `dist\SHA256SUMS.txt` and `dist\release-notes.md`. It checks that
+(source, installer, release updater, README, CHANGELOG, LICENSE), `dist\SHA256SUMS.txt` and `dist\release-notes.md`. It checks that
 `Program.Version` matches the newest CHANGELOG heading. Check a download with `Get-FileHash .\machines-widget.zip`.
 
 ## Uninstall
