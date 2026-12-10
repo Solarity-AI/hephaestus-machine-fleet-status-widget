@@ -8,7 +8,9 @@ One section while you work (about 10 s): add `-Only <section>` (`plan`, `levels`
 `install`, `package`, `agents`; several as `-Only plan,ux`). It ends `Section(s) … passed (not the full run)`, which
 is not PR proof.
 
-A Windows taskbar pill that shows the state of the owner's 4 computers (working, idle, offline) by running ssh checks.
+A Windows taskbar pill that shows the state of the computers listed in the user's `config.json` (working, idle,
+offline) by running ssh checks. The repo is public: no real machine name, seat, ssh alias, runner, address or person
+may be in it; samples, tests and screenshots use the made-up fleet in `SampleConfigJson`.
 What it shows and why is in [README.md](README.md).
 
 ## Build and layout
@@ -22,15 +24,16 @@ What it shows and why is in [README.md](README.md).
     probe output and the Olympus heartbeats; `Proc`: child processes with timeouts, never with a console window.
   - `SessionParser`, `Plan`, `Prompts`: reading a Claude Code transcript (task step, last prompt); `WorkInfo`,
     `UsageInfo`: the extended view's work-hours runs and Claude usage; `Scores`, `DayScore`: today's 0–100 score per
-    machine from the company dashboard (`--save-score-token`, the DPAPI read token, the pill chip and the 6 parts).
-  - `MachineConfig`: the machine list from `config.json` (live-reloaded; the built-in 4 when there is none;
-    `Machine.Retired()` keeps retired Helm's values for a config entry); `UptimeHistory`: `history.json` and the 15-day uptime bars.
+    machine from the company dashboard (`--save-score-token`, the DPAPI read token, the pill's value row and the 6 parts).
+  - `MachineConfig`: the machine list, runner sources and scores address from `config.json` (live-reloaded; this PC
+    alone when there is none; nothing built in); `UptimeHistory`: `history.json` and the 15-day uptime bars.
   - `Painter`, `Palette`: drawing the pill, card, menu and extended view, and their colours; `Widget`: the window,
     hover, menu and timers; `DetailsForm`: the extended view window; `AllMachinesForm` and `MachineFilter`: the Show
     all machines list.
   - `Settings`: `settings.txt`; `OfflineAlerts` and `Toast`: the offline notifications and their snooze;
     `StartupTask`: the Start with Windows scheduled task; `HangGuard`: restarts a hung widget; `Log`: `widget.log`.
-  - `Program`: `Main`, `Program.Version`, the test modes and `Sample()` data.
+  - `Program`: `Main`, `Program.Version`, the test modes, `SampleConfig()` (the made-up fleet every test mode uses)
+    and `Sample()` data.
 - `src/WidgetStrip.cs`: shared with `Solarity-AI/pantheon-ai-weekly-usage-widgets` (`shared/WidgetStrip.cs`); keep every copy
   identical, so change it there first, then copy it here whole (`.claude/settings.json` denies editing it in place).
 - `tests/run-tests.ps1`: builds a test copy into `tests/out` and runs the test modes (`--test-plan`, `--test-levels`,
@@ -77,7 +80,8 @@ What it shows and why is in [README.md](README.md).
 
 - Line endings follow `.gitattributes`: CRLF for `.cs`, `.ps1`, `.cmd`; LF for `.jsonl` and `.expected`.
 - Never commit `tests\out\`, `dist\`, `*.exe` or `*.pdb` (all in `.gitignore`).
-- Fixtures are synthetic: no real host names, IPs, user names or credentials.
+- Fixtures are synthetic: no real host names, machine names, IPs, user names or credentials. The pill matches the
+  System Stats widget's size (`Painter.PillH`, `PillLabelPx`, `PillValuePx`, `PillBarH`; the self-test checks them).
 - Agents never ssh to the real machines and never run the installed widget against them; use the test modes.
   `--render`, `--render-focus` and `--render-details` are live modes, not test modes: they ssh to every machine and
   call Olympus with the owner's token. Agents never run them (`.claude/settings.json` denies them); `--render-sample`

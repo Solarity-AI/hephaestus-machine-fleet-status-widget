@@ -158,7 +158,7 @@ if (Test-Section 'render') {
         Write-Result (Test-Path (Join-Path $dir "$n.png")) "$n.png written" ''
     }
     # Wave 3: the all-machines window (drawn while transparent and off screen) must show its rows, not a blank frame;
-    # a 3-machine config.json gives a narrower pill than the built-in 5.
+    # a 3-machine config.json gives a narrower pill than the sample 4.
     Add-Type -AssemblyName System.Drawing
     foreach ($n in 'all-machines', 'all-machines-filtered') {
         $f = Join-Path $dir "$n.png"

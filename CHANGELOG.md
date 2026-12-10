@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Helm (formerly Hades) is retired: the pill, card, extended view, all-machines list and scores show the 4 machines left (Aegis, Trident, Chariot, Ancile), with no Helm row or "–" score. A `config.json` that lists Helm or Hades still shows it, and Helm's old uptime rows in `history.json` are ignored.
+- The pill is the System Stats widget's size: 34 DIP tall (38 px at 110 %, was 44 px), its fonts, padding and 2.6 DIP bar. Each cell shows the machine's full name instead of its 2-letter code, today's score under it in the score's colour, and the state bar; cells are only as wide as their name or score. Offline is now a dashed bar.
+- No machine is built in any more: names, ssh aliases, seats, former names, badge marks, runner prefixes, the GitHub runner lists (`runnerSources`) and the scores address (`scoresUrl`) come only from your `config.json`. With no `config.json` the widget shows this PC alone. A machine taken out of `config.json` is no longer shown, and its old uptime rows are ignored.
+- A reset time's zone label is dropped when it is this PC's own zone (was 1 fixed zone).
 
 ## 1.5.0 (2026-12-09)
 
@@ -18,7 +20,7 @@
 
 - Release updates: after a good install, the widget checks GitHub every day at 00:00 (task "Machines Widget release update") and installs a newer release by itself, checksum-checked, keeping your settings; the uninstaller turns this off. A check that cannot be turned on is a note, never a failed install.
 - Today's score: with a dashboard read token saved (`--save-score-token`), the pill shows each machine's 0–100 productivity score for today as a coloured chip under its code (80+ green, 50–79 amber, under 50 red), the card's tile head shows it too, and Show more details lists the 6 parts with the points each lost. A missing or old score shows "–", never 0.
-- Machines have their new names (Aegis, Helm, Trident, Chariot, Ancile; codes AE, HM, TR, CH, AN), and heartbeats sent under either name count again, so the false "heartbeat is N min old" and Docker "unknown" lines are gone; a late heartbeat is now 1 small badge in the tile's head. The card packs tiles with 16 px gaps and no holes, shows closed tiles (verdict plus 2 to 4 numbers, click to open) and offline machines on 1 line, adds each machine's pool job, weekly pace and seat, and takes Docker from the ssh probe when Olympus has none. On a big screen the spare room goes to richer tiles (last prompt, runs, containers, uptime, Claude usage) and larger text instead of empty space.
+- Machines have their new names, and heartbeats sent under either name count again, so the false "heartbeat is N min old" and Docker "unknown" lines are gone; a late heartbeat is now 1 small badge in the tile's head. The card packs tiles with 16 px gaps and no holes, shows closed tiles (verdict plus 2 to 4 numbers, click to open) and offline machines on 1 line, adds each machine's pool job, weekly pace and seat, and takes Docker from the ssh probe when Olympus has none. On a big screen the spare room goes to richer tiles (last prompt, runs, containers, uptime, Claude usage) and larger text instead of empty space.
 
 ## 1.2.0 (2026-12-08)
 
@@ -73,7 +75,7 @@
 
 First release, Windows 10 and 11.
 
-- Taskbar pill with the 5 machines (Zeus, Hades, Poseidon, Helios, Ares), each in 1 of 3 states: working, idle, offline.
+- Taskbar pill with 1 cell per machine, each in 1 of 3 states: working, idle, offline.
 - Hover card per machine: hardware, Claude Code sessions with their current task step, GitHub and Claude sign-in, Docker and CI runners.
 - Show more details: all work on every machine, with Claude Code 5-hour and weekly usage and the Claude account.
 - Sits in the shared widget strip at the top of the screen; right-click menu with a terminal per machine, Refresh now, Open Olympus Machines, Open the log, Reset position and Close until the next sign-in.

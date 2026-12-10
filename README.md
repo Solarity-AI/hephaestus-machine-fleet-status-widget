@@ -1,22 +1,26 @@
 # Machines widget
 
-A narrow taskbar pill on Aegis (Windows 11) that shows the state of the owner's 4 computers at a glance, and what each
-one is doing. Click a machine on it for a card with that machine's details.
+A narrow taskbar pill (Windows 11) that shows the state of your computers at a glance, and what each one is doing.
+Click a machine on it for a card with that machine's details. The machines come from your own `config.json`: nothing
+about a real machine is built in.
 
 ![The card, drawn by --render-sample from fixed sample data](docs/card.png)
 
 ```
-( ZE | HA | PO | HE | AR )
-  ▬▬   ▬▬   ▬▬   ▭▭   ▭▭
+( ATLAS | IRIS | SELENE | NYX )
+    89  |  40  |   –    |  –
+  ▬▬▬▬  | ▬▬▬  | ╍╍╍╍╍  | ╍╍╍
 ```
 
-A capsule like the HW Widget pill, with one cell per machine: its code over a state bar, the cell softly tinted by
-the state.
+A capsule the size of the System Stats (HW) widget's pill: 34 DIP tall, 8 DIP side padding, its fonts and its 2.6 DIP
+bar. Each cell is 1 machine: its full name in caps (HW's 8.6 px label), today's score (HW's 13 px value, in the
+score's colour; "–" when there is none) and its state bar, the cell softly tinted by the state. A cell is only as wide
+as its name or score. Without scores the name takes the value row.
 
 ## Colours
 
 Each machine has exactly 3 states. The shape repeats the colour, so the state reads even where the colour is hard to
-see: working is solid with a soft glow, idle is solid, offline is a hollow outline (and its code is dimmed).
+see: working is solid with a soft glow, idle is solid, offline is dashed (and its name is dimmed).
 
 | Colour | State | Meaning |
 | --- | --- | --- |
@@ -24,11 +28,11 @@ see: working is solid with a soft glow, idle is solid, offline is a hollow outli
 | yellow | idle | reachable, with no such work |
 | red | offline | ssh fails, the check did not answer within the 45 s round, or it has not been checked yet |
 
-Aegis is this PC, so it is never red. The desktop app's own Claude Code processes run without `-p`, so an open but
+The `local` machine is this PC, so it is never red. The desktop app's own Claude Code processes run without `-p`, so an open but
 idle desktop session stays yellow. Problems (gh or Claude Code signed out, a heartbeat more than 6 min old, a disk or
 memory at 90 % or more, battery under 30 % off AC) are listed in the card but do not change the colour. Busy GitHub
 Actions runners are shown in the card and do not count as working.
-On the Mac (Chariot) the memory rule uses macOS's own free-memory level (`kern.memorystatus_level`), because the
+On a Mac the memory rule uses macOS's own free-memory level (`kern.memorystatus_level`), because the
 heartbeat counts the file cache as used memory.
 
 ## The card
@@ -41,8 +45,8 @@ Click the pill again, or anywhere outside the card, to close it.
 A title row with the count per state and a strip with one segment per machine, then one tile per machine, with a rail
 in its state colour (an offline tile's stale numbers are dimmed):
 
-- a monogram badge (Aegis a thunderbolt, Trident a trident, Chariot a sun, Ancile a sword) tinted by the
-  state, name, OS, battery or AC, uptime, when Olympus last heard from it ("seen 2 min ago") and the state as a chip
+- a badge with the mark `config.json` names (`icon`: `bolt`, `visor`, `prongs`, `sun` or `sword`; else the name's
+  first letter) tinted by the state, name, OS, battery or AC, uptime, when Olympus last heard from it ("seen 2 min ago") and the state as a chip
 - any problem in plain words, as a tinted callout (shown for every machine, in focus or not)
 - CPU, RAM and disk as small meters (a meter turns yellow at the 90 % problem level for RAM and disks)
 - Claude Code: signed in or out, the number of active sessions, of running `claude -p` runs and of `claude` processes
@@ -53,10 +57,9 @@ in its state colour (an offline tile's stale numbers are dimmed):
 - compute pool: the job it runs (repo#issue or idle), its weekly pace against the target and its seat
 - a stale or missing heartbeat as 1 small badge in the head
 
-Machines were renamed on 2026-12-08: Zeus is Aegis (AE), Poseidon is Trident (TR), Helios is Chariot (CH) and Ares is
-Ancile (AN). Their ssh aliases, runner names and pool seats keep the old words, and heartbeats, history and alerts under
-either name count for the same machine. Helm (formerly Hades) was retired on 2026-12-10 and is no longer built in; a
-`config.json` entry naming Helm or Hades still shows it, and its old uptime rows are ignored until they age out.
+A machine renamed in `config.json` keeps its past: list the old name under `former`, and heartbeats, history and
+alerts under either name count for the same machine. A machine taken out of `config.json` is no longer shown; its old
+uptime rows are ignored until they age out.
 
 Each tile is closed (its verdict and 2 to 4 numbers) or open (everything); click a tile to switch it. The card opens as
 many as fit, working machines first, and an offline machine takes 1 line.
@@ -112,32 +115,38 @@ machines"), updates with every round, and keeps the search, filters and sort in 
 
 ## config.json: which machines to show
 
-With no `config.json` in `%USERPROFILE%\.local\state\machines-widget` the widget shows the built-in 4 machines.
-**Edit config** (right-click menu) creates it from the example (also written there as `config.example.json`) and
-opens it:
+No machine is built in: this repo is public, so every machine name, ssh alias, seat, runner name and address comes
+only from `config.json` in `%USERPROFILE%\.local\state\machines-widget`. With no `config.json` the widget shows this
+PC alone, under its Windows name. **Edit config** (right-click menu) creates it from the example (also written there as
+`config.example.json`, a made-up fleet) and opens it:
 
 ```json
 {
   "machines": [
-    { "name": "Aegis", "code": "AE", "kind": "local", "os": "Windows 11 Home", "runners": [] },
+    { "name": "Atlas", "code": "AT", "kind": "local", "os": "Windows 11 Home", "seat": "kronos", "former": ["Kronos"], "icon": "bolt", "runners": ["atlas-", "build-pc-"] },
     { "name": "Build box", "ssh": "build-box", "kind": "unix", "os": "Ubuntu 24.04" }
-  ]
+  ],
+  "runnerSources": ["orgs/example-org", "repos/example-org/demo-app"],
+  "scoresUrl": "https://dashboard.example.com/api/scores/today"
 }
 ```
 
-Each machine needs a `name` (up to 20 characters) and, unless `kind` is `local` (this PC, at most 1), an `ssh` host
-alias. `code` (1 to 3 letters or digits) defaults to the first 2 letters, `kind` (`local`, `win` or `unix`) to
-`unix`, and a built-in name keeps its built-in values for any key left out. 1 to 8 machines fit the pill. The widget
+Each machine needs a `name` (up to 20 characters, shown in full on the pill) and, unless `kind` is `local` (this PC,
+at most 1), an `ssh` host alias. `code` (1 to 3 letters or digits, used in the log) defaults to the first 2 letters,
+`kind` (`local`, `win` or `unix`) to `unix`. `seat` is the compute-pool seat (the dashboard's id for its score),
+`former` the names it had before, `icon` its badge mark and `runners` the name prefixes of its GitHub and Docker
+runners. `runnerSources` lists the GitHub runner lists to read (`orgs/<org>` or `repos/<owner>/<repo>`) and
+`scoresUrl` the dashboard's day-score address; leave either out to skip it. 1 to 8 machines fit the pill. The widget
 checks the file every 5 s and before each round and uses a saved change at once. A file it cannot read or parse keeps
 the last good list and shows the reason in the card, for example "config.json: … (still using the last good config)".
 
 Right-click the pill or the card for: Open a terminal on <machine> (on that machine's cell, or the card showing it;
-Windows Terminal running `ssh <alias>`, not on Aegis), Show more details, Show all machines, Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log, Edit config, Open the data folder,
+Windows Terminal running `ssh <alias>`, not on this PC), Show more details, Show all machines, Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log, Edit config, Open the data folder,
 Reset position, Start with Windows (on or off: the scheduled task that starts the widget at sign-in and every 5 minutes), About (shows the version), Uninstall (asks first, then runs the installed uninstall.ps1), Close until the next sign-in. Refresh every sets how often the machines are checked: 1, 2, 5 or 10 minutes (1 minute by default; saved in settings.txt). Drag the pill to move it; Reset position puts it back to the left of
 the other taskbar pills.
 
 Offline alerts: when a machine's checks have failed for 10 minutes (Alerts sets 5, 10, 15 or 30), Windows shows a
-notification ("Chariot is offline", or "2 machines are offline"), once per outage. A machine that was never checked
+notification ("Selene is offline", or "2 machines are offline"), once per outage. A machine that was never checked
 and this PC never alert. **Alerts** turns them off and on and has **Send a test alert**; **Snooze alerts** holds them
 for 1 hour or until tomorrow morning (the menu then says "Snoozed until …" and has Resume alerts now, and the card
 says "Alerts snoozed until …"). **Compact pill** shows only the state dots. **Show on every taskbar** (on by default)
@@ -150,11 +159,10 @@ Collected inside the widget on a background thread every 60 seconds (or the Refr
 ever appears. The widget runs at normal priority (Task Scheduler's default is below normal, which under full CPU load
 held each probe's start up by 5 to 35 seconds):
 
-1. **Olympus heartbeats** (hardware, Docker): the `olympus_machines` MCP tool at
-   `https://olympus-pantheon.up.railway.app/api/mcp`, with the Bearer header Claude Code already keeps in
-   `~/.claude.json` (`mcpServers.olympus`). The token stays in memory; it is never logged or written.
+1. **Olympus heartbeats** (hardware, Docker): the `olympus_machines` MCP tool at the address and with the Bearer
+   header Claude Code already keeps in `~/.claude.json` (`mcpServers.olympus`). The token stays in memory; it is never logged or written.
 2. **Claude Code activity**: a read-only probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on
-   Trident, Chariot and Ancile, and a local scan on Aegis. It reads `~/.claude/projects/*/*.jsonl` files that changed in
+   every other machine, and a local scan on this PC. It reads `~/.claude/projects/*/*.jsonl` files that changed in
    the last 15 minutes (subagent files count too) and sends back only the title, working folder, plan lines and a few user lines (for the last prompt, masked by the widget), plus
    the number of running `claude` processes whose arguments include `-p` or `--print`.
    Windows machines get the whole probe inside `powershell -EncodedCommand` (never on stdin: Windows OpenSSH
@@ -162,18 +170,18 @@ held each probe's start up by 5 to 35 seconds):
    stdin through `sh -s`.
 3. **Sign-in state** every 10 minutes per machine (and on Refresh now): `gh auth status -h github.com` (exit 0 = signed
    in) and `claude auth status` (`loggedIn`).
-4. **GitHub runners**: `gh api` on Aegis for the Solarity-AI org runners and the Marketing-Max-Engineering and
-   olympus-console repo runners, mapped to machines by name prefix. Skipped silently when it fails.
-5. **Today's score** (optional) every 5 minutes: `GET https://dashboard.solarityai.com/api/scores/today` from the
-   company dashboard, matched to each machine by its seat (zeus, poseidon, helios, ares). See
+4. **GitHub runners**: `gh api` on this PC for the runner lists `config.json` names (`runnerSources`), mapped to
+   machines by name prefix. Skipped silently when it fails or none are listed.
+5. **Today's score** (optional) every 5 minutes: `GET` the `scoresUrl` from `config.json` (the company dashboard),
+   matched to each machine by its `seat`, else its name. See
    [Today's score](#todays-score).
 
 The probe writes nothing on the remote machines.
 
 ## Today's score
 
-Once a read token is saved, the pill gets a second row: each machine's 0–100 productivity score for today, as a small
-chip under its state bar (80 and up green, 50–79 amber, under 50 red outline), and the card's tile head shows
+Once a read token is saved, the pill's value row shows each machine's 0–100 productivity score for today, under its
+name and over its state bar, in the score's colour (80 and up green, 50–79 amber, under 50 red), and the card's tile head shows
 "Score N". Show more details lists the 6 parts (shipped work, busy time, AI pace, quality, CI service, health) with
 the points each lost and why. A machine the dashboard has no score for, a refused token, a failed read or a score
 older than 15 minutes shows "–", never 0; the reason is in the extended view and `widget.log`.
@@ -185,7 +193,7 @@ in `score-token.dat` and never logged:
 node ~/.local/bin/read-secret.mjs | & "$env:USERPROFILE\.local\state\machines-widget\MachinesWidget.exe" --save-score-token
 ```
 
-An empty input removes the token, and the pill goes back to 1 row. Without a token the widget never calls the
+An empty input removes the token, and the pill shows the names alone again. Without a token the widget never calls the
 dashboard.
 
 ## Install
@@ -234,7 +242,7 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\uninstall.ps1"
 | `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position, the refresh interval, compact pill, every taskbar, alerts on or off, the alert time and the snooze end |
 | `%USERPROFILE%\.local\state\machines-widget\alerts.json` | when each machine went offline and which outages were already alerted, so a restart does not alert twice |
 | `%USERPROFILE%\.local\state\machines-widget\closed.txt` | written by "Close until the next sign-in" |
-| `%USERPROFILE%\.local\state\machines-widget\config.json` | which machines to show (optional; Edit config creates it); `config.example.json` beside it is the built-in list |
+| `%USERPROFILE%\.local\state\machines-widget\config.json` | which machines to show (optional; Edit config creates it); `config.example.json` beside it is a made-up example |
 | `%USERPROFILE%\.local\state\machines-widget\score-token.dat` | the dashboard read token for today's score, encrypted for this Windows user (optional) |
 | `%USERPROFILE%\.local\state\machines-widget\history.json` | each machine's state rows for the last 15 days, for the uptime bars; a damaged file is kept as `history.json.corrupt` |
 

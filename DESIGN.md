@@ -17,11 +17,14 @@ Hardest screen: the details card on the 14" laptop (1536 x 960 DIP screen, 1536 
 The pill and card follow the other Solarity taskbar widgets (CI Widget, HW Widget, AI usage widgets): a dark or light
 capsule on the taskbar or the shared widget strip, and a card that opens on a click (never on hover) and closes on the next click.
 
-- **Pill:** 1 cell per machine, its 2-letter code (10 pt) over its 4 DIP state bar. Working glows, idle is solid, offline is a hollow
-  outline, so state never relies on colour alone. With today's score set up, the pill grows from 34 to 40 DIP (the
-  strip's height, same width) and each cell adds a 12 DIP score chip under the bar: green and amber on a soft fill,
-  red only as an outline (red never fills a surface), "–" on a soft grey fill in a grey outline, the dash in the
-  text colour (at least 3:1 for the edge and 4.5:1 for the dash on both pill themes, a self-test checks it; issue 162). The compact pill stays dots only.
+- **Pill:** the System Stats (HW) widget's size and type (its `windows/src/Render.cs`): 34 DIP tall (the window rounds
+  up, 38 px at 110 %), 8 DIP side padding, hairlines from 9.5 DIP. 1 cell per machine: its full name in caps in HW's
+  label style (8.6 px bold, Segoe UI Variable Display or Segoe UI, at y 3.7), today's score in HW's value style (13 px
+  bold at y 11.6, green, amber or red ink by the score; a muted "–" when there is none) and the state bar at HW's
+  2.6 DIP, inset 8 DIP, at y 27. A cell is as wide as its name or score needs plus 6 DIP each side (at least 30 DIP),
+  never wider. Without scores the name, as written, takes the value row (13 px). Working glows, idle is solid, offline
+  is dashed (a hollow outline does not show at 2.6 DIP) and its name is dimmed, so state never relies on colour alone.
+  The compact pill stays dots only.
 - **Card size:** every Solarity widget's rule: the whole work area of the pill's monitor, wide and tall (1536 x 872 DIP on
   the 1536 x 960 laptop, 2560 x 1352 on the 2560 x 1440 monitor), whatever the content, so the taskbar and the pill stay
   visible for the click that closes it; drawn 1.1x larger than the DPI alone (`CardZoom`), so the text, rows and spacing
@@ -48,13 +51,13 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   16 px.
 - **Heartbeat badge:** a stale or missing Olympus heartbeat is 1 small chip in the tile's head ("heartbeat 9 min old",
   "no heartbeat"), not a problem line.
-- **Names:** the shown names are Aegis (AE), Trident (TR), Chariot (CH) and Ancile (AN); the ssh aliases,
-  runner names, pool seats and the old Olympus names (Zeus, Poseidon, Helios, Ares) map to them. Helm (HM, formerly
-  Hades) was retired on 2026-12-10: not built in, shown only when `config.json` lists it.
+- **Names:** every shown name, ssh alias, seat, former name and runner prefix comes from the owner's `config.json`;
+  the repo is public and names no real machine. Samples, tests and screenshots use a made-up fleet (Atlas, Iris,
+  Selene, Nyx, with Forge in the tests).
 - **Pool row:** a machine that runs compute-pool jobs shows its job (repo#issue, or "idle"), its weekly pace against the
-  target and its seat ("Trident · poseidon@ seat").
+  target and its seat ("Iris · okeanos@ seat").
 - **Header:** the title and 1 hero verdict line beside it, 18 px on a soft chip of its state's surface (a warning icon
-  and "Chariot and Ancile offline · Trident needs a look", or "All 4 machines reachable" in green), then the totals: the
+  and "Selene and Nyx offline · Iris needs a look", or "All 4 machines reachable" in green), then the totals: the
   state chips (working, idle, offline) tinted, and the activity totals (runners online, sessions running, claude -p
   runs) quiet, with a small mark and muted words (a runner state that is not green keeps its ink). A faint wash of the card's state colour (slate when red) fades down the header.
 - **Tile surface:** a soft 4-layer shadow, a vertical gradient (lighter at the top), a top highlight, a 4-DIP state rail

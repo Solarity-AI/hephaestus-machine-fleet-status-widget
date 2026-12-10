@@ -1,5 +1,6 @@
-﻿// Machines widget: a narrow capsule above the Windows taskbar on Aegis that shows the owner's 4 computers (Aegis,
-// Trident, Chariot, Ancile; Helm was retired on 2026-12-10; config.json in the data folder can list others, live-reloaded) as cells, each a code over a state bar, with exactly 3 states: green = working (reachable, and a Claude Code
+﻿// Machines widget: a narrow capsule above the Windows taskbar that shows the computers listed in config.json in the
+// data folder (live-reloaded; with none, this PC alone) as cells, each the machine's full name over a state bar (and its
+// score for today when set up), at the System Stats widget's size, with exactly 3 states: green = working (reachable, and a Claude Code
 // transcript changed in the last 5 min or a headless `claude -p` run is going); yellow = idle (reachable, no such work);
 // red = offline (ssh fails, the check did not answer in time, or it has not been checked yet; this PC is never red).
 // Problems (signed out, old heartbeat, full disk) are listed in the card but do not change the colour.
@@ -522,7 +523,7 @@ namespace MachinesWidget
     // ------------------------------------------------------------------ Claude Code plan limits (extended view)
     // The 5-hour and weekly limits of the Claude account signed in on one machine, from that machine's own
     // `claude -p "/usage"` (a local command: no AI request, no quota, no saved session; it prints "Current session: 18%
-    // used · resets Nov 23, 10:20am (America/Chicago)" and "Current week (all models): ..."). On a Mac, ssh cannot open
+    // used · resets Nov 23, 10:20am (America/New_York)" and "Current week (all models): ..."). On a Mac, ssh cannot open
     // the Keychain, so the CLI prints no limits there; the Claude usage widget's last reading (reading.json) is used.
     internal sealed class UsageInfo
     {
@@ -536,8 +537,27 @@ namespace MachinesWidget
         public bool Ok { get { return Session.HasValue || Week.HasValue; } }
 
         static readonly Regex Line = new Regex("^Current (session|week \\(all models\\)): ([0-9]+(?:\\.[0-9]+)?)% used(?:.*?\\bresets (.+?))?\\s*$");
-        // The reset time comes in the machine's own zone; Central (Dallas) is dropped, any other zone is kept.
-        static readonly Regex Central = new Regex("\\s*\\((?:America/Chicago|America/North_Dakota/[^)]*|America/Indiana/(?:Knox|Tell_City)|America/Menominee|US/Central|CST6CDT)\\)$");
+        // The reset time comes in the machine's own zone; this PC's zone (HomeZone) is dropped, any other zone is kept.
+        // Main sets HomeZone from Windows' zone at the widget's start; the test modes set a fixed one.
+        public static Regex HomeZone;
+        static readonly Dictionary<string, string> Zones = new Dictionary<string, string> {
+            { "Eastern Standard Time", "America/(?:New_York|Detroit|Toronto|Indiana/Indianapolis|Kentucky/Louisville)|US/Eastern|EST5EDT" },
+            { "Central Standard Time", "America/(?:Chicago|Winnipeg|North_Dakota/[^)]*|Indiana/(?:Knox|Tell_City)|Menominee)|US/Central|CST6CDT" },
+            { "Mountain Standard Time", "America/(?:Denver|Boise|Edmonton)|US/Mountain|MST7MDT" },
+            { "US Mountain Standard Time", "America/Phoenix|US/Arizona" },
+            { "Pacific Standard Time", "America/(?:Los_Angeles|Vancouver)|US/Pacific|PST8PDT" },
+            { "GMT Standard Time", "Europe/(?:London|Dublin|Lisbon)" },
+            { "W. Europe Standard Time", "Europe/(?:Berlin|Amsterdam|Rome|Stockholm|Vienna|Zurich)" },
+            { "Romance Standard Time", "Europe/(?:Paris|Madrid|Brussels|Copenhagen)" },
+            { "Turkey Standard Time", "Europe/Istanbul" },
+            { "UTC", "UTC|Etc/UTC" } };
+
+        // The pattern that drops a reset time's zone label for a Windows zone id; null (keep every label) for others.
+        public static Regex ZoneFor(string windowsId)
+        {
+            string z;
+            return windowsId != null && Zones.TryGetValue(windowsId, out z) ? new Regex("\\s*\\((?:" + z + ")\\)$") : null;
+        }
 
         // The usage check's answer: the "Current ..." lines, @@UREAD <reading.json> when there were none, then @@UEND.
         public static UsageInfo Parse(string output, DateTimeOffset now)
@@ -558,7 +578,8 @@ namespace MachinesWidget
                 Match x = Line.Match(l);
                 double v;
                 if (!x.Success || !double.TryParse(x.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) continue;
-                string reset = x.Groups[3].Success ? Central.Replace(x.Groups[3].Value.Trim(), "") : "";
+                Regex home = HomeZone;
+                string reset = x.Groups[3].Success ? (home != null ? home.Replace(x.Groups[3].Value.Trim(), "") : x.Groups[3].Value.Trim()) : "";
                 if (x.Groups[1].Value == "session") { u.Session = v; u.SessionReset = reset; } else { u.Week = v; u.WeekReset = reset; }
             }
             if (u.Ok) { u.Source = "cli"; u.ReadAt = now; return u; }
@@ -664,6 +685,7 @@ namespace MachinesWidget
         public string Seat = "";                                         // the compute-pool seat (Claude account) it runs, "" = none
         public string[] Former = new string[0];                          // names it had before (old config, history, Olympus)
         public string[] Runners = new string[0];                         // runner name prefixes (GitHub and Docker)
+        public string Icon = "";                                         // the badge's mark (Painter.Icons), "" = the name's first letter
         // Olympus heartbeat
         public bool HbKnown, Hb;
         public DateTimeOffset? LastSeen;
@@ -714,42 +736,9 @@ namespace MachinesWidget
         public double? UptimePct;
         public DateTime UptimeFirstDay;
 
-        static Machine Make(string name, string former, string seat, string code, string alias, string kind, string os, params string[] runners)
-        {
-            Machine m = new Machine(); m.Name = name; m.Code = code; m.Alias = alias; m.Kind = kind; m.Os = os; m.Runners = runners;
-            m.Seat = seat; m.Former = former.Length > 0 ? new string[] { former } : new string[0];
-            return m;
-        }
-
-        // The machines a round checks, fresh records in the configured order: config.json's list, or the built-in 4.
+        // The machines a round checks, fresh records in the configured order: config.json's list, or this PC alone.
+        // No machine name, ssh alias, seat or runner prefix is built in: they come only from the owner's config.json.
         public static List<Machine> All() { return MachineConfig.Current.Fresh(); }
-
-        // Runner prefixes: GitHub names (checked 2026-12-09: zeus-all-repos-docker-1, poseidon-all-repos-docker-1,
-        // helios-marketingmax-docker-arm-1, ares-marketingmax-plain-1, ...; the older names kept) and the Docker container
-        // names the heartbeats report. The machines were renamed on 2026-12-08 (Zeus -> Aegis and so on); their ssh
-        // aliases, runner names and pool seats keep the old words, so those stay as they are and only the shown name moves.
-        public static List<Machine> Builtin()
-        {
-            List<Machine> l = new List<Machine>();
-            l.Add(Make("Aegis", "Zeus", "zeus", "AE", null, "local", "Windows 11 Home", "zeus-", "aegis-", "solarity-pc-", "olympus-pc-", "solarity-runner-", "olympus-runner-"));
-            l.Add(Make("Trident", "Poseidon", "poseidon", "TR", "poseidon", "win", "Windows 11 Pro", "poseidon-", "trident-", "desktop-4hom2jq-", "mm-runner-"));
-            l.Add(Make("Chariot", "Helios", "helios", "CH", "helios", "unix", "macOS (M4)", "helios-", "chariot-", "mac-ata-"));
-            l.Add(Make("Ancile", "Ares", "ares", "AN", "ares", "win", "Windows 10 Pro", "ares-", "ancile-"));
-            return l;
-        }
-
-        // Machines taken out of the built-in fleet. Helm (formerly Hades) was retired on 2026-12-10: the pill, card and
-        // scores no longer show it, but a config.json entry naming Helm or Hades still gets its old values, and its old
-        // history.json and alerts.json keys still map to it (history rows of a machine not shown are ignored).
-        public static List<Machine> Retired()
-        {
-            List<Machine> l = new List<Machine>();
-            l.Add(Make("Helm", "Hades", "hades", "HM", "hades", "unix", "Ubuntu 22.04", "hades-", "helm-"));
-            return l;
-        }
-
-        // The built-in machines and the retired ones: what a name from config.json or a saved file can mean.
-        public static List<Machine> Known() { List<Machine> l = Builtin(); l.AddRange(Retired()); return l; }
 
         // True when a name from outside (an Olympus heartbeat, a history or alerts key) means this machine: its name or
         // a former one, any case.
@@ -789,7 +778,7 @@ namespace MachinesWidget
     // (saved with Windows' DPAPI for this user only, by --save-score-token; never logged or written in clear).
     internal static class Scores
     {
-        public const string Url = "https://dashboard.solarityai.com/api/scores/today";
+        // The dashboard's address comes from config.json ("scoresUrl"); none = every score shows "–" with the reason.
         public const double Minutes = 5;        // read every 5 min, beside the rounds
         public const double StaleMinutes = 15;  // a last good answer older than this shows "–"
         public static string TokenPath { get { return Path.Combine(Log.Dir, "score-token.dat"); } }
@@ -855,7 +844,7 @@ namespace MachinesWidget
             return d;
         }
 
-        // The score for one machine: its dashboard id is its pool seat (zeus, poseidon, ...), else its name or a former one.
+        // The score for one machine: its dashboard id is its pool seat (config.json "seat"), else its name or a former one.
         public static DayScore Find(Dictionary<string, DayScore> got, Machine m)
         {
             DayScore s;
@@ -968,8 +957,10 @@ namespace MachinesWidget
         // One read of the dashboard (no redirects: a sign-in page is a failure, not an answer).
         public static Dictionary<string, DayScore> Fetch(string token)
         {
+            string url = MachineConfig.Current.ScoresUrl;
+            if (url.Length == 0) throw new Exception("config.json has no \"scoresUrl\" (the dashboard's scores address)");
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;   // TLS 1.2
-            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(Url);
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = "GET"; req.Accept = "application/json"; req.AllowAutoRedirect = false;
             req.Headers["Authorization"] = "Bearer " + token;
             req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "machines-widget";
@@ -990,31 +981,52 @@ namespace MachinesWidget
     }
 
     // ------------------------------------------------------------------ config.json: which machines to show (live-reloaded)
-    // %USERPROFILE%\.local\state\machines-widget\config.json, as in the CI widget: no file = the built-in 4 machines.
+    // %USERPROFILE%\.local\state\machines-widget\config.json, as in the CI widget. The repo is public, so it names no real
+    // machine: every name, ssh alias, seat, former name and runner prefix comes from this file, and with no file the pill
+    // shows this PC alone (Edit config writes the example, config.example.json, to start from).
     // The widget checks the file's time stamp every 5 s and before each round, and reloads it when it changed. A file
     // that can't be read or parsed (saved half-way, locked by the editor) keeps the last good list, with the reason in
-    // the card and the log. A machine listed by a built-in name keeps that machine's values for any key left out, so
-    // { "name": "Poseidon", "ssh": "poseidon-lan" } only changes its ssh alias. Test modes and --render-sample never read it.
+    // the card and the log. Test modes and --render-sample never read it: they use Program.SampleConfigJson.
+    // Keys: "machines" (1 to 8 of { name, code, ssh, kind, os, seat, former, icon, runners }), "runnerSources" (GitHub
+    // runner lists, "orgs/<org>" or "repos/<owner>/<repo>") and "scoresUrl" (the dashboard's day-score address).
     internal sealed class MachineConfig
     {
         public List<Machine> Machines = new List<Machine>();
+        public string[] RunnerSources = new string[0];   // gh api paths, "orgs/<org>" or "repos/<owner>/<repo>"
+        public string ScoresUrl = "";                    // GET address of today's scores; "" = none
         public string Error = "";   // why the file could not be used ("" = fine)
         public const int MaxMachines = 8;
         static readonly Regex Alias = new Regex("^[A-Za-z0-9_][A-Za-z0-9._@-]{0,62}$");
         static readonly Regex CodeChars = new Regex("^[A-Z0-9]{1,3}$");
+        static readonly Regex Source = new Regex("^(orgs/[A-Za-z0-9_.-]+|repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$");
 
-        // The list every round uses; the widget sets it, everything else (tests, --render-sample) keeps the default.
+        // This PC's Windows name for the no-config list; the test modes set a made-up one (Program.Main).
+        public static string HostName = Environment.MachineName;
+        // The list every round uses; the widget sets it, the test modes set the sample fleet (Program.Main).
         public static volatile MachineConfig Current = Default();
         public static string FilePath { get { return Path.Combine(Log.Dir, "config.json"); } }
 
-        public static MachineConfig Default() { MachineConfig c = new MachineConfig(); c.Machines = Machine.Builtin(); return c; }
+        // No config.json: this PC alone, under its own Windows name (runtime data, never a name from the repo).
+        public static MachineConfig Default() { return ThisPcOnly(HostName); }
 
-        // The built-in machines' names before the 2026-12-08 rename, mapped to today's: the 1 place that knows both, used
-        // for config.json, history.json, alerts.json and usage keys and for Olympus heartbeats under either name.
-        public static string Canonical(string name)
+        public static MachineConfig ThisPcOnly(string host)
+        {
+            MachineConfig c = new MachineConfig();
+            Machine m = new Machine();
+            m.Name = Text.Head(string.IsNullOrEmpty(host) ? "This PC" : host, 20); m.Kind = "local"; m.Os = "Windows";
+            m.Code = AutoCode(m.Name, c.Machines);
+            c.Machines.Add(m);
+            return c;
+        }
+
+        // A name from outside (history.json, alerts.json, usage.json keys, Olympus heartbeats) mapped to today's name
+        // when config.json lists it as a machine's former name; any other name stays as it is.
+        public static string Canonical(string name) { return Canonical(name, Current.Machines); }
+
+        static string Canonical(string name, List<Machine> list)
         {
             if (string.IsNullOrEmpty(name)) return name;
-            foreach (Machine b in Machine.Known())
+            foreach (Machine b in list)
             {
                 if (string.Equals(name, b.Name, StringComparison.OrdinalIgnoreCase)) return b.Name;
                 foreach (string f in b.Former) if (string.Equals(name, f, StringComparison.OrdinalIgnoreCase)) return b.Name;
@@ -1026,26 +1038,17 @@ namespace MachinesWidget
         public List<Machine> Fresh()
         {
             List<Machine> l = new List<Machine>();
-            foreach (Machine m in Machines) { Machine n = new Machine(); n.Name = m.Name; n.Code = m.Code; n.Alias = m.Alias; n.Kind = m.Kind; n.Os = m.Os; n.Runners = m.Runners; n.Seat = m.Seat; n.Former = m.Former; l.Add(n); }
+            foreach (Machine m in Machines) { Machine n = new Machine(); n.Name = m.Name; n.Code = m.Code; n.Alias = m.Alias; n.Kind = m.Kind; n.Os = m.Os; n.Runners = m.Runners; n.Seat = m.Seat; n.Former = m.Former; n.Icon = m.Icon; l.Add(n); }
             return l;
         }
 
-        // The example: the built-in list, written out so "Edit config" opens something to change.
-        public static string Example
+        // config.example.json: the made-up sample fleet, every key shown.
+        public static string Example { get { return Program.SampleConfigJson; } }
+
+        // The config.json "Edit config" creates when there is none: this PC alone, as the widget already shows it.
+        public static string Starter(string host)
         {
-            get
-            {
-                StringBuilder sb = new StringBuilder("{\r\n  \"machines\": [\r\n");
-                List<Machine> b = Machine.Builtin();
-                for (int i = 0; i < b.Count; i++)
-                {
-                    Machine m = b[i];
-                    List<string> rs = new List<string>(); foreach (string r in m.Runners) rs.Add(J.Write(r));
-                    sb.Append("    { \"name\": " + J.Write(m.Name) + ", \"code\": " + J.Write(m.Code) + (m.Alias != null ? ", \"ssh\": " + J.Write(m.Alias) : "")
-                        + ", \"kind\": " + J.Write(m.Kind) + ", \"os\": " + J.Write(m.Os) + ", \"runners\": [" + string.Join(", ", rs.ToArray()) + "] }" + (i + 1 < b.Count ? "," : "") + "\r\n");
-                }
-                return sb.Append("  ]\r\n}\r\n").ToString();
-            }
+            return "{\r\n  \"machines\": [\r\n    { \"name\": " + J.Write(ThisPcOnly(host).Machines[0].Name) + ", \"kind\": \"local\" }\r\n  ]\r\n}\r\n";
         }
 
         public static MachineConfig Load(MachineConfig lastGood)
@@ -1069,12 +1072,27 @@ namespace MachinesWidget
         // The CI widget's wording; the last good list stays in use (a copy, so the shared one is never changed).
         static MachineConfig Failed(MachineConfig lastGood, string why)
         {
-            MachineConfig c = new MachineConfig();
-            c.Machines = lastGood != null ? lastGood.Machines : Machine.Builtin();
+            MachineConfig c = lastGood != null ? lastGood.Copy() : Default();
             why = (why ?? "").Replace("\r", " ").Replace("\n", " ");
             why = Text.Cut(why, 140, "...");
-            c.Error = "config.json: " + why + (lastGood != null ? " (still using the last good config)" : " (showing the built-in machines)");
+            c.Error = "config.json: " + why + (lastGood != null ? " (still using the last good config)" : " (showing this PC only)");
             return c;
+        }
+
+        MachineConfig Copy() { MachineConfig c = new MachineConfig(); c.Machines = Machines; c.RunnerSources = RunnerSources; c.ScoresUrl = ScoresUrl; return c; }
+
+        static string[] Strings(object o, string which)
+        {
+            if (o == null) return new string[0];
+            if (o is string) return ((string)o).Trim().Length > 0 ? new string[] { ((string)o).Trim() } : new string[0];
+            List<string> l = new List<string>();
+            foreach (object x in J.Arr(o))
+            {
+                string s = x as string;
+                if (s == null) throw new FormatException(which + " must be a list of words");
+                if (s.Trim().Length > 0) l.Add(s.Trim());
+            }
+            return l.ToArray();
         }
 
         public static MachineConfig Parse(string text)
@@ -1086,8 +1104,6 @@ namespace MachinesWidget
             object[] arr = list == null ? new object[0] : J.Arr(list);
             if (arr.Length == 0) throw new FormatException("\"machines\" must list at least 1 machine");
             if (arr.Length > MaxMachines) throw new FormatException("\"machines\" lists " + arr.Length + "; the pill has room for " + MaxMachines);
-            // A retired machine (Helm) listed by name keeps its old values, as a built-in one does.
-            List<Machine> builtin = Machine.Known();
             MachineConfig c = new MachineConfig();
             for (int i = 0; i < arr.Length; i++)
             {
@@ -1097,38 +1113,37 @@ namespace MachinesWidget
                 string name = (J.Str(J.Get(e, "name")) ?? "").Trim();
                 if (name.Length == 0) throw new FormatException(which + " has no \"name\"");
                 if (name.Length > 20) throw new FormatException("the name \"" + Text.Head(name, 20) + "…\" is longer than 20 characters");
-                // A built-in machine listed by its former name ("Zeus") is that machine under today's name ("Aegis").
-                name = Canonical(name);
                 string nm = name;
-                if (c.Machines.Exists(delegate(Machine x) { return string.Equals(x.Name, nm, StringComparison.OrdinalIgnoreCase); })) throw new FormatException("\"" + name + "\" is listed twice");
-                Machine b = builtin.Find(delegate(Machine x) { return string.Equals(x.Name, nm, StringComparison.OrdinalIgnoreCase); });
+                if (c.Machines.Exists(delegate(Machine x) { return string.Equals(x.Name, nm, StringComparison.OrdinalIgnoreCase) || Array.Exists(x.Former, delegate(string f) { return string.Equals(f, nm, StringComparison.OrdinalIgnoreCase); }); }))
+                    throw new FormatException("\"" + name + "\" is listed twice");
                 Machine m = new Machine(); m.Name = name;
-                if (b != null) { m.Seat = b.Seat; m.Former = b.Former; }
+                m.Seat = (J.Str(J.Get(e, "seat")) ?? "").Trim();
+                m.Former = Strings(J.Get(e, "former"), name + ": \"former\"");
+                m.Icon = (J.Str(J.Get(e, "icon")) ?? "").Trim().ToLowerInvariant();
+                if (m.Icon.Length > 0 && Array.IndexOf(Painter.Icons, m.Icon) < 0) throw new FormatException(name + ": \"icon\" must be one of " + string.Join(", ", Painter.Icons));
                 string kind = J.Str(J.Get(e, "kind"));
-                m.Kind = kind != null ? kind.Trim().ToLowerInvariant() : b != null ? b.Kind : "unix";
+                m.Kind = kind != null ? kind.Trim().ToLowerInvariant() : "unix";
                 if (m.Kind != "local" && m.Kind != "win" && m.Kind != "unix") throw new FormatException(name + ": \"kind\" must be \"local\" (this PC), \"win\" or \"unix\"");
                 string code = J.Str(J.Get(e, "code"));
-                m.Code = code != null ? code.Trim().ToUpperInvariant() : b != null ? b.Code : AutoCode(name, c.Machines);
+                m.Code = code != null ? code.Trim().ToUpperInvariant() : AutoCode(name, c.Machines);
                 if (!CodeChars.IsMatch(m.Code)) throw new FormatException(name + ": \"code\" must be 1 to 3 letters or digits");
                 string ssh = J.Str(J.Get(e, "ssh"));
-                m.Alias = ssh != null ? ssh.Trim() : b != null ? b.Alias : null;
+                m.Alias = ssh != null ? ssh.Trim() : null;
                 if (m.Kind == "local") m.Alias = null;
                 else if (string.IsNullOrEmpty(m.Alias)) throw new FormatException(name + ": \"ssh\" (the ssh host alias) is missing");
                 else if (!Alias.IsMatch(m.Alias)) throw new FormatException(name + ": \"ssh\" must be a host alias (letters, digits, . _ - @)");
                 string os = J.Str(J.Get(e, "os"));
-                m.Os = os != null ? os.Trim() : b != null ? b.Os : "";
-                if (J.Get(e, "runners") != null)
-                {
-                    List<string> rs = new List<string>();
-                    foreach (object o in J.Arr(J.Get(e, "runners"))) { string r = o as string; if (r != null && r.Trim().Length > 0) rs.Add(r.Trim()); }
-                    m.Runners = rs.ToArray();
-                }
-                else m.Runners = b != null ? b.Runners : new string[0];
+                m.Os = os != null ? os.Trim() : "";
+                m.Runners = Strings(J.Get(e, "runners"), name + ": \"runners\"");
                 string cd = m.Code;
                 if (c.Machines.Exists(delegate(Machine x) { return x.Code == cd; })) throw new FormatException("the code \"" + m.Code + "\" is used twice");
                 c.Machines.Add(m);
             }
             if (c.Machines.FindAll(delegate(Machine x) { return x.Kind == "local"; }).Count > 1) throw new FormatException("only 1 machine can be \"local\" (this PC)");
+            c.RunnerSources = Strings(J.Get(root, "runnerSources"), "\"runnerSources\"");
+            foreach (string s in c.RunnerSources) if (!Source.IsMatch(s)) throw new FormatException("\"runnerSources\": \"" + Text.Head(s, 40) + "\" must be \"orgs/<org>\" or \"repos/<owner>/<repo>\"");
+            c.ScoresUrl = (J.Str(J.Get(root, "scoresUrl")) ?? "").Trim();
+            if (c.ScoresUrl.Length > 0 && !Regex.IsMatch(c.ScoresUrl, "^https://[^\\s/]+/\\S*$")) throw new FormatException("\"scoresUrl\" must be an https:// address");
             return c;
         }
 
@@ -1252,7 +1267,7 @@ namespace MachinesWidget
             foreach (Machine m in ms) { double? t; m.UptimeDays = Daily(m.Name, now, offset, out t); m.UptimePct = t; m.UptimeFirstDay = first; }
         }
 
-        // {"v":1,"m":{"Zeus":[[t,level],...]}}; rows that ended more than 15 days ago are left out.
+        // {"v":1,"m":{"Kronos":[[t,level],...]}}; rows that ended more than 15 days ago are left out.
         public string Serialize(long now)
         {
             long keep = now - Days * 86400L - GapSeconds;
@@ -1288,7 +1303,7 @@ namespace MachinesWidget
                     l.Add(new long[] { (long)t.Value, (long)lv.Value });
                 }
                 if (l.Count == 0) continue;
-                // Rows saved under a former name ("Zeus") join today's name, merged in time order.
+                // Rows saved under a former name ("Kronos") join today's name, merged in time order.
                 string key = MachineConfig.Canonical(kv.Key);
                 List<long[]> had;
                 if (h.Rows.TryGetValue(key, out had))
@@ -1506,7 +1521,7 @@ namespace MachinesWidget
             using (p)
             {
                 // Pipes are read and written on their own threads, never the thread pool: blocking pipe reads there
-                // starve the pool (8 threads on Zeus), so later probes start late, fill their pipes and time out.
+                // starve the pool (8 threads on the owner's PC), so later probes start late, fill their pipes and time out.
                 string outText = null, errText = null;
                 Process pp = p;
                 Thread to = Background(delegate { try { outText = pp.StandardOutput.ReadToEnd(); } catch { } });
@@ -1578,7 +1593,7 @@ namespace MachinesWidget
         // Every ssh call starts the same way: never ask for a password, give up connecting after 5 s, print only errors.
         public static string SshArgs(string alias) { return "-o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR " + alias + " "; }
 
-        // POSIX sh (Linux: bash, Helios: zsh as login shell), read from stdin: `ssh host sh -s [-- auth]`.
+        // POSIX sh (Linux: bash, a Mac: zsh as login shell), read from stdin: `ssh host sh -s [-- auth]`.
         public const string Unix = @"PATH=""$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH""; export PATH
 A=; W=; for a in ""$@""; do case $a in auth) A=1;; work) W=1;; esac; done
 sk='""content"":""(This session is being continued|Stop hook feedback|Caveat:|\[Request interrupted)'
@@ -1703,9 +1718,9 @@ if ($auth) {
 ";
 
         // The Windows probe travels whole inside -EncodedCommand, never on stdin: Windows OpenSSH sometimes never passed
-        // on the end of stdin, so PowerShell waited in [Console]::In.ReadToEnd() for good (Poseidon and Ares,
+        // on the end of stdin, so PowerShell waited in [Console]::In.ReadToEnd() for good (2 Windows machines,
         // 2026-11-22: the probe timed out, and the waiting powershell.exe and its cmd.exe stayed behind after the
-        // session ended). Not compressed: Defender on Ares refuses a deflated script ("Access is denied."). Leading
+        // session ended). Not compressed: Defender on one Windows machine refuses a deflated script ("Access is denied."). Leading
         // spaces are dropped to keep the command under cmd.exe's 8191-character limit (Remote checks it).
         public static readonly string WinCommand = EncodeWin(false), WinCommandAuth = EncodeWin(true);
 
@@ -1930,17 +1945,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
     internal sealed class Collector
     {
         static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        const string OlympusUrl = "https://olympus-pantheon.up.railway.app/api/mcp";
-        static readonly string[] RunnerApis = {
-            "orgs/Solarity-AI/actions/runners?per_page=100",
-            "repos/Solarity-AI/Marketing-Max-Engineering/actions/runners?per_page=100",
-            "repos/ataturhan21/olympus-console/actions/runners?per_page=100" };
+        // The Olympus machines page, from the MCP address Claude Code keeps in ~/.claude.json ("" until it is read); the
+        // offline notifications and the menu open it.
+        public static volatile string OlympusPage = "";
 
         volatile Snapshot latest;
         readonly AutoResetEvent wake = new AutoResetEvent(false);
         volatile bool authNow;
         readonly Dictionary<string, LocalFile> local = new Dictionary<string, LocalFile>(StringComparer.OrdinalIgnoreCase);
-        string tokenKey = "", tokenUrl = OlympusUrl, tokenHeader = "";
+        string tokenKey = "", tokenUrl = "", tokenHeader = "";
         string lastSummary = "";
 
         public Snapshot Latest { get { return latest; } }
@@ -2307,7 +2320,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 string auth = (J.Str(J.Get(headers, "Authorization")) ?? J.Str(J.Get(headers, "authorization")) ?? "").Trim();
                 if (Regex.IsMatch(auth, "^Bearer\\s+omcp_\\S+$") && Regex.IsMatch(url, "^https://[^/]+/api/mcp$"))
                 {
-                    tokenHeader = auth; tokenUrl = url; return;
+                    tokenHeader = auth; tokenUrl = url; OlympusPage = url.Substring(0, url.Length - "/api/mcp".Length) + "/#machines"; return;
                 }
             }
         }
@@ -2403,9 +2416,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             bool any = false;
             object gate = new object();
             List<Task> calls = new List<Task>();
-            foreach (string api in RunnerApis)
+            // The runner lists config.json names ("runnerSources"); none = the CI line stays unknown.
+            string[] sources = MachineConfig.Current.RunnerSources;
+            if (sources.Length == 0) return null;
+            foreach (string src in sources)
             {
-                string a = api;
+                string a = src + "/actions/runners?per_page=100";
                 calls.Add(Proc.Spawn(delegate
                 {
                     ProcResult r = Proc.Run(gh, "api \"" + a + "\"", null, 20000);
@@ -3138,7 +3154,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public List<string[]> Cells = new List<string[]>();
         public List<double?> Pcts = new List<double?>();   // "bars": each gauge's percent (null: a value with no bar)
         // Icon: a glyph drawn before a text row's words (Painter.Ic*); Hero and HeroLevel: the hover card title's verdict
-        // line ("Helios and Ares offline"), drawn beside the title. Neither is part of the row's text.
+        // line ("Hyperion and Krios offline"), drawn beside the title. Neither is part of the row's text.
         public string Icon = "", Hero = "", HeroLevel = "";
         public string RightLevel = "";   // a "sess" row's right text in a state colour (a score part's lost points)
         // Wrap: the most lines a text, "sess" or "warn" row's words may take in a tile before they end in "…" (0 or 1: one
@@ -3320,49 +3336,77 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         static void Dot(Graphics g, string level, float cx, float cy, float d, float scale) { Mark(g, level, new RectangleF(cx - d / 2, cy - d / 2, d, d), scale); }
 
-        // Five cells in a capsule like the HW Widget pill: each machine's code over its state bar, the cell softly tinted
-        // by the state, hairlines between cells.
+        // A capsule the size of the System Stats (HW) widget's pill (system-stats-widget windows/src/Render.cs): 34 DIP
+        // tall, 8 DIP side padding, its 3 rows and fonts. Each cell is 1 machine: its full name in HW's caps label style
+        // (8.6 px bold) over today's score in HW's value style (13 px bold, the score's colour; "–" when there is none)
+        // over its state bar (2.6 DIP, inset 8 DIP, at y 27). With the scores off, the name takes the value row instead.
+        // A cell is as wide as its name or score needs (6 DIP each side), so it never stretches; hairlines between cells.
         // The pill's layout, shared by Pill() (drawing) and PillCellEnds() (which machine the pointer is on).
         internal sealed class PillLayout
         {
-            public float Pad, Cell; public int W, H;
-            public bool Scored;   // a third row with each machine's score for today (issue 149): the pill is 40 DIP tall
-            public float[] CodeWidth, DotX, CodeX, Ends;   // DotX: each state bar's left edge; Ends: each cell's right edge
+            public float Pad; public int W, H;
+            public bool Scored;   // the value row shows each machine's score for today (issue 149)
+            public float[] X, Cell, NameWidth, NameX, DotX, Ends;   // X: each cell's left edge; DotX: its state bar's (or dot's) left edge; Ends: its right edge
         }
 
-        static Font PillFont(float scale) { return new Font("Segoe UI Semibold", PillCodePx * scale, FontStyle.Regular, GraphicsUnit.Pixel); }
+        // HW's geometry and type, in DIP.
+        public const float PillH = 34, PillPad = 8, PillLabelPx = 8.6f, PillValuePx = 13f, PillBarH = 2.6f, PillBarY = 27f, PillBarInset = 8f, PillTextGap = 6f, PillMinCell = 30f;
 
-        // The code is 10 pt (13.3 px) over a 4 DIP state bar, so a cell reads at a glance from the desk.
-        public const float PillCodePx = 13.3f, PillBarH = 4f;
+        // HW's font: Segoe UI Variable Display when installed, else Segoe UI, bold.
+        static string pillFontName;
+        static string PillFontName
+        {
+            get
+            {
+                if (pillFontName != null) return pillFontName;
+                string n = "Segoe UI";
+                try { using (InstalledFontCollection fc = new InstalledFontCollection()) foreach (FontFamily ff in fc.Families) if (ff.Name == "Segoe UI Variable Display") { n = ff.Name; break; } }
+                catch { }
+                return pillFontName = n;
+            }
+        }
+        static Font PillFont(float px, float scale) { return new Font(PillFontName, px * scale, FontStyle.Bold, GraphicsUnit.Pixel); }
+
+        // The text a cell shows: the name in caps on the label row, or as written when it fills the value row (no scores).
+        static string PillName(Machine m, bool scored) { return scored ? m.Name.ToUpperInvariant() : m.Name; }
+        static string PillValue(Machine m) { return m.Score == null ? "" : Scores.Text(m.Score.Value); }
+
         public static PillLayout LayOut(List<Machine> ms, float scale) { return LayOut(ms, scale, false); }
 
-        // compact (the menu's Compact pill, as in the AI usage widgets): no machine codes, each cell only its state dot,
-        // so the pill is about half as wide. The cell order, tint and hover per machine stay the same.
+        // compact (the menu's Compact pill, as in the AI usage widgets): no names, each cell only its state dot, so the
+        // pill is much narrower. The cell order, tint and hover per machine stay the same.
         public const float CompactCell = 16, CompactDot = 9;
-        // The pill with scores: the code centred at 9, the state bar 18.5 to 22.5, the score chip 24.5 to 36.5 (DIP).
-        public const float ScoredH = 40, ScoreChipY = 25f, ScoreChipH = 12, ScorePx = 11;
         public static PillLayout LayOut(List<Machine> ms, float scale, bool compact)
         {
             PillLayout l = new PillLayout(); int n = ms.Count;
-            l.CodeWidth = new float[n]; l.DotX = new float[n]; l.CodeX = new float[n]; l.Ends = new float[n];
-            float cw = 0;
-            using (Font cf = PillFont(scale)) using (Bitmap probe = new Bitmap(1, 1)) using (Graphics pg = Graphics.FromImage(probe))
-            {
-                Setup(pg);
-                for (int i = 0; i < n; i++) { l.CodeWidth[i] = pg.MeasureString(ms[i].Code, cf, PointF.Empty, StringFormat.GenericTypographic).Width; cw = Math.Max(cw, l.CodeWidth[i]); }
-            }
-            l.Pad = 7 * scale; l.Cell = compact ? CompactCell * scale : Math.Max(26 * scale, cw + 11 * scale);
-            // With the day scores set up, each cell gets a score chip under its state bar and the pill grows from 34 to
-            // 40 DIP, the shared strip's full height; the width stays the same. The compact pill stays dots only.
+            l.X = new float[n]; l.Cell = new float[n]; l.NameWidth = new float[n]; l.NameX = new float[n]; l.DotX = new float[n]; l.Ends = new float[n];
             l.Scored = !compact && ms.Exists(delegate(Machine m) { return m.Score != null; });
-            l.H = R((l.Scored ? ScoredH : 34) * scale); l.W = (int)Math.Ceiling(l.Pad * 2 + l.Cell * n);
+            float[] need = new float[n];
+            if (!compact)
+                using (Font lf = PillFont(l.Scored ? PillLabelPx : PillValuePx, scale)) using (Font vf = PillFont(PillValuePx, scale))
+                using (Bitmap probe = new Bitmap(1, 1)) using (Graphics pg = Graphics.FromImage(probe))
+                {
+                    Setup(pg);
+                    for (int i = 0; i < n; i++)
+                    {
+                        l.NameWidth[i] = pg.MeasureString(PillName(ms[i], l.Scored), lf, PointF.Empty, StringFormat.GenericTypographic).Width;
+                        float vw = l.Scored ? pg.MeasureString(PillValue(ms[i]).Length > 0 ? PillValue(ms[i]) : "–", vf, PointF.Empty, StringFormat.GenericTypographic).Width : 0;
+                        need[i] = Math.Max(PillMinCell * scale, Math.Max(l.NameWidth[i], vw) + 2 * PillTextGap * scale);
+                    }
+                }
+            l.Pad = PillPad * scale;
+            l.H = (int)Math.Ceiling(PillH * scale);
+            float x = l.Pad;
             for (int i = 0; i < n; i++)
             {
-                float x = l.Pad + i * l.Cell;
-                if (compact) { l.CodeWidth[i] = 0; l.CodeX[i] = x + l.Cell / 2; l.DotX[i] = x + (l.Cell - CompactDot * scale) / 2; }
-                else { l.CodeX[i] = x + (l.Cell - l.CodeWidth[i]) / 2; l.DotX[i] = x + 6 * scale; }
-                l.Ends[i] = x + l.Cell;
+                float cell = compact ? CompactCell * scale : need[i];
+                l.X[i] = x; l.Cell[i] = cell;
+                if (compact) { l.NameX[i] = x + cell / 2; l.DotX[i] = x + (cell - CompactDot * scale) / 2; }
+                else { l.NameX[i] = x + (cell - l.NameWidth[i]) / 2; l.DotX[i] = x + PillBarInset * scale; }
+                x += cell;
+                l.Ends[i] = x;
             }
+            l.W = (int)Math.Ceiling(x + l.Pad);
             if (n > 0) l.Ends[n - 1] = float.MaxValue;
             return l;
         }
@@ -3375,85 +3419,69 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         public static Bitmap Pill(List<Machine> ms, bool dark, float scale, bool hover, bool compact)
         {
-            using (Font cf = PillFont(scale))
-            using (StringFormat mid = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            PillLayout lay = LayOut(ms, scale, compact);
+            int h = lay.H, w = lay.W;
+            Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (Font lf = PillFont(PillLabelPx, scale)) using (Font vf = PillFont(PillValuePx, scale))
+            using (StringFormat mid = new StringFormat(StringFormat.GenericTypographic))
+            using (Graphics g = Graphics.FromImage(b))
             {
-                PillLayout lay = LayOut(ms, scale, compact);
-                float pad = lay.Pad, cell = lay.Cell;
-                int h = lay.H, w = lay.W;
-                Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                using (Graphics g = Graphics.FromImage(b))
+                mid.Alignment = StringAlignment.Center; mid.LineAlignment = StringAlignment.Center;
+                mid.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.NoClip;
+                Setup(g); g.TextRenderingHint = TextRenderingHint.AntiAlias; g.Clear(Color.Transparent);
+                RectangleF r = new RectangleF(0.75f, 0.75f, w - 1.5f, h - 1.5f);
+                using (GraphicsPath p = Round(r, r.Height / 2))
                 {
-                    Setup(g); g.Clear(Color.Transparent);
-                    RectangleF r = new RectangleF(0.75f, 0.75f, w - 1.5f, h - 1.5f);
-                    using (GraphicsPath p = Round(r, r.Height / 2))
+                    Color top = Palette.PillTop(dark), bottom = Palette.PillBottom(dark);
+                    using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, w, h + 1), top, bottom, LinearGradientMode.Vertical)) g.FillPath(br, p);
+                    if (hover) using (SolidBrush hb = new SolidBrush(dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(14, 15, 23, 42))) g.FillPath(hb, p);
+                    g.SetClip(p);
+                    for (int i = 0; i < ms.Count; i++)
                     {
-                        Color top = Palette.PillTop(dark), bottom = Palette.PillBottom(dark);
-                        using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, w, h + 1), top, bottom, LinearGradientMode.Vertical)) g.FillPath(br, p);
-                        if (hover) using (SolidBrush hb = new SolidBrush(dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(14, 15, 23, 42))) g.FillPath(hb, p);
-                        g.SetClip(p);
-                        for (int i = 0; i < ms.Count; i++)
-                        {
-                            // Each cell's wash uses the state's surface: slate for offline, since red never fills a surface.
-                            Color c = Palette.Surface(ms[i].Level, dark);
-                            RectangleF cr = new RectangleF(pad + i * cell - (i == 0 ? pad : 0), 0, cell + (i == 0 || i == ms.Count - 1 ? pad : 0), h);
-                            using (LinearGradientBrush tb = new LinearGradientBrush(new RectangleF(cr.X, -1, cr.Width, h + 2), Palette.Alpha(c, 0), Palette.Alpha(c, Palette.Tint(ms[i].Level, dark)), LinearGradientMode.Vertical))
-                                g.FillRectangle(tb, cr);
-                        }
-                        g.ResetClip();
-                        using (Pen hl = new Pen(dark ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(200, 255, 255, 255), 1f))
-                            g.DrawLine(hl, r.X + r.Height / 2, r.Y + 1.2f, r.Right - r.Height / 2, r.Y + 1.2f);
-                        Color edge = hover ? (dark ? Color.FromArgb(140, 255, 255, 255) : Color.FromArgb(95, 0, 0, 0)) : Palette.Edge(dark);
-                        using (Pen pen = new Pen(edge, 1f)) g.DrawPath(pen, p);
+                        // Each cell's wash uses the state's surface: slate for offline, since red never fills a surface.
+                        Color c = Palette.Surface(ms[i].Level, dark);
+                        float cx = i == 0 ? 0 : lay.X[i], cr = i == ms.Count - 1 ? w : lay.X[i] + lay.Cell[i];
+                        RectangleF cellR = new RectangleF(cx, 0, cr - cx, h);
+                        using (LinearGradientBrush tb = new LinearGradientBrush(new RectangleF(cellR.X, -1, cellR.Width, h + 2), Palette.Alpha(c, 0), Palette.Alpha(c, Palette.Tint(ms[i].Level, dark)), LinearGradientMode.Vertical))
+                            g.FillRectangle(tb, cellR);
                     }
-                    using (Pen sep = new Pen(Palette.Sep(dark), 1f))
-                    using (SolidBrush tb = new SolidBrush(Palette.Text(dark))) using (SolidBrush mb = new SolidBrush(Palette.Alpha(Palette.Muted(dark), 210)))
-                        for (int i = 0; i < ms.Count; i++)
-                        {
-                            float x = pad + i * cell;
-                            if (i > 0) g.DrawLine(sep, x, 9 * scale, x, h - 9 * scale);
-                            if (compact) { float d = CompactDot * scale; Mark(g, ms[i].Level, new RectangleF(lay.DotX[i], (h - d) / 2f, d, d), scale); continue; }
-                            bool off = ms[i].Level == "red";
-                            float codeY = lay.Scored ? -0.5f : 2.5f, barY = lay.Scored ? 18.5f : 23f;
-                            g.DrawString(ms[i].Code, cf, off ? mb : tb, new RectangleF(x - 2 * scale, codeY * scale, cell + 4 * scale, 19 * scale), mid);
-                            Mark(g, ms[i].Level, new RectangleF(x + 6 * scale, barY * scale, cell - 12 * scale, PillBarH * scale), scale);
-                            if (lay.Scored) ScoreChip(g, ms[i].Score, x, cell, dark, scale);
-                        }
+                    g.ResetClip();
+                    using (Pen hl = new Pen(dark ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(200, 255, 255, 255), 1f))
+                        g.DrawLine(hl, r.X + r.Height / 2, r.Y + 1.2f, r.Right - r.Height / 2, r.Y + 1.2f);
+                    Color edge = hover ? (dark ? Color.FromArgb(140, 255, 255, 255) : Color.FromArgb(95, 0, 0, 0)) : Palette.Edge(dark);
+                    using (Pen pen = new Pen(edge, 1f)) g.DrawPath(pen, p);
                 }
-                return b;
+                using (Pen sep = new Pen(Palette.Sep(dark), 1f))
+                using (SolidBrush tb = new SolidBrush(Palette.Text(dark))) using (SolidBrush mb = new SolidBrush(Palette.Alpha(Palette.Muted(dark), 210)))
+                    for (int i = 0; i < ms.Count; i++)
+                    {
+                        float x = lay.X[i], cell = lay.Cell[i];
+                        if (i > 0) g.DrawLine(sep, x, 9.5f * scale, x, h - 9.5f * scale);
+                        if (compact) { float d = CompactDot * scale; Mark(g, ms[i].Level, new RectangleF(lay.DotX[i], (h - d) / 2f, d, d), scale); continue; }
+                        bool off = ms[i].Level == "red";
+                        if (lay.Scored)
+                        {
+                            // HW's rows: the label box at y 3.7 (9.4 tall), the value box at y 11.6 (15 tall).
+                            g.DrawString(PillName(ms[i], true), lf, off ? mb : tb, new RectangleF(x - 2 * scale, 3.7f * scale, cell + 4 * scale, 9.4f * scale), mid);
+                            DayScore sc = ms[i].Score;
+                            bool none = sc == null || !sc.Value.HasValue;
+                            using (SolidBrush vb = new SolidBrush(none ? Palette.Alpha(Palette.Muted(dark), 150) : Palette.Ink(Scores.Level(sc.Value), dark)))
+                                g.DrawString(none ? "–" : Scores.Text(sc.Value), vf, vb, new RectangleF(x - 2 * scale, (none ? 12.6f : 11.6f) * scale, cell + 4 * scale, 15f * scale), mid);
+                        }
+                        else g.DrawString(PillName(ms[i], false), vf, off ? mb : tb, new RectangleF(x - 2 * scale, 4f * scale, cell + 4 * scale, 21f * scale), mid);
+                        PillMark(g, ms[i].Level, new RectangleF(lay.DotX[i], PillBarY * scale, cell - 2 * PillBarInset * scale, PillBarH * scale), scale);
+                    }
             }
+            return b;
         }
 
-        // A cell's score for today on the pill: the number on a tint (green, amber) or in an outline (red, since red
-        // never fills a surface; "–" on a soft grey fill in a grey outline when there is no score). Nothing when the
-        // machine has no score record.
-        static void ScoreChip(Graphics g, DayScore sc, float x, float cell, bool dark, float scale)
+        // The state bar at HW's 2.6 DIP: working glows, idle is solid, offline is dashed (a hollow outline does not show
+        // at this height), so the shape still tells the state apart where the colour is hard to see.
+        static void PillMark(Graphics g, string level, RectangleF r, float scale)
         {
-            if (sc == null) return;
-            string level = Scores.Level(sc.Value), text = Scores.Text(sc.Value);
-            using (Font f = new Font("Segoe UI", ScorePx * scale, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (StringFormat mid = new StringFormat(StringFormatFlags.NoWrap | StringFormatFlags.NoClip) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-            {
-                float tw = g.MeasureString(text, f, PointF.Empty, StringFormat.GenericTypographic).Width;
-                float cw = Math.Min(cell - 6 * scale, Math.Max(tw + 12 * scale, 22 * scale)), ch = ScoreChipH * scale;
-                RectangleF r = new RectangleF(x + (cell - cw) / 2, ScoreChipY * scale, cw, ch);
-                // Green and amber are solid with dark ink; red stays an outline (red never fills a surface); none is a soft
-                // grey fill in a grey outline with the dash in the text colour (issue 162: an outline alone was too faint).
-                bool solid = level == "green" || level == "yellow", none = !sc.Value.HasValue;
-                if (solid) Fill(g, Palette.Dot(level), r, ch / 2);
-                else if (none)
-                {
-                    Fill(g, Palette.NoScoreFill(dark), r, ch / 2);
-                    Outline(g, Palette.NoScoreEdge(dark), RectangleF.Inflate(r, -0.5f * scale, -0.5f * scale), ch / 2, 1f * scale);
-                }
-                else Outline(g, Palette.Alpha(Palette.Dot("red"), 230), RectangleF.Inflate(r, -0.5f * scale, -0.5f * scale), ch / 2, 1f * scale);
-                using (SolidBrush b = new SolidBrush(solid ? Palette.ChipInk : none ? Palette.Text(dark) : Palette.Ink(level, dark)))
-                {
-                    // The "–" glyph is a hairline at this size; no score draws it as a solid 2 px bar instead.
-                    if (none) { float bw = 8 * scale, bh = Math.Max(2f, 2f * scale); Fill(g, b.Color, new RectangleF(r.X + (r.Width - bw) / 2, r.Y + (r.Height - bh) / 2, bw, bh), bh / 2); }
-                    else g.DrawString(text, f, b, new RectangleF(r.X, r.Y + 0.25f * scale, r.Width, r.Height), mid);
-                }
-            }
+            if (level != "red") { Mark(g, level, r, scale); return; }
+            Color c = Palette.Dot("red"); float dash = 3.5f * scale, gap = 2.5f * scale;
+            for (float x = r.X; x < r.Right - 0.5f; x += dash + gap) Fill(g, c, new RectangleF(x, r.Y, Math.Min(dash, r.Right - x), r.Height), r.Height / 2);
         }
 
         // What the pill draws from the machines: each level and today's score, so a pill is redrawn when either changes.
@@ -3476,21 +3504,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return ends.Length - 1;
         }
 
-        // ------------------------------------------------ god monograms (vector, in a unit box scaled to s)
+        // ------------------------------------------------ badge marks (vector, in a unit box scaled to s)
+        // The marks config.json's "icon" can name; a machine with none shows its first letter.
+        public static readonly string[] Icons = { "bolt", "visor", "prongs", "sun", "sword" };
         static PointF P(float x, float y, float ox, float oy, float s) { return new PointF(ox + x * s, oy + y * s); }
 
-        static void Glyph(Graphics g, string name, Color c, float ox, float oy, float s)
+        static void Glyph(Graphics g, Machine m, Color c, float ox, float oy, float s)
         {
+            string name = m.Name;
             using (SolidBrush br = new SolidBrush(c))
             using (Pen pen = new Pen(c, Math.Max(1.2f, s * 0.11f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             {
-                // Each machine keeps its god's mark under its new name (Aegis was Zeus's shield, and so on).
-                switch (MachineConfig.Canonical(name))
+                switch (m.Icon)
                 {
-                    case "Aegis":   // thunderbolt
+                    case "bolt":   // thunderbolt
                         g.FillPolygon(br, new PointF[] { P(0.62f, 0f, ox, oy, s), P(0.16f, 0.58f, ox, oy, s), P(0.46f, 0.58f, ox, oy, s), P(0.34f, 1f, ox, oy, s), P(0.86f, 0.40f, ox, oy, s), P(0.55f, 0.40f, ox, oy, s), P(0.70f, 0f, ox, oy, s) });
                         break;
-                    case "Helm":  // helm, with the T-shaped visor cut out
+                    case "visor":  // a helmet, with the T-shaped visor cut out
                         using (GraphicsPath hp = new GraphicsPath(FillMode.Alternate))
                         {
                             hp.AddArc(ox + 0.12f * s, oy + 0.04f * s, 0.76f * s, 0.76f * s, 180, 180);
@@ -3502,7 +3532,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             g.FillPath(br, hp);
                         }
                         break;
-                    case "Trident":   // trident
+                    case "prongs":   // a three-pronged spear
                         g.DrawLine(pen, P(0.5f, 0.06f, ox, oy, s), P(0.5f, 0.98f, ox, oy, s));
                         using (GraphicsPath tp = new GraphicsPath())
                         {
@@ -3512,7 +3542,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             g.DrawPath(pen, tp);
                         }
                         break;
-                    case "Chariot":   // sun
+                    case "sun":   // sun
                         g.FillEllipse(br, ox + 0.30f * s, oy + 0.30f * s, 0.40f * s, 0.40f * s);
                         for (int i = 0; i < 8; i++)
                         {
@@ -3520,13 +3550,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             g.DrawLine(pen, P(0.5f + cx * 0.32f, 0.5f + cy * 0.32f, ox, oy, s), P(0.5f + cx * 0.47f, 0.5f + cy * 0.47f, ox, oy, s));
                         }
                         break;
-                    case "Ancile":   // sword
+                    case "sword":   // sword
                         g.FillPolygon(br, new PointF[] { P(0.5f, 0f, ox, oy, s), P(0.6f, 0.14f, ox, oy, s), P(0.6f, 0.66f, ox, oy, s), P(0.4f, 0.66f, ox, oy, s), P(0.4f, 0.14f, ox, oy, s) });
                         Fill(g, c, new RectangleF(ox + 0.2f * s, oy + 0.66f * s, 0.6f * s, 0.1f * s), 0.05f * s);
                         g.FillRectangle(br, ox + 0.45f * s, oy + 0.74f * s, 0.1f * s, 0.16f * s);
                         g.FillEllipse(br, ox + 0.42f * s, oy + 0.88f * s, 0.16f * s, 0.12f * s);
                         break;
-                    default:   // a machine from config.json: its first letter
+                    default:   // no icon in config.json: the name's first letter
                         using (Font lf = new Font("Segoe UI Semibold", s * 0.92f, FontStyle.Regular, GraphicsUnit.Pixel))
                         using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                             g.DrawString(name.Length > 0 ? Text.First(name).ToUpperInvariant() : "?", lf, br, new RectangleF(ox - 0.2f * s, oy - 0.2f * s, s * 1.4f, s * 1.4f), sf);
@@ -3542,12 +3572,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (m.Level == "red")
             {
                 Outline(g, Palette.Alpha(c, 210), RectangleF.Inflate(r, -0.7f * scale, -0.7f * scale), 7 * scale, 1.3f * scale);
-                Glyph(g, m.Name, Palette.Muted(dark), r.X + r.Width * 0.19f, r.Y + r.Height * 0.19f, r.Width * 0.62f);
+                Glyph(g, m, Palette.Muted(dark), r.X + r.Width * 0.19f, r.Y + r.Height * 0.19f, r.Width * 0.62f);
                 return;
             }
             if (m.Level == "green") Fill(g, Palette.Alpha(c, dark ? 36 : 28), RectangleF.Inflate(r, 2.5f * scale, 2.5f * scale), 9 * scale);
             Fill(g, Palette.Alpha(c, Palette.Tint(m.Level, dark) + 10), r, 7 * scale);
-            Glyph(g, m.Name, Palette.Ink(m.Level, dark), r.X + r.Width * 0.19f, r.Y + r.Height * 0.19f, r.Width * 0.62f);
+            Glyph(g, m, Palette.Ink(m.Level, dark), r.X + r.Width * 0.19f, r.Y + r.Height * 0.19f, r.Width * 0.62f);
         }
 
         static string Gb(double bytes) { double g = bytes / 1073741824.0; return g >= 1000 ? (g / 1024).ToString("0.0", CultureInfo.InvariantCulture) + " TB" : Math.Round(g).ToString(CultureInfo.InvariantCulture) + " GB"; }
@@ -5586,7 +5616,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // Clicking the notification opens launch; the attribution line names the widget (the app shown is PowerShell).
         public static string Xml(string title, string text, string launch)
         {
-            return "<toast activationType=\"protocol\" launch=\"" + Esc(launch) + "\"><visual><binding template=\"ToastGeneric\"><text>" + Esc(title)
+            return "<toast" + (string.IsNullOrEmpty(launch) ? "" : " activationType=\"protocol\" launch=\"" + Esc(launch) + "\"") + "><visual><binding template=\"ToastGeneric\"><text>" + Esc(title)
                 + "</text><text>" + Esc(text) + "</text><text placement=\"attribution\">" + Esc(Attribution) + "</text></binding></visual></toast>";
         }
 
@@ -5997,7 +6027,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
     // ------------------------------------------------------------------ the widget
     internal sealed class Widget : ApplicationContext
     {
-        const string OlympusMachines = "https://olympus-pantheon.up.railway.app/#machines";
+        static string OlympusMachines { get { return Collector.OlympusPage; } }
 
         readonly Layered pill = new Layered(), card = new Layered();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
@@ -6207,7 +6237,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             string path = MachineConfig.FilePath;
             try
             {
-                if (!File.Exists(path)) { Directory.CreateDirectory(Log.Dir); File.WriteAllText(path, MachineConfig.Example, new UTF8Encoding(false)); Log.Write("config.json created from the example"); }
+                if (!File.Exists(path)) { Directory.CreateDirectory(Log.Dir); File.WriteAllText(path, MachineConfig.Starter(MachineConfig.HostName), new UTF8Encoding(false)); Log.Write("config.json created for this PC (config.example.json shows every key)"); }
             }
             catch (Exception e) { Log.Write("config.json not created: " + e.Message); }
             try { Process.Start(path); }
@@ -6675,7 +6705,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             h.Refresh = delegate { collector.RefreshNow(); if (card.Shown2) ShowCard(); };
             h.Interval = delegate(int sec) { cfg.IntervalSec = sec; cfg.Save(); Collector.IntervalSec = sec; collector.Wake(); Log.Write("refresh every " + Collector.IntervalLabel(sec)); if (card.Shown2) ShowCard(); };
             h.IntervalSec = Collector.IntervalSec;
-            h.Olympus = delegate { try { Process.Start(OlympusMachines); } catch { } };
+            h.Olympus = delegate { try { if (OlympusMachines.Length > 0) Process.Start(OlympusMachines); } catch { } };
             h.Log = delegate { Open(File.Exists(Log.FilePath) ? Log.FilePath : Log.Dir); };
             h.DataFolder = delegate { Open(Log.Dir); };
             h.Reset = delegate { cfg.OffsetFromRight = -1; cfg.Save(); Housekeep(); };
@@ -7039,8 +7069,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 sb.Append("## " + name + "\n");
                 foreach (Row r in rows) if (r.Kind != "div" && r.Kind != "gap" && r.Kind != "strip" && r.Kind != "tstart" && r.Kind != "tend") sb.Append(r.Kind + " | " + r.Left + (r.Right.Length > 0 ? " | " + r.Right : "") + "\n");
             };
-            dump("focus Zeus", Painter.CardRows(s, 99, false, 0, false, now));
-            dump("focus Poseidon, pinned", Painter.CardRows(s, 99, true, 2, false, now));
+            dump("focus Kronos", Painter.CardRows(s, 99, false, 0, false, now));
+            dump("focus Okeanos, pinned", Painter.CardRows(s, 99, true, 2, false, now));
             dump("all, cap 2", Painter.CardRows(s, 2, false, -1, false, now));
             List<Row> busy = Painter.CardRows(s, 0, false, 1, true, now); sb.Append("checking: " + busy[busy.Count - 1].Left + "\n");
             List<Row> old = Painter.CardRows(s, 0, false, 1, false, now.AddMinutes(7)); sb.Append("old: " + old[old.Count - 1].Left + "\n");
@@ -7141,7 +7171,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 sb.Append("  saved and read back: offline " + string.Join(",", new List<string>(back.OfflineSince.Keys).ToArray()) + ", sent " + string.Join(",", back.Sent.ToArray())
                     + ", broken file " + OfflineAlerts.Parse("{not json").OfflineSince.Count + "\n");
                 oa.Observe(am, t0 + 47 * 60 + OfflineAlerts.StaleSeconds + 60);
-                sb.Append("  after a gap with no rounds the outage restarts at the next round: +" + ((oa.Since("Poseidon") - t0) / 60) + " min\n");
+                sb.Append("  after a gap with no rounds the outage restarts at the next round: +" + ((oa.Since("Okeanos") - t0) / 60) + " min\n");
                 foreach (string t in shownT) sb.Append("  handed to Windows: " + t + "\n");
             }
             sb.Append("toast xml: " + Toast.Xml("A & B <x>", "It's \"down\"", "https://example.com/?a=1&b=2") + "\n");
@@ -7162,7 +7192,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Machine ha = s.Machines[1];
             ha.Headless = 1; SessionInfo hs = new SessionInfo(); hs.Project = "api"; hs.File = "proj/a.jsonl"; hs.Entry = "sdk-cli"; hs.AgeMinutes = 1; ha.Sessions.Add(hs);
             string work = "@@WSESS proj/a.jsonl\n{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Fix the login bug, key sk-" + "ant-FAKEFAKEFAKEFAKEFAKE\"}}\n"
-                + "@@WRUN Run 2026-11-23-01-07-0708 · running · 4 h 10 min of 5.5 h worked, 1 h 20 min left (hard end 06:41 Dallas (UTC−6)) · 26/32 tasks done\n"
+                + "@@WRUN Run 2026-11-23-01-07-0708 · running · 4 h 10 min of 5.5 h worked, 1 h 20 min left (hard end 06:41 New York (UTC−5)) · 26/32 tasks done\n"
                 + "@@WNEXT Next: task 27 \"Add the export test\"\n@@WHEAD 01:02:03\n@@WHEAD 4210\n@@WDOCK forge-01|Up 3 hours\n@@WDOCK old-db|Exited (0) 2 days ago\n@@WEND\n";
             ha.Work = WorkInfo.Parse(work, ha.Sessions);
             WorkInfo cut = WorkInfo.Parse("@@WRUN Run x · paused · 1 h of 2 h worked · 1/3 tasks done\n", new List<SessionInfo>());
@@ -7191,16 +7221,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             po.Work = cut;
             foreach (SessionInfo x in ze.Sessions) x.Prompt = "prompt for " + x.Project;
-            // Claude Code usage: CLI lines (Central zone dropped, another zone kept), an older reading whose latest check
-            // failed, no limits printed, the Mac usage widget's reading, and not read yet (Ares).
-            ze.Usage = UsageInfo.Parse("You are currently using your subscription\n\nCurrent session: 18% used · resets Nov 23, 10:20am (America/Chicago)\n"
-                + "Current week (all models): 96% used · resets Nov 25, 3pm (America/Chicago)\nCurrent week (Fable): 28% used · resets Nov 25, 3pm (America/Chicago)\n@@UACCT owner@example.com|Example Labs\n@@UEND\n", now);
-            ha.Usage = UsageInfo.Parse("Current session: 0% used · resets Nov 23, 11:59am (America/North_Dakota/New_Salem)\nCurrent week (all models): 72.5% used · resets Nov 26, 7:59pm (America/Los_Angeles)\n@@UEND\n", now.AddMinutes(-20));
+            // Claude Code usage: CLI lines (this PC's zone dropped, another zone kept), an older reading whose latest check
+            // failed, no limits printed, the Mac usage widget's reading, and not read yet (Krios).
+            ze.Usage = UsageInfo.Parse("You are currently using your subscription\n\nCurrent session: 18% used · resets Nov 23, 10:20am (America/New_York)\n"
+                + "Current week (all models): 96% used · resets Nov 25, 3pm (America/New_York)\nCurrent week (Fable): 28% used · resets Nov 25, 3pm (America/New_York)\n@@UACCT owner@example.com|Example Labs\n@@UEND\n", now);
+            ha.Usage = UsageInfo.Parse("Current session: 0% used · resets Nov 23, 11:59am (America/Detroit)\nCurrent week (all models): 72.5% used · resets Nov 26, 7:59pm (America/Los_Angeles)\n@@UEND\n", now.AddMinutes(-20));
             ha.Usage.Error = "no answer in 40 s";
             po.Usage = UsageInfo.Parse("@@UEND\n", now);
             he.Usage = UsageInfo.Parse("@@UREAD {\"scoped\":[],\"fetchedAt\":" + (now.ToUnixTimeSeconds() - 750) + ".5,\"weekly\":{\"used\":91,\"kind\":\"weekly\"}}\n@@UEND\n", now);
             UsageInfo ucut = UsageInfo.Parse("", now);
-            sb.Append("usage parse: Zeus " + ze.Usage.Session + "/" + ze.Usage.Week + " " + ze.Usage.Source + ", Helios " + he.Usage.Week + " " + he.Usage.Source + " no 5-hour " + he.Usage.NoSession
+            sb.Append("usage parse: Kronos " + ze.Usage.Session + "/" + ze.Usage.Week + " " + ze.Usage.Source + ", Hyperion " + he.Usage.Week + " " + he.Usage.Source + " no 5-hour " + he.Usage.NoSession
                 + ", empty ok " + ucut.Ok + " error " + ucut.Error + "\n");
             sb.Append("claude -p counts: work run " + Collector.HeadlessArg.IsMatch("claude.exe -p \"go\"") + ", usage check " + Collector.HeadlessArg.IsMatch("claude.exe -p \"/usage\" --no-session-persistence")
                 + ", remote usage check " + Collector.HeadlessArg.IsMatch("claude.exe -p /usage --no-session-persistence") + "\n");
@@ -7216,8 +7246,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 using (Bitmap pb = Painter.Pill(s.Machines, true, sc, false))
                 {
                     Painter.PillLayout lay = Painter.LayOut(s.Machines, sc);
-                    bool inside = true; for (int i = 0; i + 1 < lay.Ends.Length; i++) inside &= lay.Ends[i] > lay.CodeX[i] + lay.CodeWidth[i] && lay.Ends[i] < lay.DotX[i + 1];
-                    sb.Append("pill layout at " + sc.ToString(CultureInfo.InvariantCulture) + ": width matches drawn pill " + (lay.W == pb.Width ? "yes" : "no") + ", cell edges between codes " + (inside ? "yes" : "no") + "\n");
+                    bool inside = true; for (int i = 0; i + 1 < lay.Ends.Length; i++) inside &= lay.Ends[i] > lay.NameX[i] + lay.NameWidth[i] && lay.Ends[i] < lay.DotX[i + 1];
+                    // The System Stats widget's pill height (34 DIP, rounded up as it does) and its 8 DIP side padding.
+                    bool hw = pb.Height == (int)Math.Ceiling(34 * sc) && Math.Abs(lay.X[0] - 8 * sc) < 0.01f;
+                    List<string> cw = new List<string>(); for (int i = 0; i < lay.Cell.Length; i++) cw.Add(Math.Round(lay.Cell[i] / sc).ToString(CultureInfo.InvariantCulture));
+                    sb.Append("pill layout at " + sc.ToString(CultureInfo.InvariantCulture) + ": " + pb.Width + "x" + pb.Height + " px, width matches drawn pill " + (lay.W == pb.Width ? "yes" : "no") + ", cell edges between names " + (inside ? "yes" : "no")
+                        + ", HW height and padding " + (hw ? "yes" : "no") + ", cell widths (DIP) " + string.Join(" ", cw.ToArray()) + "\n");
                 }
             // Wave 3: config.json (valid, broken, each refused value, the example), the pill for 3 and 8 machines, the
             // uptime history (spacing, unknown rounds, gaps, a clock ahead, pruning, days in a time zone, a round trip, a
@@ -7229,30 +7263,39 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     foreach (Machine m in c.Machines) l.Add(m.Name + "/" + m.Code + "/" + m.Kind + "/" + (m.Alias ?? "-") + "/" + m.Os + "/" + m.Runners.Length);
                     return string.Join(", ", l.ToArray()) + (c.Error.Length > 0 ? " | error: " + c.Error : "");
                 };
-                sb.Append("config default: " + desc(MachineConfig.Default()) + "\n");
-                MachineConfig good = MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Hades\",\"ssh\":\"hades-lan\"},{\"name\":\"Build box\",\"ssh\":\"builder@build-1.test\",\"os\":\"Ubuntu 24.04\",\"runners\":[\"build-\"]}]}", MachineConfig.Default());
+                // No config.json: this PC alone, under its Windows name (a made-up one here).
+                sb.Append("config default: " + desc(MachineConfig.ThisPcOnly("DEMO-PC")) + "\n");
+                sb.Append("config Edit config creates: " + desc(MachineConfig.FromText(MachineConfig.Starter("DEMO-PC"), null)) + "\n");
+                MachineConfig good = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\",\"os\":\"Windows 11 Home\"},{\"name\":\"Talos\",\"ssh\":\"typhon-lan\",\"os\":\"Ubuntu 22.04\",\"runners\":[\"typhon-\",\"talos-\"]},{\"name\":\"Build box\",\"ssh\":\"builder@build-1.test\",\"os\":\"Ubuntu 24.04\",\"runners\":[\"build-\"]}]}", SampleConfig());
                 sb.Append("config 3 machines: " + desc(good) + "\n");
-                // Helm, retired on 2026-12-10, is still shown when config.json lists it by either name, with its old values.
-                sb.Append("config lists retired Helm: " + desc(MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Helm\"}]}", null)) + " / " + desc(MachineConfig.FromText("{\"machines\":[{\"name\":\"hades\"}]}", null)) + "\n");
-                sb.Append("config broken JSON: " + desc(MachineConfig.FromText("{\"machines\": [ {\"name\": \"Zeus\"", good)) + "\n");
+                // Every value comes from the file: seat, former names (a string or a list), icon, runner lists, scores address.
+                {
+                    MachineConfig full = MachineConfig.FromText("{\"machines\":[{\"name\":\"Talos\",\"ssh\":\"typhon\",\"seat\":\"typhon\",\"former\":\"Typhon\",\"icon\":\"visor\"},{\"name\":\"Box\",\"ssh\":\"box\",\"former\":[\"Old box\",\"Crate\"]}],\"runnerSources\":[\"orgs/example-org\"],\"scoresUrl\":\"https://scores.example.com/api/today\"}", null);
+                    sb.Append("config every key: " + desc(full) + ", seat " + full.Machines[0].Seat + ", former " + string.Join("/", full.Machines[0].Former) + " and " + string.Join("/", full.Machines[1].Former)
+                        + ", icons " + full.Machines[0].Icon + " and " + (full.Machines[1].Icon.Length == 0 ? "(first letter)" : full.Machines[1].Icon) + ", runner sources " + string.Join(" ", full.RunnerSources) + ", scores " + full.ScoresUrl + "\n");
+                }
+                sb.Append("config broken JSON: " + desc(MachineConfig.FromText("{\"machines\": [ {\"name\": \"Kronos\"", good)) + "\n");
                 sb.Append("config broken at the first start: " + desc(MachineConfig.FromText("not json", null)) + "\n");
                 string[] bad = {
                     "[]", "{}", "{\"machines\":[]}", "{\"machines\":[1]}", "{\"machines\":[{\"code\":\"X\"}]}",
                     "{\"machines\":[{\"name\":\"A\",\"ssh\":\"-oProxyCommand=calc\"}]}", "{\"machines\":[{\"name\":\"A\",\"ssh\":\"a b\"}]}",
                     "{\"machines\":[{\"name\":\"A\"}]}", "{\"machines\":[{\"name\":\"A\",\"ssh\":\"a\",\"kind\":\"mac\"}]}",
-                    "{\"machines\":[{\"name\":\"A\",\"ssh\":\"a\",\"code\":\"ABCD\"}]}", "{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"zeus\",\"ssh\":\"z\"}]}",
+                    "{\"machines\":[{\"name\":\"A\",\"ssh\":\"a\",\"code\":\"ABCD\"}]}", "{\"machines\":[{\"name\":\"Kronos\",\"kind\":\"local\"},{\"name\":\"kronos\",\"ssh\":\"z\"}]}",
+                    "{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\",\"former\":[\"Old\"]},{\"name\":\"old\",\"ssh\":\"o\"}]}",
+                    "{\"machines\":[{\"name\":\"A\",\"ssh\":\"a\",\"icon\":\"crown\"}]}", "{\"machines\":[{\"name\":\"A\",\"ssh\":\"a\",\"former\":[1]}]}",
+                    "{\"machines\":[{\"name\":\"A\",\"ssh\":\"a\"}],\"runnerSources\":[\"users/x\"]}", "{\"machines\":[{\"name\":\"A\",\"ssh\":\"a\"}],\"scoresUrl\":\"http://x.test/s\"}",
                     "{\"machines\":[{\"name\":\"Alpha\",\"ssh\":\"a\"},{\"name\":\"Alps\",\"ssh\":\"b\"}]}",
-                    "{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Other\",\"kind\":\"local\",\"code\":\"OT\"}]}",
+                    "{\"machines\":[{\"name\":\"Kronos\",\"kind\":\"local\"},{\"name\":\"Other\",\"kind\":\"local\",\"code\":\"OT\"}]}",
                     "{\"machines\":[{\"name\":\"A name that is far too long\",\"ssh\":\"a\"}]}",
                     "{\"machines\":[{\"name\":\"M1\",\"ssh\":\"a\"},{\"name\":\"M2\",\"ssh\":\"a\"},{\"name\":\"M3\",\"ssh\":\"a\"},{\"name\":\"M4\",\"ssh\":\"a\"},{\"name\":\"M5\",\"ssh\":\"a\"},{\"name\":\"M6\",\"ssh\":\"a\"},{\"name\":\"M7\",\"ssh\":\"a\"},{\"name\":\"M8\",\"ssh\":\"a\"},{\"name\":\"M9\",\"ssh\":\"a\"}]}" };
                 foreach (string b in bad) { MachineConfig c = MachineConfig.FromText(b, good); sb.Append("config refused: " + c.Error + " | kept " + c.Machines.Count + "\n"); }
                 MachineConfig ex = MachineConfig.FromText(MachineConfig.Example, null);
-                sb.Append("config example: " + (ex.Error.Length == 0 && desc(ex) == desc(MachineConfig.Default()) ? "parses to the built-in machines" : "differs: " + desc(ex)) + "\n");
-                sb.Append("config local kind drops the ssh alias: " + desc(MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\",\"ssh\":\"zeus\"}]}", null)) + "\n");
+                sb.Append("config example: " + (ex.Error.Length == 0 && desc(ex) == desc(SampleConfig()) && ex.RunnerSources.Length == 2 && ex.ScoresUrl.Length > 0 ? "parses to the sample fleet" : "differs: " + desc(ex)) + "\n");
+                sb.Append("config local kind drops the ssh alias: " + desc(MachineConfig.FromText("{\"machines\":[{\"name\":\"Kronos\",\"kind\":\"local\",\"ssh\":\"kronos\"}]}", null)) + "\n");
                 // The pill grows and shrinks with the list.
                 foreach (int n in new int[] { 3, 8 })
                 {
-                    StringBuilder js = new StringBuilder("{\"machines\":[{\"name\":\"Zeus\"}");
+                    StringBuilder js = new StringBuilder("{\"machines\":[{\"name\":\"Kronos\",\"kind\":\"local\"}");
                     for (int i = 1; i < n; i++) js.Append(",{\"name\":\"Node " + i + "\",\"ssh\":\"node" + i + "\"}");   // no codes: made from the names
                     MachineConfig c = MachineConfig.FromText(js.Append("]}").ToString(), null);
                     List<Machine> ms = c.Fresh();
@@ -7282,8 +7325,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 for (long t = 12 * 3600; t < 18 * 3600; t += 60) step(t, true, "yellow");
                 for (long t = 18 * 3600; t < 20 * 3600; t += 60) step(t, false, "red");
                 int rows1 = uh.Rows["Forge"].Count;
-                sb.Append("history rows: Forge " + rows1 + " (a level change or every 5 min), Aegis " + uh.Rows["Aegis"].Count + ", Ancile " + (uh.Rows.ContainsKey("Ancile") ? "some" : "none (never checked)")
-                    + ", Chariot " + (uh.Rows.ContainsKey("Chariot") ? "some" : "none (late checks)") + "\n");
+                sb.Append("history rows: Forge " + rows1 + " (a level change or every 5 min), Atlas " + uh.Rows["Atlas"].Count + ", Nyx " + (uh.Rows.ContainsKey("Nyx") ? "some" : "none (never checked)")
+                    + ", Selene " + (uh.Rows.ContainsKey("Selene") ? "some" : "none (late checks)") + "\n");
                 // Day 3 (Nov 22), from 08:00: Forge up 4 h. A row from a clock that ran ahead (+2 h) is dropped first.
                 uh.Rows["Forge"].Add(new long[] { d0 + 2 * 86400 + 10 * 3600, 2 });
                 for (long t = 2 * 86400 + 8 * 3600; t < 2 * 86400 + 12 * 3600; t += 60) step(t, true, "green");
@@ -7298,22 +7341,22 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 sb.Append("history Forge days (UTC): " + show(days) + " | total " + (tot.HasValue ? (tot.Value * 100).ToString("0.#", CultureInfo.InvariantCulture) : "-") + "\n");
                 days = uh.Daily("Forge", nowH, TimeSpan.FromHours(-6), out tot);
                 sb.Append("history Forge days (UTC-6): " + show(days) + "\n");
-                sb.Append("history Ancile: " + show(uh.Daily("Ancile", nowH, TimeSpan.Zero, out tot)) + " | total " + (tot.HasValue ? "?" : "none") + "\n");
+                sb.Append("history Nyx: " + show(uh.Daily("Nyx", nowH, TimeSpan.Zero, out tot)) + " | total " + (tot.HasValue ? "?" : "none") + "\n");
                 string ser = uh.Serialize(nowH);
                 UptimeHistory back = UptimeHistory.Parse(ser);
                 sb.Append("history round trip: " + (back.Serialize(nowH) == ser) + ", " + ser.Length + " characters\n");
                 Func<long, string> kept = delegate(long at) { UptimeHistory pr = UptimeHistory.Parse(uh.Serialize(at)); return pr.Rows.ContainsKey("Forge") ? pr.Rows["Forge"].Count.ToString(CultureInfo.InvariantCulture) : "0"; };
                 sb.Append("history prune, Forge rows: now " + kept(nowH) + ", 15 days after Nov 20 15:00 " + kept(d0 + 15 * 86400L + 15 * 3600) + ", 16 days after the last " + kept(nowH + 16 * 86400L) + "\n");
                 sb.Append("history damaged: " + UptimeHistory.Parse("{\"v\":1,\"m\":{\"A\":[[1,2],[\"x\",1],[3,9],[2],[0,1],[5,0]]}}").Serialize(10) + ", not JSON " + UptimeHistory.Parse("{{").Rows.Count + "\n");
-                // Helm was retired on 2026-12-10: a history.json with its rows (under Helm or its old name Hades) still loads,
-                // and no shown machine takes them; they age out after 15 days.
+                // A machine taken out of config.json (Talos): its history.json rows still load, no shown machine takes them, and
+                // they age out after 15 days.
                 {
-                    UptimeHistory retiredH = UptimeHistory.Parse("{\"v\":1,\"m\":{\"Aegis\":[[" + (nowH - 1800) + ",2]],\"Helm\":[[" + (nowH - 1800) + ",1]],\"Hades\":[[" + (nowH - 900) + ",2]]}}");
+                    UptimeHistory retiredH = UptimeHistory.Parse("{\"v\":1,\"m\":{\"Atlas\":[[" + (nowH - 1800) + ",2]],\"Talos\":[[" + (nowH - 1800) + ",1],[" + (nowH - 900) + ",2]]}}");
                     List<Machine> shownNow = Machine.All(); retiredH.Apply(shownNow, nowH, TimeSpan.Zero);
                     List<string> ok = new List<string>(retiredH.Rows.Keys); ok.Sort(StringComparer.Ordinal);
-                    sb.Append("history with retired Helm rows: keys " + string.Join(" ", ok.ToArray()) + " (Helm " + retiredH.Rows["Helm"].Count + " rows), shown "
+                    sb.Append("history with an unlisted machine's rows: keys " + string.Join(" ", ok.ToArray()) + " (Talos " + retiredH.Rows["Talos"].Count + " rows), shown "
                         + string.Join(" ", shownNow.ConvertAll(delegate(Machine m) { return m.Code + (m.UptimePct.HasValue ? " " + (m.UptimePct.Value * 100).ToString("0", CultureInfo.InvariantCulture) : " -"); }).ToArray())
-                        + ", Helm rows 16 days later " + (UptimeHistory.Parse(retiredH.Serialize(nowH + 16 * 86400L)).Rows.ContainsKey("Helm") ? "kept" : "gone") + "\n");
+                        + ", Talos rows 16 days later " + (UptimeHistory.Parse(retiredH.Serialize(nowH + 16 * 86400L)).Rows.ContainsKey("Talos") ? "kept" : "gone") + "\n");
                 }
                 string hdir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outPath)), "history-test");
                 Directory.CreateDirectory(hdir);
@@ -7351,8 +7394,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 // The same for alerts.json: an outage's start and its sent alert survive, so the alert is not shown twice.
                 string alpath = Path.Combine(hdir, "alerts.json");
                 long at0 = 1765300000;
-                File.WriteAllText(alpath, "{\"offline_since\":{\"Chariot\":" + at0 + "},\"sent\":[\"Chariot\"],\"seen_at\":" + (at0 + 60) + "}");
-                List<Machine> ams = Machine.Builtin(); foreach (Machine am in ams) am.ProbeOk = am.Name == "Chariot" ? (bool?)false : true;
+                File.WriteAllText(alpath, "{\"offline_since\":{\"Selene\":" + at0 + "},\"sent\":[\"Selene\"],\"seen_at\":" + (at0 + 60) + "}");
+                List<Machine> ams = SampleConfig().Fresh(); foreach (Machine am in ams) am.ProbeOk = am.Name == "Selene" ? (bool?)false : true;
                 OfflineAlerts la;
                 using (new FileStream(alpath, FileMode.Open, FileAccess.Read, FileShare.None)) la = OfflineAlerts.Load(alpath);
                 List<string> toasts = new List<string>();
@@ -7361,7 +7404,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 la.Round(ams, new Settings(), at0 + 180, send);
                 la.Round(ams, new Settings(), at0 + 800, send);
                 OfflineAlerts aBack = OfflineAlerts.Load(alpath);
-                sb.Append("alerts file locked at start: Chariot offline since the saved start " + (aBack.Since("Chariot") == at0) + ", alerts shown again " + toasts.Count + "\n");
+                sb.Append("alerts file locked at start: Selene offline since the saved start " + (aBack.Since("Selene") == at0) + ", alerts shown again " + toasts.Count + "\n");
                 // Text cut to a length keeps every emoji whole (the Task cell, the saved search, config.json messages).
                 string emo = "🚀";
                 Machine tm = new Machine(); tm.Name = "Demo"; tm.ProbeOk = true;
@@ -7421,7 +7464,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 pa.Round(five, pon, t0 + 11 * 60, delegate(string a, string b) { return true; });
                 int before = pa.OfflineSince.Count, sentBefore = pa.Sent.Count;
                 pa.Round(five.GetRange(0, 4), pon, t0 + 12 * 60, delegate(string a, string b) { return true; });
-                sb.Append("alerts after Ares is removed: offline " + before + " -> " + pa.OfflineSince.Count + ", alerted " + sentBefore + " -> " + pa.Sent.Count + "\n");
+                sb.Append("alerts after Krios is removed: offline " + before + " -> " + pa.OfflineSince.Count + ", alerted " + sentBefore + " -> " + pa.Sent.Count + "\n");
                 // The menu's new items, with what they do.
                 Widget.MenuHandlers nh = new Widget.MenuHandlers(); int clicks = 0;
                 nh.All = delegate { clicks += 1; }; nh.EditConfig = delegate { clicks += 10; };
@@ -7471,24 +7514,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             sb.Append("TC-98 long prompt with an emoji at the cut => " + cut98.Length + " chars, half an emoji left " + char.IsHighSurrogate(cut98[cut98.Length - 2]) + "\n");
             // Issue 147: the renamed machines, Olympus heartbeats under either name, the heartbeat badge, the probe's
             // Docker and compute pool lines, closed tiles and which tiles a full card opens.
-            foreach (Machine b in Machine.Known()) sb.Append((Machine.Builtin().Exists(delegate(Machine x) { return x.Name == b.Name; }) ? "name map: " : "retired, not shown: ") + b.Name + " " + b.Code + ", seat " + b.Seat + ", was " + string.Join("/", b.Former) + ", ssh " + (b.Alias ?? "(this PC)") + "\n");
-            sb.Append("canonical: zeus -> " + MachineConfig.Canonical("zeus") + ", POSEIDON -> " + MachineConfig.Canonical("POSEIDON") + ", Helm -> " + MachineConfig.Canonical("Helm") + ", hades -> " + MachineConfig.Canonical("hades") + ", Box -> " + MachineConfig.Canonical("Box") + "\n");
+            foreach (Machine b in Machine.All()) sb.Append("name map: " + b.Name + " " + b.Code + ", seat " + b.Seat + ", was " + string.Join("/", b.Former) + ", ssh " + (b.Alias ?? "(this PC)") + ", icon " + b.Icon + "\n");
+            sb.Append("canonical: kronos -> " + MachineConfig.Canonical("kronos") + ", OKEANOS -> " + MachineConfig.Canonical("OKEANOS") + ", Talos -> " + MachineConfig.Canonical("Talos") + ", Box -> " + MachineConfig.Canonical("Box") + "\n");
             {
                 List<Machine> hm = TestFleet();
-                // Olympus lists Aegis under its new name and an older row under the old one, Trident in lower case, Chariot
-                // under its old name only; Forge and Ancile are not listed.
-                object hb = J.Parse("{\"machines\":[{\"name\":\"Aegis\",\"lastSeenAt\":\"2026-11-22T11:58:00Z\",\"latest\":{\"cpuPercent\":12}},"
-                    + "{\"name\":\"Zeus\",\"lastSeenAt\":\"2026-11-21T08:00:00Z\",\"latest\":{\"cpuPercent\":99}},"
-                    + "{\"name\":\"trident\",\"lastSeenAt\":\"2026-11-22T11:48:00Z\",\"latest\":{\"cpuPercent\":5}},"
-                    + "{\"name\":\"Helios\",\"lastSeenAt\":\"2026-11-22T11:59:00Z\",\"latest\":{\"cpuPercent\":7}}]}");
+                // Olympus lists Atlas under its new name and an older row under the old one, Iris in lower case, Selene
+                // under its old name only; Forge and Nyx are not listed.
+                object hb = J.Parse("{\"machines\":[{\"name\":\"Atlas\",\"lastSeenAt\":\"2026-11-22T11:58:00Z\",\"latest\":{\"cpuPercent\":12}},"
+                    + "{\"name\":\"Kronos\",\"lastSeenAt\":\"2026-11-21T08:00:00Z\",\"latest\":{\"cpuPercent\":99}},"
+                    + "{\"name\":\"iris\",\"lastSeenAt\":\"2026-11-22T11:48:00Z\",\"latest\":{\"cpuPercent\":5}},"
+                    + "{\"name\":\"Hyperion\",\"lastSeenAt\":\"2026-11-22T11:59:00Z\",\"latest\":{\"cpuPercent\":7}}]}");
                 Collector.MergeHeartbeats(hm, hb);
                 foreach (Machine m in hm)
                 {
                     m.ProbeOk = true; m.GhExit = 0; m.ClaudeIn = true; Rules.Classify(m, now);
                     sb.Append("heartbeat " + m.Name + ": " + (m.LastSeen.HasValue ? ((int)(now - m.LastSeen.Value).TotalMinutes) + " min old, cpu " + m.Cpu : "none") + ", badge '" + m.HbBadge + "', problems " + m.Problems.Count + "\n");
                 }
-                Collector.MergeRunners(hm, new object[] { J.Parse("{\"name\":\"trident-docker-1\",\"status\":\"online\",\"busy\":true}"), J.Parse("{\"name\":\"poseidon-all-repos-docker-1\",\"status\":\"online\",\"busy\":false}"), J.Parse("{\"name\":\"helios-marketingmax-docker-arm-1\",\"status\":\"offline\",\"busy\":false}") });
-                sb.Append("runners: Trident " + hm[2].CiOnline + "/" + hm[2].CiTotal + " busy " + string.Join(",", hm[2].CiBusyNames.ToArray()) + ", Chariot " + hm[3].CiOnline + "/" + hm[3].CiTotal + "\n");
+                Collector.MergeRunners(hm, new object[] { J.Parse("{\"name\":\"iris-docker-1\",\"status\":\"online\",\"busy\":true}"), J.Parse("{\"name\":\"okeanos-all-repos-docker-1\",\"status\":\"online\",\"busy\":false}"), J.Parse("{\"name\":\"hyperion-demo-docker-arm-1\",\"status\":\"offline\",\"busy\":false}") });
+                sb.Append("runners: Iris " + hm[2].CiOnline + "/" + hm[2].CiTotal + " busy " + string.Join(",", hm[2].CiBusyNames.ToArray()) + ", Selene " + hm[3].CiOnline + "/" + hm[3].CiTotal + "\n");
             }
             List<string> badges = new List<string>();
             foreach (double? a in new double?[] { null, 4, 5, 9.7, 600, double.PositiveInfinity }) badges.Add((a.HasValue ? a.Value.ToString(CultureInfo.InvariantCulture) : "unknown") + " => '" + Rules.HbBadge(a) + "'");
@@ -7505,7 +7548,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 Snapshot cs2 = Sample(); int n2 = cs2.Machines.Count;
                 int[] caps2 = new int[n2]; for (int i = 0; i < n2; i++) caps2[i] = 99;
-                dump("closed tiles, Aegis open (sample)", Painter.CardRows(cs2, caps2, false, new bool[n2], Painter.DefaultOpen(cs2, 0), false, 0, false, now, ""));
+                dump("closed tiles, Atlas open (sample)", Painter.CardRows(cs2, caps2, false, new bool[n2], Painter.DefaultOpen(cs2, 0), false, 0, false, now, ""));
                 foreach (int[] area in new int[][] { new int[] { 1536, 872 }, new int[] { 2560, 1352 } })
                 {
                     float sz = Painter.CardZoom; int cw = Painter.CardWidth(area[0], area[0], sz), ch = Painter.CardHeight(area[1], area[1], sz);
@@ -7514,7 +7557,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     bool[] op2 = Painter.OpenToFit(cs2, false, sz, cw, ch, -1, false, now, "", user);
                     List<string> o1 = new List<string>(), o2 = new List<string>();
                     for (int i = 0; i < n2; i++) { if (op[i]) o1.Add(cs2.Machines[i].Code); if (op2[i]) o2.Add(cs2.Machines[i].Code); }
-                    sb.Append("open on a " + area[0] + "x" + area[1] + " card: " + string.Join(" ", o1.ToArray()) + "; after closing AE and opening CH: " + string.Join(" ", o2.ToArray()) + "\n");
+                    sb.Append("open on a " + area[0] + "x" + area[1] + " card: " + string.Join(" ", o1.ToArray()) + "; after closing AT and opening SE: " + string.Join(" ", o2.ToArray()) + "\n");
                 }
             }
             // Issue 149: today's productivity score per machine (company dashboard): colours, parsing, a missing API ("–",
@@ -7524,7 +7567,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (int? v in new int?[] { null, 0, 49, 50, 79, 80, 100 }) lv.Add((v.HasValue ? v.Value.ToString(CultureInfo.InvariantCulture) : "none") + " => " + Scores.Text(v) + " " + Scores.Level(v));
                 sb.Append("score colours: " + string.Join(" | ", lv.ToArray()) + "\n");
                 Dictionary<string, DayScore> got = Scores.Parse(SampleScoresJson(now));
-                foreach (string id in new string[] { "zeus", "poseidon", "helios" })
+                foreach (string id in new string[] { "kronos", "okeanos", "hyperion" })
                 {
                     DayScore d = got[id]; List<string> pl = new List<string>();
                     foreach (ScorePart p in d.Parts) pl.Add(p.Key + " " + Scores.LostText(p));
@@ -7536,7 +7579,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     catch (Exception e) { return "error: " + e.Message; }
                 };
                 sb.Append("score answers: 401 " + read(401, "") + " | 503 " + read(503, "") + " | 302 " + read(302, "") + " | HTML " + read(200, "<!DOCTYPE html><html>Sign in</html>")
-                    + " | no machines " + read(200, "{\"day\":\"2026-11-22\"}") + " | empty list " + read(200, "{\"machines\":[]}") + " | cut off " + read(200, "{\"machines\":[{\"id\":\"zeus\",") + "\n");
+                    + " | no machines " + read(200, "{\"day\":\"2026-11-22\"}") + " | empty list " + read(200, "{\"machines\":[]}") + " | cut off " + read(200, "{\"machines\":[{\"id\":\"kronos\",") + "\n");
                 Func<List<Machine>, string> shown = delegate(List<Machine> l)
                 {
                     List<string> o = new List<string>();
@@ -7548,8 +7591,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Scores.Apply(sm, true, null, null, "the read token was refused (HTTP 401)", now); sb.Append("scores, API refused: " + shown(sm) + "\n");
                 Scores.Apply(sm, true, got, now.AddMinutes(-20), "HTTP 503", now); sb.Append("scores, last read 20 min ago: " + shown(sm) + "\n");
                 Scores.Apply(sm, true, got, now.AddMinutes(-14), "HTTP 503", now); sb.Append("scores, last read 14 min ago: " + shown(sm) + "\n");
-                Dictionary<string, DayScore> zero = Scores.Parse("{\"machines\":[{\"id\":\"ARES\",\"score\":0,\"parts\":[]},{\"id\":\"Box\",\"score\":120}]}");
-                Scores.Apply(sm, true, zero, now, "", now); sb.Append("scores, a real 0 and an unknown id: " + shown(sm) + ", AN colour " + Scores.Level(Named(sm, "Ancile").Score.Value) + "\n");
+                Dictionary<string, DayScore> zero = Scores.Parse("{\"machines\":[{\"id\":\"KRIOS\",\"score\":0,\"parts\":[]},{\"id\":\"Box\",\"score\":120}]}");
+                Scores.Apply(sm, true, zero, now, "", now); sb.Append("scores, a real 0 and an unknown id: " + shown(sm) + ", NY colour " + Scores.Level(Named(sm, "Nyx").Score.Value) + "\n");
                 // The pill is redrawn when only a score changes (its key carries the scores, not only the levels).
                 {
                     List<Machine> k = Machine.All(); string k0 = Painter.PillKey(k);
@@ -7598,11 +7641,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     Snapshot ds = Sample();
                     sb.Append("details columns laptop: " + Painter.DetailColumns(ds, 1.25f * Painter.CardZoom, 1920, ds.At) + "\n");
                     sb.Append("details columns monitor: " + Painter.DetailColumns(ds, Painter.CardZoom, 2560, ds.At) + "\n");
-                    // The live case in the issue, with 2 machines offline: Trident offline as well.
-                    Machine dh = Named(ds.Machines, "Trident"); dh.ProbeOk = false; dh.ProbeError = "Connection timed out"; dh.ClaudeProcs = null; dh.Headless = null; dh.Work = null;
+                    // The live case in the issue, with 2 machines offline: Iris offline as well.
+                    Machine dh = Named(ds.Machines, "Iris"); dh.ProbeOk = false; dh.ProbeError = "Connection timed out"; dh.ClaudeProcs = null; dh.Headless = null; dh.Work = null;
                     foreach (Machine m in ds.Machines) Rules.Classify(m, ds.At);
-                    sb.Append("details columns laptop, Trident offline: " + Painter.DetailColumns(ds, 1.25f * Painter.CardZoom, 1920, ds.At) + "\n");
-                    sb.Append("details columns monitor, Trident offline: " + Painter.DetailColumns(ds, Painter.CardZoom, 2560, ds.At) + "\n");
+                    sb.Append("details columns laptop, Iris offline: " + Painter.DetailColumns(ds, 1.25f * Painter.CardZoom, 1920, ds.At) + "\n");
+                    sb.Append("details columns monitor, Iris offline: " + Painter.DetailColumns(ds, Painter.CardZoom, 2560, ds.At) + "\n");
                 }
                 // status.json carries the score (null = "–"), never the token.
                 string spath = Path.Combine(Path.GetTempPath(), "mw-score-test-" + Guid.NewGuid().ToString("N") + ".json");
@@ -7657,11 +7700,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             };
             DateTimeOffset now = new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
             Snapshot s = Sample();
-            check("the 4 built-in machines are listed, Helm retired", delegate { return Machine.Builtin().Count == 4 && Machine.All().Count == 4 && !Machine.Builtin().Exists(delegate(Machine x) { return x.Name == "Helm"; }); });
+            check("no machine is built in: no config.json lists this PC alone; the sample fleet is 4", delegate
+            {
+                MachineConfig d = MachineConfig.ThisPcOnly("DEMO-PC");
+                return d.Machines.Count == 1 && d.Machines[0].Kind == "local" && d.Machines[0].Name == "DEMO-PC" && d.RunnerSources.Length == 0 && d.ScoresUrl.Length == 0 && Machine.All().Count == 4;
+            });
             check("config.json: the example parses, a broken file keeps the last good list", delegate
             {
                 MachineConfig ex = MachineConfig.FromText(MachineConfig.Example, null);
-                MachineConfig two = MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Box\",\"ssh\":\"box\"}]}", ex);
+                MachineConfig two = MachineConfig.FromText("{\"machines\":[{\"name\":\"Kronos\",\"kind\":\"local\"},{\"name\":\"Box\",\"ssh\":\"box\"}]}", ex);
                 MachineConfig broken = MachineConfig.FromText("{\"machines\":", two);
                 MachineConfig unsafeAlias = MachineConfig.FromText("{\"machines\":[{\"name\":\"Box\",\"ssh\":\"-oProxyCommand=x\"}]}", two);
                 return ex.Error.Length == 0 && ex.Machines.Count == 4 && two.Error.Length == 0 && two.Machines.Count == 2
@@ -7670,8 +7717,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             check("uptime: a gap is unknown, not offline", delegate
             {
                 UptimeHistory h = new UptimeHistory(); long t = now.ToUnixTimeSeconds() - 6 * 3600;
-                h.Rows["Trident"] = new List<long[]> { new long[] { t, 2 }, new long[] { t + 3600, 2 }, new long[] { t + 5 * 3600, 0 } };
-                double? tot; double?[] d = h.Daily("Poseidon", t + 6 * 3600, TimeSpan.Zero, out tot);
+                h.Rows["Iris"] = new List<long[]> { new long[] { t, 2 }, new long[] { t + 3600, 2 }, new long[] { t + 5 * 3600, 0 } };
+                double? tot; double?[] d = h.Daily("Okeanos", t + 6 * 3600, TimeSpan.Zero, out tot);
                 // Each row counts 15 min at most: 30 min up, then 15 min offline; the hours between are unknown.
                 return d.Length == UptimeHistory.Days && tot.HasValue && Math.Abs(tot.Value - 1800.0 / 2700.0) < 1e-9 && !d[0].HasValue;
             });
@@ -7679,12 +7726,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 List<Machine> f = MachineFilter.Apply(s.Machines, "macos", "", "", "");
                 List<Machine> o = MachineFilter.Apply(s.Machines, "", "offline", "", "name");
-                return f.Count == 1 && f[0].Name == "Chariot" && o.Count == 2 && o[0].Name == "Ancile" && o[1].Name == "Chariot";
+                return f.Count == 1 && f[0].Name == "Selene" && o.Count == 2 && o[0].Name == "Nyx" && o[1].Name == "Selene";
             });
             check("a machine from config.json draws in the card", delegate
             {
                 Snapshot c = new Snapshot(); c.At = now; c.OlympusOk = true;
-                c.Machines = MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Build box\",\"ssh\":\"box\"}]}", null).Fresh();
+                c.Machines = MachineConfig.FromText("{\"machines\":[{\"name\":\"Kronos\",\"kind\":\"local\"},{\"name\":\"Build box\",\"ssh\":\"box\"}]}", null).Fresh();
                 foreach (Machine m in c.Machines) Rules.Classify(m, now);
                 using (Bitmap b = Painter.Card(c, false, true, 1f, 1000)) using (Bitmap p = Painter.Pill(c.Machines, true, 1f, false)) return b.Height > 0 && p.Width > 0;
             });
@@ -7812,7 +7859,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 List<float[]> hs = Painter.TileHeights(x, 1f, 2048, 1152);
                 bool own = hs.Count > 0;
                 foreach (float[] t in hs) if (Math.Abs(t[0] - t[1]) > 0.5f) own = false;
-                return own && Painter.HeroPx >= 18 && Painter.PillCodePx >= 13.3f && Painter.PillBarH >= 4 &&
+                return own && Painter.HeroPx >= 18 && Painter.PillH == 34 && Painter.PillLabelPx == 8.6f && Painter.PillValuePx == 13f && Painter.PillBarH == 2.6f &&
                     Painter.Quiet("sessions") && Painter.Quiet("runners") && Painter.Quiet("runs") && !Painter.Quiet("working") && !Painter.Quiet("offline");
             });
             check("a 600 DIP card has 1 column, wraps its header chips and fits", delegate
@@ -7931,7 +7978,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 string[] v = Painter.Verdict(s);
                 Snapshot ok = Sample(); foreach (Machine m in ok.Machines) { m.Level = "green"; m.Problems.Clear(); }
                 string[] v2 = Painter.Verdict(ok);
-                return v[0] == "Chariot and Ancile offline · Trident needs a look" && v[1] == "red" && v2[1] == "green" && v2[0].StartsWith("All ");
+                return v[0] == "Selene and Nyx offline · Iris needs a look" && v[1] == "red" && v2[1] == "green" && v2[0].StartsWith("All ");
             });
             check("extended view draws", delegate { using (Bitmap b = Painter.Details(s, false, 1f, 880, false, s.At)) return b.Width > 0 && b.Height > 0; });
             foreach (bool dk in new bool[] { true, false })
@@ -8053,11 +8100,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return Painter.Card(s, false, dark, scale * Painter.CardZoom, cw, ch, -1, false, s.At, "", out btn);
         }
 
-        // A busy sample: Aegis with 7 sessions and 3 disks, Trident with 3 sessions, so the lists are long.
+        // A busy sample: Atlas with 7 sessions and 3 disks, Iris with 3 sessions, so the lists are long.
         public static Snapshot HeavySample()
         {
             Snapshot s = Sample();
-            Machine ze = Named(s.Machines, "Aegis"), ha = Named(s.Machines, "Trident");
+            Machine ze = Named(s.Machines, "Atlas"), ha = Named(s.Machines, "Iris");
             ze.Disks.Add(new double[] { 1.6e12, 2e12 }); ze.Disks.Add(new double[] { 90e9, 500e9 });
             string[] steps = { "Draw the sample chart", "Check the sample links", "", "Write the sample notes", "Run the sample build" };
             for (int i = 0; i < steps.Length; i++)
@@ -8078,8 +8125,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return m;
         }
 
-        // The tests' fleet: the built-in 4 with a made-up Linux machine (Forge) second, so the tests keep 5 machines in
-        // every state after Helm was retired (2026-12-10). Never shown by the widget or --render-sample.
+        // The made-up fleet every test mode, --selftest, --render-sample and config.example.json use: no real machine,
+        // seat, ssh alias, runner or address (the repo is public; the real ones live only in the owner's config.json).
+        // Each machine has a former name, so the rename mapping is tested too.
+        public const string SampleConfigJson = "{\r\n  \"machines\": [\r\n"
+            + "    { \"name\": \"Atlas\", \"code\": \"AT\", \"kind\": \"local\", \"os\": \"Windows 11 Home\", \"seat\": \"kronos\", \"former\": [\"Kronos\"], \"icon\": \"bolt\", \"runners\": [\"kronos-\", \"atlas-\", \"build-pc-\", \"ops-pc-\", \"build-runner-\", \"ops-runner-\"] },\r\n"
+            + "    { \"name\": \"Iris\", \"code\": \"IR\", \"ssh\": \"okeanos\", \"kind\": \"win\", \"os\": \"Windows 11 Pro\", \"seat\": \"okeanos\", \"former\": [\"Okeanos\"], \"icon\": \"prongs\", \"runners\": [\"okeanos-\", \"iris-\", \"desktop-demo01-\", \"lab-runner-\"] },\r\n"
+            + "    { \"name\": \"Selene\", \"code\": \"SE\", \"ssh\": \"hyperion\", \"kind\": \"unix\", \"os\": \"macOS (M4)\", \"seat\": \"hyperion\", \"former\": [\"Hyperion\"], \"icon\": \"sun\", \"runners\": [\"hyperion-\", \"selene-\", \"mac-demo-\"] },\r\n"
+            + "    { \"name\": \"Nyx\", \"code\": \"NY\", \"ssh\": \"krios\", \"kind\": \"win\", \"os\": \"Windows 10 Pro\", \"seat\": \"krios\", \"former\": [\"Krios\"], \"icon\": \"sword\", \"runners\": [\"krios-\", \"nyx-\"] }\r\n"
+            + "  ],\r\n"
+            + "  \"runnerSources\": [\"orgs/example-org\", \"repos/example-org/demo-app\"],\r\n"
+            + "  \"scoresUrl\": \"https://dashboard.example.com/api/scores/today\"\r\n"
+            + "}\r\n";
+
+        internal static MachineConfig SampleConfig() { return MachineConfig.Parse(SampleConfigJson); }
+
+        // The tests' fleet: the sample 4 with a made-up Linux machine (Forge) second, so the tests keep 5 machines in
+        // every state. Never shown by the widget or --render-sample.
         static List<Machine> TestFleet()
         {
             List<Machine> l = Machine.All();
@@ -8110,7 +8172,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             // A config.json with 3 machines, one of them not built in (its badge is its first letter).
             {
                 Snapshot c3 = Sample();
-                MachineConfig three = MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Poseidon\"},{\"name\":\"Build box\",\"code\":\"BB\",\"ssh\":\"build-box\",\"os\":\"Ubuntu 24.04\"}]}", null);
+                MachineConfig three = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\"},{\"name\":\"Iris\",\"ssh\":\"okeanos\"},{\"name\":\"Build box\",\"code\":\"BB\",\"ssh\":\"build-box\",\"os\":\"Ubuntu 24.04\"}]}", null);
                 List<Machine> keep = new List<Machine>(); keep.Add(c3.Machines[0]); keep.Add(c3.Machines[1]);
                 Machine bb = three.Fresh()[2]; Machine src = c3.Machines[2];
                 bb.HbKnown = true; bb.Hb = true; bb.LastSeen = src.LastSeen; bb.ProbeOk = true; bb.GhExit = 0; bb.ClaudeIn = true; bb.Cpu = 12; bb.MemTotal = src.MemTotal; bb.MemUsed = src.MemUsed;
@@ -8173,9 +8235,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 m.Cpu = 23; m.MemTotal = 34359738368; m.MemUsed = 17179869184; m.Disks.Add(new double[] { 300e9, 1000e9 });
                 m.OnAc = true; m.Uptime = 2 * 86400; m.ClaudeProcs = 1; m.Headless = 0; m.DockerState = "not_installed";
             }
-            // The built-in 4 (Helm was retired on 2026-12-10), found by name; Aegis also runs 1 claude -p (the work-hours
+            // The sample 4, found by name; Atlas also runs 1 claude -p (the work-hours
             // run itself is tested on --test-ux's fleet).
-            Machine ze = Named(s.Machines, "Aegis"), po = Named(s.Machines, "Trident"), he = Named(s.Machines, "Chariot"), ar = Named(s.Machines, "Ancile");
+            Machine ze = Named(s.Machines, "Atlas"), po = Named(s.Machines, "Iris"), he = Named(s.Machines, "Selene"), ar = Named(s.Machines, "Nyx");
             ze.ClaudeProcs = 4; ze.Battery = 80; ze.DockerState = "running"; ze.Containers = 5; ze.DockerRunners = 3; ze.DockerRunnersUp = 3;
             ze.CiKnown = true; ze.CiTotal = 4; ze.CiOnline = 4; ze.CiBusy = 1; ze.CiBusyNames.Add("runner-1");
             ze.Sessions.Add(SampleSession("demo-app", "Demo app · sample session", "Run the sample checks", 2, 6, 0.4, 2));
@@ -8185,8 +8247,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             ze.Sessions[1].Prompt = "Make the landing page faster";
             ze.Work = WorkInfo.Parse("@@WDOCK runner-1|Up 5 hours\n@@WDOCK runner-2|Up 5 hours\n@@WDOCK runner-3|Up 5 hours\n@@WDOCK cache|Up 2 days\n@@WDOCK db|Up 2 days\n@@WEND\n", ze.Sessions);
             po.Work = WorkInfo.Parse("@@WEND\n", po.Sessions);
-            ze.Usage = UsageInfo.Parse("Current session: 18% used · resets Nov 22, 4:20pm (America/Chicago)\nCurrent week (all models): 64% used · resets Nov 25, 3pm (America/Chicago)\n@@UACCT owner@example.com|Example Labs\n@@UEND\n", now);
-            po.Usage = UsageInfo.Parse("Current session: 0% used · resets Nov 22, 5pm (America/Chicago)\nCurrent week (all models): 31% used · resets Nov 27, 9am (America/Chicago)\n@@UEND\n", now);
+            ze.Usage = UsageInfo.Parse("Current session: 18% used · resets Nov 22, 4:20pm (America/New_York)\nCurrent week (all models): 64% used · resets Nov 25, 3pm (America/New_York)\n@@UACCT owner@example.com|Example Labs\n@@UEND\n", now);
+            po.Usage = UsageInfo.Parse("Current session: 0% used · resets Nov 22, 5pm (America/New_York)\nCurrent week (all models): 31% used · resets Nov 27, 9am (America/New_York)\n@@UEND\n", now);
             // The compute pool's job and pace, and Docker from the ssh probe where the heartbeat has no Docker line.
             Collector.ParseExtras(ze, "@@POOL {\"kind\":\"issue\",\"repo\":\"Example/demo-app\",\"issue\":147}\n@@PACEJ {\"target\":70}\n@@LIMJ {\"pct\":64}\n");
             po.DockerState = ""; Collector.ParseExtras(po, "@@DOCKER up\n@@DOCK build-runner-1\n@@DOCK build-runner-2\n@@DOCK build-runner-3\n@@DOCK buildkit-cache\n@@DOCK postgres-dev\n@@DOCK redis-queue\n@@POOL\n@@PACEJ {\"target\":80}\n@@LIMJ {\"pct\":31}\n");
@@ -8196,8 +8258,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             ar.ProbeOk = null; ar.HbKnown = false; ar.Hb = false; ar.ClaudeProcs = null; ar.Headless = null; ar.GhExit = null; ar.ClaudeIn = null;
             foreach (Machine m in s.Machines) Rules.Classify(m, now);
             SampleHistory(now.ToUnixTimeSeconds()).Apply(s.Machines, now.ToUnixTimeSeconds(), TimeSpan.Zero);
-            // Today's scores (issue 149): Aegis green, Trident red (AI pace and CI not measured), Chariot none yet and
-            // Ancile not listed, so both show "–".
+            // Today's scores (issue 149): Atlas green, Iris red (AI pace and CI not measured), Selene none yet and
+            // Nyx not listed, so both show "–".
             Scores.Apply(s.Machines, true, Scores.Parse(SampleScoresJson(now)), now.AddMinutes(-3), "", now);
             return s;
         }
@@ -8215,10 +8277,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 "No comparable midnight and current weekly quota readings or daily target", "No attributed PR quality or completed pool run reported",
                 "No completed jobs on this machine\u2019s runners", "Online minutes or active problem count unavailable" };
             object[][] rows = {
-                // Aegis shipped more than its target (issue 162: "10 PRs (target 4.5)", not "10 / 4.5").
-                new object[] { "zeus", "Aegis", new double?[] { 1, 0.85, 1, 0.8, 0.7, 0.6 }, new string[] { "10 / 4.5 attributed merged PRs", "612 / 720 minutes working", "35 weekly percentage points used, 35 planned so far", "8 / 10 PRs kept", "7 / 10 completed runner jobs succeeded", "720 / 720 minutes online, 4 active problems" } },
-                new object[] { "poseidon", "Trident", new double?[] { 0.2, 0.5, null, 0.6, null, 0.6 }, new string[] { "1 / 5 attributed merged PRs", "360 / 720 minutes working", "", "3 / 5 PRs kept", "", "504 / 720 minutes online, 2 active problems" } },
-                new object[] { "helios", "Chariot", new double?[] { null, null, null, null, null, null }, new string[6] } };
+                // Atlas shipped more than its target (issue 162: "10 PRs (target 4.5)", not "10 / 4.5").
+                new object[] { "kronos", "Atlas", new double?[] { 1, 0.85, 1, 0.8, 0.7, 0.6 }, new string[] { "10 / 4.5 attributed merged PRs", "612 / 720 minutes working", "35 weekly percentage points used, 35 planned so far", "8 / 10 PRs kept", "7 / 10 completed runner jobs succeeded", "720 / 720 minutes online, 4 active problems" } },
+                new object[] { "okeanos", "Iris", new double?[] { 0.2, 0.5, null, 0.6, null, 0.6 }, new string[] { "1 / 5 attributed merged PRs", "360 / 720 minutes working", "", "3 / 5 PRs kept", "", "504 / 720 minutes online, 2 active problems" } },
+                new object[] { "hyperion", "Selene", new double?[] { null, null, null, null, null, null }, new string[6] } };
             List<object> ms = new List<object>();
             foreach (object[] row in rows)
             {
@@ -8252,18 +8314,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return J.Write(d);
         }
 
-        // 15 days of made-up uptime ending at the sample's noon (UTC): Zeus always up;
-        // Poseidon down most of one day and 1 h on another; Helios with a 2-day gap (closed) and offline since 09:00
-        // today; Ares never checked.
+        // 15 days of made-up uptime ending at the sample's noon (UTC): Kronos always up;
+        // Okeanos down most of one day and 1 h on another; Hyperion with a 2-day gap (closed) and offline since 09:00
+        // today; Krios never checked.
         static UptimeHistory SampleHistory(long now)
         {
             UptimeHistory h = new UptimeHistory();
             long start = now - 14 * 86400L - 12 * 3600, day = 86400;
-            Func<long, int> zeus = delegate(long t) { return 2; };
-            Func<long, int> poseidon = delegate(long t) { long o = t - start; return (o >= 9 * day && o < 10 * day && !(o >= 9 * day + 12 * 3600 && o < 9 * day + 14 * 3600 + 1440)) || (o >= 11 * day + 15 * 3600 && o < 11 * day + 16 * 3600) ? 0 : 1; };
-            Func<long, int> helios = delegate(long t) { long o = t - start; return o >= 6 * day && o < 8 * day ? -1 : o >= 14 * day + 9 * 3600 ? 0 : 2; };
-            string[] names = { "Aegis", "Trident", "Chariot" };
-            Func<long, int>[] fs = { zeus, poseidon, helios };
+            Func<long, int> kronos = delegate(long t) { return 2; };
+            Func<long, int> okeanos = delegate(long t) { long o = t - start; return (o >= 9 * day && o < 10 * day && !(o >= 9 * day + 12 * 3600 && o < 9 * day + 14 * 3600 + 1440)) || (o >= 11 * day + 15 * 3600 && o < 11 * day + 16 * 3600) ? 0 : 1; };
+            Func<long, int> hyperion = delegate(long t) { long o = t - start; return o >= 6 * day && o < 8 * day ? -1 : o >= 14 * day + 9 * 3600 ? 0 : 2; };
+            string[] names = { "Atlas", "Iris", "Selene" };
+            Func<long, int>[] fs = { kronos, okeanos, hyperion };
             for (int i = 0; i < names.Length; i++)
             {
                 List<long[]> l = new List<long[]>();
@@ -8283,6 +8345,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         [STAThread]
         static int Main(string[] args)
         {
+            // The test modes, --selftest and --render-sample use the made-up sample fleet and a fixed home zone, so their
+            // output never depends on this PC's config.json, name or zone. The widget and the live modes read the real ones.
+            bool live = args.Length == 0 || args[0] == "--replace" || args[0] == "--render" || args[0] == "--render-focus" || args[0] == "--render-details";
+            if (live) UsageInfo.HomeZone = UsageInfo.ZoneFor(TimeZoneInfo.Local.Id);
+            else { MachineConfig.HostName = "DEMO-PC"; MachineConfig.Current = SampleConfig(); UsageInfo.HomeZone = UsageInfo.ZoneFor("Eastern Standard Time"); }
             if (args.Length == 3 && args[0] == "--test-levels") return TestLevels(args[1], args[2]);
             if (args.Length == 3 && args[0] == "--test-plan") return TestPlan(args[1], args[2]);
             if ((args.Length == 1 || args.Length == 2) && args[0] == "--save-score-token")
@@ -8321,7 +8388,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             using (Mutex mutex = new Mutex(true, "Local\\SolarityMachinesWidget", out created))
             {
                 if (!created && !HangGuard.TakeOver(mutex, args)) return 0;
-                // Task Scheduler starts programs below normal priority. With the CPU at 100 % (Zeus, 2026-11-22 16:08,
+                // Task Scheduler starts programs below normal priority. With the CPU at 100 % (the owner's PC, 2026-11-22 16:08,
                 // processor queue 75), the probes then waited 5 to 35 s just to start and every ssh timed out.
                 try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Normal; } catch { }
                 try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { try { Native.SetProcessDPIAware(); } catch { } }
