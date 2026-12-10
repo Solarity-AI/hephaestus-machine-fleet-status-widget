@@ -88,6 +88,11 @@ if (Test-Section 'ux') {
     $bad = 'two words' | & $exe --save-score-token $tok | Out-String; $rcBad = $LASTEXITCODE
     Write-Result ($rc -eq 0 -and $said -match 'score token saved' -and (Test-Path $tok) -and -not $clear -and $rcBad -eq 1 -and $bad -match 'nothing saved') '--save-score-token saves a piped token encrypted and refuses a bad one' "(exit $rc, said '$($said.Trim())', in clear $clear, bad exit $rcBad)"
     Remove-Item -LiteralPath $tok -ErrorAction SilentlyContinue
+    # Text cut to a fixed length goes through Text.Head/Text.Cut, which never keep half of an emoji (#165): a bare
+    # Substring(0, <number>) of 2 or 3 digits would bring the split back.
+    $srcText = [IO.File]::ReadAllLines((Join-Path $root 'src\MachinesWidget.cs'))
+    $rawCuts = @(for ($i = 0; $i -lt $srcText.Count; $i++) { if ($srcText[$i] -match '\.Substring\(0, \d{2,3}\)') { 'line ' + ($i + 1) } })
+    Write-Result ($rawCuts.Count -eq 0) 'text cuts keep emoji whole (no bare Substring(0, n) cut)' "(found: $($rawCuts -join ', '))"
 }
 
 if (Test-Section 'strip') {
