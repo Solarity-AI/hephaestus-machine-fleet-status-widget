@@ -88,6 +88,25 @@ if (Test-Section 'ux') {
     $bad = 'two words' | & $exe --save-score-token $tok | Out-String; $rcBad = $LASTEXITCODE
     Write-Result ($rc -eq 0 -and $said -match 'score token saved' -and (Test-Path $tok) -and -not $clear -and $rcBad -eq 1 -and $bad -match 'nothing saved') '--save-score-token saves a piped token encrypted and refuses a bad one' "(exit $rc, said '$($said.Trim())', in clear $clear, bad exit $rcBad)"
     Remove-Item -LiteralPath $tok -ErrorAction SilentlyContinue
+    # The offline notification's script for names and errors with typographic quotes or control characters: it parses,
+    # carries no expression built from the text, and its notification XML decodes back with the text in it. Parsed only,
+    # never run (no notification appears).
+    $toastBad = @()
+    for ($i = 1; $i -le 4; $i++) {
+        $sp = Join-Path $out "toast-script-$i.ps1"
+        if (-not (Test-Path $sp)) { $toastBad += "$i missing"; continue }
+        $tk = $null; $pe = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText($sp), [ref]$tk, [ref]$pe)
+        if ($pe.Count -gt 0) { $toastBad += "$i parse errors: $($pe[0].Message)"; continue }
+        $built = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.SubExpressionAst] -or $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] }, $true))
+        if ($built.Count -gt 0) { $toastBad += "$i has $($built.Count) built expressions"; continue }
+        $b64 = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -match '^[A-Za-z0-9+/]{40,}={0,2}$' }, $true))
+        if ($b64.Count -ne 1) { $toastBad += "$i has no encoded notification"; continue }
+        try { $xd = New-Object System.Xml.XmlDocument; $xd.LoadXml([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64[0].Value))) }
+        catch { $toastBad += "$i XML does not load"; continue }
+        if ($xd.SelectSingleNode('//text[1]').InnerText -notmatch 'is offline$') { $toastBad += "$i title lost" }
+    }
+    Write-Result ($toastBad.Count -eq 0) 'offline notification script parses for names and errors with typographic quotes or control characters' "(got: $($toastBad -join '; '))"
     # Text cut to a fixed length goes through Text.Head/Text.Cut, which never keep half of an emoji (#165): a bare
     # Substring(0, <number>) of 2 or 3 digits would bring the split back.
     $srcText = [IO.File]::ReadAllLines((Join-Path $root 'src\MachinesWidget.cs'))

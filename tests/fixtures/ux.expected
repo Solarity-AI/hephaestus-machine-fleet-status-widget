@@ -146,6 +146,10 @@ alerts:
   handed to Windows: 3 machines are offline | Helm, Trident and Ancile have not answered over ssh for a while. Click to open Olympus Machines.
 toast xml: <toast activationType="protocol" launch="https://example.com/?a=1&amp;b=2"><visual><binding template="ToastGeneric"><text>A &amp; B &lt;x&gt;</text><text>It&apos;s &quot;down&quot;</text><text placement="attribution">Machines widget</text></binding></visual></toast>
 toast script: apostrophe escaped True, app id True, exit codes True
+toast 1: xml loads, text 'No answer over ssh for 12 min (Connection refused)', script ASCII only True
+toast 2: xml loads, text 'No answer (“banner” ‚quoted‛)', script ASCII only True
+toast 3: xml loads, text 'No answer ([1mWelcome[0m to the box)', script ASCII only True
+toast 4: xml loads, text 'half  emoji and ', script ASCII only True
 compact pill at 1: width 94 of 180, matches drawn True, cell edges between dots True, cells AE HM AN
 compact pill at 1.25: width 118 of 225, matches drawn True, cell edges between dots True, cells AE HM AN
 card notice: Alerts snoozed until today hh:mm / then button
