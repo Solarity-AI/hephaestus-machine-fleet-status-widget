@@ -6058,7 +6058,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public const string PillId = "fleet";   // the pill's id in the strip's order (WidgetStrip.cs DefaultOrder)
         Point pos;
         string drawn = "";
-        readonly OfflineAlerts alerts = OfflineAlerts.Load();
+        // Loaded after config.json, so alerts saved under a machine's former name map to it (MachineConfig.Canonical).
+        readonly OfflineAlerts alerts;
 
         // A pill on another monitor's taskbar (Show on every taskbar, as in the AI usage widgets). The main pill is
         // `pill`, in the widget strip or on the primary taskbar; these follow it and cannot be dragged.
@@ -6082,25 +6083,32 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Collector.IntervalSec = cfg.IntervalSec;
             // config.json (the machines to show) and the uptime history: only the running widget reads and writes them.
             collector.LiveConfig = true; collector.CheckConfig(); MachineConfig.EnsureExample();
+            // history.json and alerts.json keys map former names through the config just loaded, so they load after it.
             collector.History = UptimeHistory.Load(Path.Combine(Log.Dir, "history.json"));
+            alerts = OfflineAlerts.Load();
             collector.AfterRound = delegate(Snapshot s)
             {
                 alerts.Round(s.Machines, cfg, s.At.ToUnixTimeSeconds(), delegate(string title, string text) { return Toast.Send(title, text, OlympusMachines); });
             };
             pill.MouseDown += PillMouseDown; pill.MouseMove += PillMouseMove; pill.MouseUp += PillMouseUp;
             card.MouseUp += CardMouseUp;
-            shown = Placeholder();
+            shown = Placeholder(File.Exists(Scores.TokenPath));
             collector.Start();
             Housekeep();
             timer.Interval = 500; timer.Tick += OnTick; timer.Start();
             outside.Interval = 50; outside.Tick += OutsideTick;
         }
 
-        internal static Snapshot Placeholder()
+        internal static Snapshot Placeholder() { return Placeholder(false); }
+
+        // scored: a score token is saved, so the first-run pill already has its score row ("–", not read yet) and keeps
+        // its layout and width when the first scores arrive.
+        internal static Snapshot Placeholder(bool scored)
         {
             Snapshot s = new Snapshot(); s.Machines = Machine.All(); s.At = DateTimeOffset.Now; s.OlympusOk = true;
             // Until the first round ends: this PC is up (idle), the others are not reachable yet (offline).
             foreach (Machine m in s.Machines) if (m.Kind == "local") { m.Level = "yellow"; m.State = "idle · not checked yet"; }
+            Scores.Apply(s.Machines, scored, null, null, "", s.At);
             return s;
         }
 
@@ -8002,6 +8010,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Widget.MenuHandlers h = new Widget.MenuHandlers();
                 using (ContextMenuStrip m = Widget.BuildMenu(true, 1f, h)) return m.Items.Count == Widget.BuildLabels(h).Count;
             });
+            check("first-run pill with a score token has the score row, so the first scores keep its width", delegate
+            {
+                Snapshot f = Widget.Placeholder(true); Snapshot g = Sample();
+                return Painter.LayOut(f.Machines, 1f).Scored && Painter.LayOut(f.Machines, 1f).W == Painter.LayOut(g.Machines, 1f).W && f.Machines[0].Score != null && !f.Machines[0].Score.Value.HasValue;
+            });
             check("first-run state", delegate { Snapshot f = Widget.Placeholder(); return f.Machines[0].Level == "yellow" && f.Machines[1].Level == "red"; });
             bool hs1, hs2, hs3;
             check("click toggle: a click opens a closed card, closes it on the same pill, moves it to another pill", delegate {
@@ -8264,14 +8277,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return s;
         }
 
-        // A made-up dashboard answer in the shape GET /api/scores/today sends (company dashboard, plan 3.4): each part's
+        // A made-up dashboard answer in the shape GET /api/scores/today sends: each part's
         // points are its share of what it could earn, its weight scaled up to 100 over the parts measured today.
         internal static string SampleScoresJson(DateTimeOffset now)
         {
             string[] keys = { "shipped", "busy", "pace", "quality", "ci", "health" };
             string[] labels = { "Shipped work", "Busy time", "AI pace", "Quality", "CI service", "Health" };
             int[] w = { 30, 20, 20, 15, 10, 5 };
-            // The dashboard's own texts (company dashboard src/model/day-score.ts): a measured part's detail, with
+            // The dashboard's own texts: a measured part's detail, with
             // "Lost N points: " before it when it lost some; a part not measured today says what was missing.
             string[] missing = { "No worker or attributed merge count reported", "No working-minute history reported",
                 "No comparable midnight and current weekly quota readings or daily target", "No attributed PR quality or completed pool run reported",

@@ -186,7 +186,7 @@ name and over its state bar, in the score's colour (80 and up green, 50–79 amb
 the points each lost and why. A machine the dashboard has no score for, a refused token, a failed read or a score
 older than 15 minutes shows "–", never 0; the reason is in the extended view and `widget.log`.
 
-Save the token (from the dashboard's `DAY_SCORES_TOKEN`) on this PC; it is encrypted for this Windows user (DPAPI)
+Save the dashboard's read token on this PC; it is encrypted for this Windows user (DPAPI)
 in `score-token.dat` and never logged:
 
 ```powershell
