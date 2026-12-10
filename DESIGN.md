@@ -2,7 +2,7 @@
 
 ## Brief
 
-- **Who:** the owner, watching a small fleet of their own computers (5 built in, more from `config.json`).
+- **Who:** the owner, watching a small fleet of their own computers (4 built in, more from `config.json`).
 - **When:** at a glance, many times a day, from the taskbar pill; the details card (a click on the pill) when something looks off.
 - **Decision it helps make:** which machine is working, idle or offline, and is any of them near a limit (disk, RAM,
   Claude Code 5-hour or weekly limit)?
@@ -48,12 +48,13 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   16 px.
 - **Heartbeat badge:** a stale or missing Olympus heartbeat is 1 small chip in the tile's head ("heartbeat 9 min old",
   "no heartbeat"), not a problem line.
-- **Names:** the shown names are Aegis (AE), Helm (HM), Trident (TR), Chariot (CH) and Ancile (AN); the ssh aliases,
-  runner names, pool seats and the old Olympus names (Zeus, Hades, Poseidon, Helios, Ares) map to them.
+- **Names:** the shown names are Aegis (AE), Trident (TR), Chariot (CH) and Ancile (AN); the ssh aliases,
+  runner names, pool seats and the old Olympus names (Zeus, Poseidon, Helios, Ares) map to them. Helm (HM, formerly
+  Hades) was retired on 2026-12-10: not built in, shown only when `config.json` lists it.
 - **Pool row:** a machine that runs compute-pool jobs shows its job (repo#issue, or "idle"), its weekly pace against the
   target and its seat ("Trident · poseidon@ seat").
 - **Header:** the title and 1 hero verdict line beside it, 18 px on a soft chip of its state's surface (a warning icon
-  and "Chariot and Ancile offline · Trident needs a look", or "All 5 machines reachable" in green), then the totals: the
+  and "Chariot and Ancile offline · Trident needs a look", or "All 4 machines reachable" in green), then the totals: the
   state chips (working, idle, offline) tinted, and the activity totals (runners online, sessions running, claude -p
   runs) quiet, with a small mark and muted words (a runner state that is not green keeps its ink). A faint wash of the card's state colour (slate when red) fades down the header.
 - **Tile surface:** a soft 4-layer shadow, a vertical gradient (lighter at the top), a top highlight, a 4-DIP state rail

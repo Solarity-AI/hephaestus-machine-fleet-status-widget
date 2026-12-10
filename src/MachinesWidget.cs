@@ -1,5 +1,5 @@
-﻿// Machines widget: a narrow capsule above the Windows taskbar on Zeus that shows the owner's 5 computers (Zeus,
-// Hades, Poseidon, Helios, Ares; config.json in the data folder can list others, live-reloaded) as cells, each a code over a state bar, with exactly 3 states: green = working (reachable, and a Claude Code
+﻿// Machines widget: a narrow capsule above the Windows taskbar on Aegis that shows the owner's 4 computers (Aegis,
+// Trident, Chariot, Ancile; Helm was retired on 2026-12-10; config.json in the data folder can list others, live-reloaded) as cells, each a code over a state bar, with exactly 3 states: green = working (reachable, and a Claude Code
 // transcript changed in the last 5 min or a headless `claude -p` run is going); yellow = idle (reachable, no such work);
 // red = offline (ssh fails, the check did not answer in time, or it has not been checked yet; this PC is never red).
 // Problems (signed out, old heartbeat, full disk) are listed in the card but do not change the colour.
@@ -721,7 +721,7 @@ namespace MachinesWidget
             return m;
         }
 
-        // The machines a round checks, fresh records in the configured order: config.json's list, or the built-in 5.
+        // The machines a round checks, fresh records in the configured order: config.json's list, or the built-in 4.
         public static List<Machine> All() { return MachineConfig.Current.Fresh(); }
 
         // Runner prefixes: GitHub names (checked 2026-12-09: zeus-all-repos-docker-1, poseidon-all-repos-docker-1,
@@ -732,12 +732,24 @@ namespace MachinesWidget
         {
             List<Machine> l = new List<Machine>();
             l.Add(Make("Aegis", "Zeus", "zeus", "AE", null, "local", "Windows 11 Home", "zeus-", "aegis-", "solarity-pc-", "olympus-pc-", "solarity-runner-", "olympus-runner-"));
-            l.Add(Make("Helm", "Hades", "hades", "HM", "hades", "unix", "Ubuntu 22.04", "hades-", "helm-"));
             l.Add(Make("Trident", "Poseidon", "poseidon", "TR", "poseidon", "win", "Windows 11 Pro", "poseidon-", "trident-", "desktop-4hom2jq-", "mm-runner-"));
             l.Add(Make("Chariot", "Helios", "helios", "CH", "helios", "unix", "macOS (M4)", "helios-", "chariot-", "mac-ata-"));
             l.Add(Make("Ancile", "Ares", "ares", "AN", "ares", "win", "Windows 10 Pro", "ares-", "ancile-"));
             return l;
         }
+
+        // Machines taken out of the built-in fleet. Helm (formerly Hades) was retired on 2026-12-10: the pill, card and
+        // scores no longer show it, but a config.json entry naming Helm or Hades still gets its old values, and its old
+        // history.json and alerts.json keys still map to it (history rows of a machine not shown are ignored).
+        public static List<Machine> Retired()
+        {
+            List<Machine> l = new List<Machine>();
+            l.Add(Make("Helm", "Hades", "hades", "HM", "hades", "unix", "Ubuntu 22.04", "hades-", "helm-"));
+            return l;
+        }
+
+        // The built-in machines and the retired ones: what a name from config.json or a saved file can mean.
+        public static List<Machine> Known() { List<Machine> l = Builtin(); l.AddRange(Retired()); return l; }
 
         // True when a name from outside (an Olympus heartbeat, a history or alerts key) means this machine: its name or
         // a former one, any case.
@@ -978,11 +990,11 @@ namespace MachinesWidget
     }
 
     // ------------------------------------------------------------------ config.json: which machines to show (live-reloaded)
-    // %USERPROFILE%\.local\state\machines-widget\config.json, as in the CI widget: no file = the built-in 5 machines.
+    // %USERPROFILE%\.local\state\machines-widget\config.json, as in the CI widget: no file = the built-in 4 machines.
     // The widget checks the file's time stamp every 5 s and before each round, and reloads it when it changed. A file
     // that can't be read or parsed (saved half-way, locked by the editor) keeps the last good list, with the reason in
     // the card and the log. A machine listed by a built-in name keeps that machine's values for any key left out, so
-    // { "name": "Hades", "ssh": "hades-lan" } only changes its ssh alias. Test modes and --render-sample never read it.
+    // { "name": "Poseidon", "ssh": "poseidon-lan" } only changes its ssh alias. Test modes and --render-sample never read it.
     internal sealed class MachineConfig
     {
         public List<Machine> Machines = new List<Machine>();
@@ -1002,7 +1014,7 @@ namespace MachinesWidget
         public static string Canonical(string name)
         {
             if (string.IsNullOrEmpty(name)) return name;
-            foreach (Machine b in Machine.Builtin())
+            foreach (Machine b in Machine.Known())
             {
                 if (string.Equals(name, b.Name, StringComparison.OrdinalIgnoreCase)) return b.Name;
                 foreach (string f in b.Former) if (string.Equals(name, f, StringComparison.OrdinalIgnoreCase)) return b.Name;
@@ -1074,7 +1086,8 @@ namespace MachinesWidget
             object[] arr = list == null ? new object[0] : J.Arr(list);
             if (arr.Length == 0) throw new FormatException("\"machines\" must list at least 1 machine");
             if (arr.Length > MaxMachines) throw new FormatException("\"machines\" lists " + arr.Length + "; the pill has room for " + MaxMachines);
-            List<Machine> builtin = Machine.Builtin();
+            // A retired machine (Helm) listed by name keeps its old values, as a built-in one does.
+            List<Machine> builtin = Machine.Known();
             MachineConfig c = new MachineConfig();
             for (int i = 0; i < arr.Length; i++)
             {
@@ -1565,7 +1578,7 @@ namespace MachinesWidget
         // Every ssh call starts the same way: never ask for a password, give up connecting after 5 s, print only errors.
         public static string SshArgs(string alias) { return "-o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR " + alias + " "; }
 
-        // POSIX sh (Hades: bash, Helios: zsh as login shell), read from stdin: `ssh host sh -s [-- auth]`.
+        // POSIX sh (Linux: bash, Helios: zsh as login shell), read from stdin: `ssh host sh -s [-- auth]`.
         public const string Unix = @"PATH=""$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH""; export PATH
 A=; W=; for a in ""$@""; do case $a in auth) A=1;; work) W=1;; esac; done
 sk='""content"":""(This session is being continued|Stop hook feedback|Caveat:|\[Request interrupted)'
@@ -7008,7 +7021,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static int TestUx(string outPath)
         {
             DateTimeOffset now = new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
-            Snapshot s = new Snapshot(); s.Machines = Machine.All(); s.At = now; s.OlympusOk = true;
+            Snapshot s = new Snapshot(); s.Machines = TestFleet(); s.At = now; s.OlympusOk = true;
             foreach (Machine m in s.Machines) { m.HbKnown = true; m.Hb = true; m.LastSeen = now; m.ProbeOk = true; m.GhExit = 0; m.ClaudeIn = true; m.ClaudeProcs = 1; }
             Machine ze = s.Machines[0], po = s.Machines[2], he = s.Machines[3];
             for (int i = 1; i <= 6; i++)
@@ -7104,7 +7117,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 sb.Append("menu alerts off: " + al.Text + ", snooze enabled " + sn.Enabled + ", threshold enabled " + al.DropDownItems[2].Enabled + ", test alert enabled " + al.DropDownItems[al.DropDownItems.Count - 1].Enabled + "\n");
             }
             {
-                List<Machine> am = Machine.All();
+                List<Machine> am = TestFleet();
                 Machine ze2 = am[0], ha2 = am[1], po2 = am[2], he2 = am[3], ar2 = am[4];
                 OfflineAlerts oa = new OfflineAlerts();
                 Settings on = new Settings();   // alerts on, after 10 min
@@ -7150,7 +7163,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             ha.Headless = 1; SessionInfo hs = new SessionInfo(); hs.Project = "api"; hs.File = "proj/a.jsonl"; hs.Entry = "sdk-cli"; hs.AgeMinutes = 1; ha.Sessions.Add(hs);
             string work = "@@WSESS proj/a.jsonl\n{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Fix the login bug, key sk-" + "ant-FAKEFAKEFAKEFAKEFAKE\"}}\n"
                 + "@@WRUN Run 2026-11-23-01-07-0708 · running · 4 h 10 min of 5.5 h worked, 1 h 20 min left (hard end 06:41 Dallas (UTC−6)) · 26/32 tasks done\n"
-                + "@@WNEXT Next: task 27 \"Add the export test\"\n@@WHEAD 01:02:03\n@@WHEAD 4210\n@@WDOCK hades-01|Up 3 hours\n@@WDOCK old-db|Exited (0) 2 days ago\n@@WEND\n";
+                + "@@WNEXT Next: task 27 \"Add the export test\"\n@@WHEAD 01:02:03\n@@WHEAD 4210\n@@WDOCK forge-01|Up 3 hours\n@@WDOCK old-db|Exited (0) 2 days ago\n@@WEND\n";
             ha.Work = WorkInfo.Parse(work, ha.Sessions);
             WorkInfo cut = WorkInfo.Parse("@@WRUN Run x · paused · 1 h of 2 h worked · 1/3 tasks done\n", new List<SessionInfo>());
             sb.Append("work parse: ok " + ha.Work.Ok + ", runs " + ha.Work.Runs.Count + ", run " + ha.Work.Runs[0].Id + " " + ha.Work.Runs[0].Status + " " + ha.Work.Runs[0].Done + "/" + ha.Work.Runs[0].Total
@@ -7219,6 +7232,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 sb.Append("config default: " + desc(MachineConfig.Default()) + "\n");
                 MachineConfig good = MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Hades\",\"ssh\":\"hades-lan\"},{\"name\":\"Build box\",\"ssh\":\"builder@build-1.test\",\"os\":\"Ubuntu 24.04\",\"runners\":[\"build-\"]}]}", MachineConfig.Default());
                 sb.Append("config 3 machines: " + desc(good) + "\n");
+                // Helm, retired on 2026-12-10, is still shown when config.json lists it by either name, with its old values.
+                sb.Append("config lists retired Helm: " + desc(MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Helm\"}]}", null)) + " / " + desc(MachineConfig.FromText("{\"machines\":[{\"name\":\"hades\"}]}", null)) + "\n");
                 sb.Append("config broken JSON: " + desc(MachineConfig.FromText("{\"machines\": [ {\"name\": \"Zeus\"", good)) + "\n");
                 sb.Append("config broken at the first start: " + desc(MachineConfig.FromText("not json", null)) + "\n");
                 string[] bad = {
@@ -7253,7 +7268,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 // Uptime history.
                 long d0 = new DateTimeOffset(2026, 11, 20, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
                 UptimeHistory uh = new UptimeHistory();
-                List<Machine> hm = Machine.Builtin();
+                List<Machine> hm = TestFleet();
                 Machine hzeu = hm[0], hhad = hm[1], hpos = hm[2], hsun = hm[3], hare = hm[4];
                 Action<long, bool?, string> step = delegate(long t, bool? ok, string lvl)
                 {
@@ -7262,34 +7277,44 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     hsun.ProbeOk = false; hsun.Late = true; hsun.Level = "red";   // a check that did not answer in time: unknown
                     uh.Add(hm, d0 + t);
                 };
-                // Day 1 (Nov 20): Helm working 06:00-12:00, idle until 18:00, offline 18:00-20:00, nothing after (widget closed).
+                // Day 1 (Nov 20): Forge working 06:00-12:00, idle until 18:00, offline 18:00-20:00, nothing after (widget closed).
                 for (long t = 6 * 3600; t < 12 * 3600; t += 60) step(t, true, "green");
                 for (long t = 12 * 3600; t < 18 * 3600; t += 60) step(t, true, "yellow");
                 for (long t = 18 * 3600; t < 20 * 3600; t += 60) step(t, false, "red");
-                int rows1 = uh.Rows["Helm"].Count;
-                sb.Append("history rows: Helm " + rows1 + " (a level change or every 5 min), Aegis " + uh.Rows["Aegis"].Count + ", Ancile " + (uh.Rows.ContainsKey("Ancile") ? "some" : "none (never checked)")
+                int rows1 = uh.Rows["Forge"].Count;
+                sb.Append("history rows: Forge " + rows1 + " (a level change or every 5 min), Aegis " + uh.Rows["Aegis"].Count + ", Ancile " + (uh.Rows.ContainsKey("Ancile") ? "some" : "none (never checked)")
                     + ", Chariot " + (uh.Rows.ContainsKey("Chariot") ? "some" : "none (late checks)") + "\n");
-                // Day 3 (Nov 22), from 08:00: Helm up 4 h. A row from a clock that ran ahead (+2 h) is dropped first.
-                uh.Rows["Helm"].Add(new long[] { d0 + 2 * 86400 + 10 * 3600, 2 });
+                // Day 3 (Nov 22), from 08:00: Forge up 4 h. A row from a clock that ran ahead (+2 h) is dropped first.
+                uh.Rows["Forge"].Add(new long[] { d0 + 2 * 86400 + 10 * 3600, 2 });
                 for (long t = 2 * 86400 + 8 * 3600; t < 2 * 86400 + 12 * 3600; t += 60) step(t, true, "green");
                 long nowH = d0 + 2 * 86400 + 12 * 3600;
-                double? tot; double?[] days = uh.Daily("Helm", nowH, TimeSpan.Zero, out tot);
+                double? tot; double?[] days = uh.Daily("Forge", nowH, TimeSpan.Zero, out tot);
                 Func<double?[], string> show = delegate(double?[] a)
                 {
                     List<string> l = new List<string>();
                     foreach (double? x in a) l.Add(x.HasValue ? (x.Value * 100).ToString("0.#", CultureInfo.InvariantCulture) : "-");
                     return string.Join(" ", l.ToArray());
                 };
-                sb.Append("history Helm days (UTC): " + show(days) + " | total " + (tot.HasValue ? (tot.Value * 100).ToString("0.#", CultureInfo.InvariantCulture) : "-") + "\n");
-                days = uh.Daily("Helm", nowH, TimeSpan.FromHours(-6), out tot);
-                sb.Append("history Helm days (UTC-6): " + show(days) + "\n");
+                sb.Append("history Forge days (UTC): " + show(days) + " | total " + (tot.HasValue ? (tot.Value * 100).ToString("0.#", CultureInfo.InvariantCulture) : "-") + "\n");
+                days = uh.Daily("Forge", nowH, TimeSpan.FromHours(-6), out tot);
+                sb.Append("history Forge days (UTC-6): " + show(days) + "\n");
                 sb.Append("history Ancile: " + show(uh.Daily("Ancile", nowH, TimeSpan.Zero, out tot)) + " | total " + (tot.HasValue ? "?" : "none") + "\n");
                 string ser = uh.Serialize(nowH);
                 UptimeHistory back = UptimeHistory.Parse(ser);
                 sb.Append("history round trip: " + (back.Serialize(nowH) == ser) + ", " + ser.Length + " characters\n");
-                Func<long, string> kept = delegate(long at) { UptimeHistory pr = UptimeHistory.Parse(uh.Serialize(at)); return pr.Rows.ContainsKey("Helm") ? pr.Rows["Helm"].Count.ToString(CultureInfo.InvariantCulture) : "0"; };
-                sb.Append("history prune, Helm rows: now " + kept(nowH) + ", 15 days after Nov 20 15:00 " + kept(d0 + 15 * 86400L + 15 * 3600) + ", 16 days after the last " + kept(nowH + 16 * 86400L) + "\n");
+                Func<long, string> kept = delegate(long at) { UptimeHistory pr = UptimeHistory.Parse(uh.Serialize(at)); return pr.Rows.ContainsKey("Forge") ? pr.Rows["Forge"].Count.ToString(CultureInfo.InvariantCulture) : "0"; };
+                sb.Append("history prune, Forge rows: now " + kept(nowH) + ", 15 days after Nov 20 15:00 " + kept(d0 + 15 * 86400L + 15 * 3600) + ", 16 days after the last " + kept(nowH + 16 * 86400L) + "\n");
                 sb.Append("history damaged: " + UptimeHistory.Parse("{\"v\":1,\"m\":{\"A\":[[1,2],[\"x\",1],[3,9],[2],[0,1],[5,0]]}}").Serialize(10) + ", not JSON " + UptimeHistory.Parse("{{").Rows.Count + "\n");
+                // Helm was retired on 2026-12-10: a history.json with its rows (under Helm or its old name Hades) still loads,
+                // and no shown machine takes them; they age out after 15 days.
+                {
+                    UptimeHistory retiredH = UptimeHistory.Parse("{\"v\":1,\"m\":{\"Aegis\":[[" + (nowH - 1800) + ",2]],\"Helm\":[[" + (nowH - 1800) + ",1]],\"Hades\":[[" + (nowH - 900) + ",2]]}}");
+                    List<Machine> shownNow = Machine.All(); retiredH.Apply(shownNow, nowH, TimeSpan.Zero);
+                    List<string> ok = new List<string>(retiredH.Rows.Keys); ok.Sort(StringComparer.Ordinal);
+                    sb.Append("history with retired Helm rows: keys " + string.Join(" ", ok.ToArray()) + " (Helm " + retiredH.Rows["Helm"].Count + " rows), shown "
+                        + string.Join(" ", shownNow.ConvertAll(delegate(Machine m) { return m.Code + (m.UptimePct.HasValue ? " " + (m.UptimePct.Value * 100).ToString("0", CultureInfo.InvariantCulture) : " -"); }).ToArray())
+                        + ", Helm rows 16 days later " + (UptimeHistory.Parse(retiredH.Serialize(nowH + 16 * 86400L)).Rows.ContainsKey("Helm") ? "kept" : "gone") + "\n");
+                }
                 string hdir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outPath)), "history-test");
                 Directory.CreateDirectory(hdir);
                 string hpath = Path.Combine(hdir, "history.json");
@@ -7297,7 +7322,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 uh.Path2 = hpath; uh.Save(nowH);
                 UptimeHistory loaded = UptimeHistory.Load(hpath);
                 sb.Append("history file: saved and loaded the same " + (loaded.Serialize(nowH) == ser) + ", not dirty " + !uh.Dirty + "\n");
-                File.WriteAllText(hpath, "{\"v\":1,\"m\":{\"Helm\":[[1,");
+                File.WriteAllText(hpath, "{\"v\":1,\"m\":{\"Forge\":[[1,");
                 UptimeHistory dmg = UptimeHistory.Load(hpath);
                 sb.Append("history file damaged: " + dmg.Rows.Count + " machines, kept as .corrupt " + File.Exists(hpath + ".corrupt") + "\n");
                 // A history.json another program held at start (a backup or virus scan) is added to, never written over.
@@ -7305,7 +7330,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 File.WriteAllText(hpath, "{\"v\":1,\"m\":{\"Old\":[[" + (nowH - 3600).ToString(CultureInfo.InvariantCulture) + ",2]]}}");
                 UptimeHistory lk;
                 using (new FileStream(hpath, FileMode.Open, FileAccess.Read, FileShare.None)) lk = UptimeHistory.Load(hpath);
-                lk.Rows["Helm"] = new List<long[]> { new long[] { nowH - 60, 2 } }; lk.Dirty = true;
+                lk.Rows["Forge"] = new List<long[]> { new long[] { nowH - 60, 2 } }; lk.Dirty = true;
                 using (new FileStream(hpath, FileMode.Open, FileAccess.Read, FileShare.None)) lk.Save(nowH);
                 string stillLocked = keys();
                 lk.Save(nowH);
@@ -7370,7 +7395,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 // The all-machines list.
                 Func<List<Machine>, string> codes = delegate(List<Machine> l) { return l.Count == 0 ? "none" : string.Join(" ", l.ConvertAll(delegate(Machine m) { return m.Code; }).ToArray()); };
                 sb.Append("filter none: " + codes(MachineFilter.Apply(smp.Machines, "", "", "", "")) + "\n");
-                foreach (string q in new string[] { "ubuntu", "connection reset", "demo", "SAMPLE report", "windows signed", "nothing-matches", "runner-1" })
+                foreach (string q in new string[] { "ubuntu", "connection reset", "demo", "SAMPLE checks", "windows signed", "nothing-matches", "runner-1" })
                     sb.Append("filter \"" + q + "\": " + codes(MachineFilter.Apply(smp.Machines, q, "", "", "")) + "\n");
                 foreach (string st in new string[] { "working", "idle", "offline" }) sb.Append("filter state " + st + ": " + codes(MachineFilter.Apply(smp.Machines, "", st, "", "")) + "\n");
                 foreach (string o in new string[] { "windows", "linux", "macos" }) sb.Append("filter os " + o + ": " + codes(MachineFilter.Apply(smp.Machines, "", "", o, "")) + "\n");
@@ -7390,7 +7415,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (Row r in Painter.DetailRows(ce, false, now)) if (r.Kind == "alert") sb.Append("details alert: " + r.Left + "\n");
                 // A machine taken out of config.json leaves no outage or sent alert behind.
                 OfflineAlerts pa = new OfflineAlerts();
-                List<Machine> five = Machine.Builtin(); five[3].ProbeOk = false; five[4].ProbeOk = false;
+                List<Machine> five = TestFleet(); five[3].ProbeOk = false; five[4].ProbeOk = false;
                 Settings pon = new Settings();
                 pa.Round(five, pon, t0, delegate(string a, string b) { return true; });
                 pa.Round(five, pon, t0 + 11 * 60, delegate(string a, string b) { return true; });
@@ -7446,12 +7471,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             sb.Append("TC-98 long prompt with an emoji at the cut => " + cut98.Length + " chars, half an emoji left " + char.IsHighSurrogate(cut98[cut98.Length - 2]) + "\n");
             // Issue 147: the renamed machines, Olympus heartbeats under either name, the heartbeat badge, the probe's
             // Docker and compute pool lines, closed tiles and which tiles a full card opens.
-            foreach (Machine b in Machine.Builtin()) sb.Append("name map: " + b.Name + " " + b.Code + ", seat " + b.Seat + ", was " + string.Join("/", b.Former) + ", ssh " + (b.Alias ?? "(this PC)") + "\n");
-            sb.Append("canonical: zeus -> " + MachineConfig.Canonical("zeus") + ", POSEIDON -> " + MachineConfig.Canonical("POSEIDON") + ", Helm -> " + MachineConfig.Canonical("Helm") + ", Box -> " + MachineConfig.Canonical("Box") + "\n");
+            foreach (Machine b in Machine.Known()) sb.Append((Machine.Builtin().Exists(delegate(Machine x) { return x.Name == b.Name; }) ? "name map: " : "retired, not shown: ") + b.Name + " " + b.Code + ", seat " + b.Seat + ", was " + string.Join("/", b.Former) + ", ssh " + (b.Alias ?? "(this PC)") + "\n");
+            sb.Append("canonical: zeus -> " + MachineConfig.Canonical("zeus") + ", POSEIDON -> " + MachineConfig.Canonical("POSEIDON") + ", Helm -> " + MachineConfig.Canonical("Helm") + ", hades -> " + MachineConfig.Canonical("hades") + ", Box -> " + MachineConfig.Canonical("Box") + "\n");
             {
-                List<Machine> hm = Machine.All();
+                List<Machine> hm = TestFleet();
                 // Olympus lists Aegis under its new name and an older row under the old one, Trident in lower case, Chariot
-                // under its old name only; Helm and Ancile are not listed.
+                // under its old name only; Forge and Ancile are not listed.
                 object hb = J.Parse("{\"machines\":[{\"name\":\"Aegis\",\"lastSeenAt\":\"2026-11-22T11:58:00Z\",\"latest\":{\"cpuPercent\":12}},"
                     + "{\"name\":\"Zeus\",\"lastSeenAt\":\"2026-11-21T08:00:00Z\",\"latest\":{\"cpuPercent\":99}},"
                     + "{\"name\":\"trident\",\"lastSeenAt\":\"2026-11-22T11:48:00Z\",\"latest\":{\"cpuPercent\":5}},"
@@ -7499,7 +7524,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (int? v in new int?[] { null, 0, 49, 50, 79, 80, 100 }) lv.Add((v.HasValue ? v.Value.ToString(CultureInfo.InvariantCulture) : "none") + " => " + Scores.Text(v) + " " + Scores.Level(v));
                 sb.Append("score colours: " + string.Join(" | ", lv.ToArray()) + "\n");
                 Dictionary<string, DayScore> got = Scores.Parse(SampleScoresJson(now));
-                foreach (string id in new string[] { "zeus", "hades", "poseidon", "helios" })
+                foreach (string id in new string[] { "zeus", "poseidon", "helios" })
                 {
                     DayScore d = got[id]; List<string> pl = new List<string>();
                     foreach (ScorePart p in d.Parts) pl.Add(p.Key + " " + Scores.LostText(p));
@@ -7524,7 +7549,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Scores.Apply(sm, true, got, now.AddMinutes(-20), "HTTP 503", now); sb.Append("scores, last read 20 min ago: " + shown(sm) + "\n");
                 Scores.Apply(sm, true, got, now.AddMinutes(-14), "HTTP 503", now); sb.Append("scores, last read 14 min ago: " + shown(sm) + "\n");
                 Dictionary<string, DayScore> zero = Scores.Parse("{\"machines\":[{\"id\":\"ARES\",\"score\":0,\"parts\":[]},{\"id\":\"Box\",\"score\":120}]}");
-                Scores.Apply(sm, true, zero, now, "", now); sb.Append("scores, a real 0 and an unknown id: " + shown(sm) + ", AN colour " + Scores.Level(sm[4].Score.Value) + "\n");
+                Scores.Apply(sm, true, zero, now, "", now); sb.Append("scores, a real 0 and an unknown id: " + shown(sm) + ", AN colour " + Scores.Level(Named(sm, "Ancile").Score.Value) + "\n");
                 // The pill is redrawn when only a score changes (its key carries the scores, not only the levels).
                 {
                     List<Machine> k = Machine.All(); string k0 = Painter.PillKey(k);
@@ -7565,7 +7590,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             + ", containers " + Painter.WrapLines(cr, span, 1f) + ", busy " + Painter.WrapLines(one, span, 1f) + ", no wrap " + Painter.WrapLines(nowrap, span, 1f));
                     sb.Append("wrapped lines: " + string.Join(" | ", wl.ToArray()) + "\n");
                     // Breaks fall only at spaces: a hyphenated container name ("redis-queue") stays whole on 1 line.
-                    Row hc = new Row("text", "Containers: helm-runner-1, helm-runner-2, helm-runner-3, buildkit-cache, postgres-dev, redis-queue", ""); hc.Icon = "x"; hc.Wrap = 2;
+                    Row hc = new Row("text", "Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, postgres-dev, redis-queue", ""); hc.Icon = "x"; hc.Wrap = 2;
                     foreach (float span in new float[] { 420f, 560f, 690f })
                         sb.Append("containers at " + span.ToString(CultureInfo.InvariantCulture) + " px: " + Painter.WrapPreview(hc, span, 1f) + "\n");
                     // The extended view at laptop (1920 px, 125 %) and monitor (2560 px, 100 %) size: no column leaves more room
@@ -7573,11 +7598,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     Snapshot ds = Sample();
                     sb.Append("details columns laptop: " + Painter.DetailColumns(ds, 1.25f * Painter.CardZoom, 1920, ds.At) + "\n");
                     sb.Append("details columns monitor: " + Painter.DetailColumns(ds, Painter.CardZoom, 2560, ds.At) + "\n");
-                    // The live case in the issue: Helm (machine 2) offline as well.
-                    Machine dh = ds.Machines[1]; dh.ProbeOk = false; dh.ProbeError = "Connection timed out"; dh.ClaudeProcs = null; dh.Headless = null; dh.Work = null;
+                    // The live case in the issue, with 2 machines offline: Trident offline as well.
+                    Machine dh = Named(ds.Machines, "Trident"); dh.ProbeOk = false; dh.ProbeError = "Connection timed out"; dh.ClaudeProcs = null; dh.Headless = null; dh.Work = null;
                     foreach (Machine m in ds.Machines) Rules.Classify(m, ds.At);
-                    sb.Append("details columns laptop, Helm offline: " + Painter.DetailColumns(ds, 1.25f * Painter.CardZoom, 1920, ds.At) + "\n");
-                    sb.Append("details columns monitor, Helm offline: " + Painter.DetailColumns(ds, Painter.CardZoom, 2560, ds.At) + "\n");
+                    sb.Append("details columns laptop, Trident offline: " + Painter.DetailColumns(ds, 1.25f * Painter.CardZoom, 1920, ds.At) + "\n");
+                    sb.Append("details columns monitor, Trident offline: " + Painter.DetailColumns(ds, Painter.CardZoom, 2560, ds.At) + "\n");
                 }
                 // status.json carries the score (null = "–"), never the token.
                 string spath = Path.Combine(Path.GetTempPath(), "mw-score-test-" + Guid.NewGuid().ToString("N") + ".json");
@@ -7632,29 +7657,29 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             };
             DateTimeOffset now = new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
             Snapshot s = Sample();
-            check("the 5 built-in machines are listed", delegate { return Machine.Builtin().Count == 5 && Machine.All().Count == 5; });
+            check("the 4 built-in machines are listed, Helm retired", delegate { return Machine.Builtin().Count == 4 && Machine.All().Count == 4 && !Machine.Builtin().Exists(delegate(Machine x) { return x.Name == "Helm"; }); });
             check("config.json: the example parses, a broken file keeps the last good list", delegate
             {
                 MachineConfig ex = MachineConfig.FromText(MachineConfig.Example, null);
                 MachineConfig two = MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Box\",\"ssh\":\"box\"}]}", ex);
                 MachineConfig broken = MachineConfig.FromText("{\"machines\":", two);
                 MachineConfig unsafeAlias = MachineConfig.FromText("{\"machines\":[{\"name\":\"Box\",\"ssh\":\"-oProxyCommand=x\"}]}", two);
-                return ex.Error.Length == 0 && ex.Machines.Count == 5 && two.Error.Length == 0 && two.Machines.Count == 2
+                return ex.Error.Length == 0 && ex.Machines.Count == 4 && two.Error.Length == 0 && two.Machines.Count == 2
                     && broken.Error.Length > 0 && broken.Machines.Count == 2 && unsafeAlias.Error.Length > 0 && unsafeAlias.Machines.Count == 2;
             });
             check("uptime: a gap is unknown, not offline", delegate
             {
                 UptimeHistory h = new UptimeHistory(); long t = now.ToUnixTimeSeconds() - 6 * 3600;
-                h.Rows["Helm"] = new List<long[]> { new long[] { t, 2 }, new long[] { t + 3600, 2 }, new long[] { t + 5 * 3600, 0 } };
-                double? tot; double?[] d = h.Daily("Hades", t + 6 * 3600, TimeSpan.Zero, out tot);
+                h.Rows["Trident"] = new List<long[]> { new long[] { t, 2 }, new long[] { t + 3600, 2 }, new long[] { t + 5 * 3600, 0 } };
+                double? tot; double?[] d = h.Daily("Poseidon", t + 6 * 3600, TimeSpan.Zero, out tot);
                 // Each row counts 15 min at most: 30 min up, then 15 min offline; the hours between are unknown.
                 return d.Length == UptimeHistory.Days && tot.HasValue && Math.Abs(tot.Value - 1800.0 / 2700.0) < 1e-9 && !d[0].HasValue;
             });
             check("all machines: search, state filter and sort", delegate
             {
-                List<Machine> f = MachineFilter.Apply(s.Machines, "ubuntu", "", "", "");
+                List<Machine> f = MachineFilter.Apply(s.Machines, "macos", "", "", "");
                 List<Machine> o = MachineFilter.Apply(s.Machines, "", "offline", "", "name");
-                return f.Count == 1 && f[0].Name == "Helm" && o.Count == 2 && o[0].Name == "Ancile" && o[1].Name == "Chariot";
+                return f.Count == 1 && f[0].Name == "Chariot" && o.Count == 2 && o[0].Name == "Ancile" && o[1].Name == "Chariot";
             });
             check("a machine from config.json draws in the card", delegate
             {
@@ -7665,7 +7690,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             });
             check("colour rules: working, idle, offline", delegate
             {
-                return s.Machines[0].Level == "green" && s.Machines[1].Level == "green" && s.Machines[2].Level == "yellow" && s.Machines[3].Level == "red" && s.Machines[4].Level == "red";
+                return s.Machines.Count == 4 && s.Machines[0].Level == "green" && s.Machines[1].Level == "yellow" && s.Machines[2].Level == "red" && s.Machines[3].Level == "red";
             });
             check("this PC is never offline", delegate { Machine m = Machine.All()[0]; Rules.Classify(m, now); return m.Level != "red"; });
             check("settings: defaults and a round trip", delegate
@@ -7813,11 +7838,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 int tiles = 0; foreach (Row r in fit.Rows) if (r.Kind == "tstart") tiles++;
                 return fit.Height <= 640 && tiles == x.Machines.Count;
             });
-            check("header totals: 2 working, 1 idle, 2 offline, 4/4 runners online, 3 sessions running", delegate
+            check("header totals: 1 working, 1 idle, 2 offline, 4/4 runners online, 2 sessions running", delegate
             {
                 List<string> t = new List<string>();
                 foreach (string[] c in Painter.Totals(Sample())) t.Add(c[1] + "/" + c[2]);
-                return string.Join("|", t.ToArray()) == "2 working/green|1 idle/yellow|2 offline/red|4/4 runners online/green|3 sessions running/green|1 claude -p run/green";
+                return string.Join("|", t.ToArray()) == "1 working/green|1 idle/yellow|2 offline/red|4/4 runners online/green|2 sessions running/green|1 claude -p run/green";
             });
             check("tile shows every disk, Docker, CI and both Claude limits", delegate
             {
@@ -8028,20 +8053,39 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return Painter.Card(s, false, dark, scale * Painter.CardZoom, cw, ch, -1, false, s.At, "", out btn);
         }
 
-        // A busy sample: Zeus with 7 sessions and 3 disks, Hades with 3 sessions, so the lists are long.
+        // A busy sample: Aegis with 7 sessions and 3 disks, Trident with 3 sessions, so the lists are long.
         public static Snapshot HeavySample()
         {
             Snapshot s = Sample();
-            Machine ze = s.Machines[0], ha = s.Machines[1];
+            Machine ze = Named(s.Machines, "Aegis"), ha = Named(s.Machines, "Trident");
             ze.Disks.Add(new double[] { 1.6e12, 2e12 }); ze.Disks.Add(new double[] { 90e9, 500e9 });
             string[] steps = { "Draw the sample chart", "Check the sample links", "", "Write the sample notes", "Run the sample build" };
             for (int i = 0; i < steps.Length; i++)
                 ze.Sessions.Add(SampleSession("sample-" + (i + 1), "Sample project " + (i + 1) + " · sample session", steps[i], i + 1, 6, 2 + i * 3, i % 2));
             ha.Sessions.Add(SampleSession("demo-docs", "Demo docs · sample session", "Fix the sample typos", 1, 3, 5, 0));
             ha.Sessions.Add(SampleSession("demo-site", "Demo site · sample session", "", 0, 0, 8, 0));
+            ha.Sessions.Add(SampleSession("demo-api", "Demo API · sample session", "Write the sample report", 4, 9, 1, 1));
             ha.ClaudeProcs = 3; ze.ClaudeProcs = 7;
             foreach (Machine m in s.Machines) Rules.Classify(m, s.At);
             return s;
+        }
+
+        // A machine of a list by its name (the samples and tests, so a change in the built-in order breaks nothing).
+        static Machine Named(List<Machine> ms, string name)
+        {
+            Machine m = ms.Find(delegate(Machine x) { return x.Name == name; });
+            if (m == null) throw new InvalidOperationException("no machine named " + name);
+            return m;
+        }
+
+        // The tests' fleet: the built-in 4 with a made-up Linux machine (Forge) second, so the tests keep 5 machines in
+        // every state after Helm was retired (2026-12-10). Never shown by the widget or --render-sample.
+        static List<Machine> TestFleet()
+        {
+            List<Machine> l = Machine.All();
+            Machine f = new Machine(); f.Name = "Forge"; f.Code = "FG"; f.Alias = "forge"; f.Kind = "unix"; f.Os = "Ubuntu 22.04"; f.Seat = "forge"; f.Runners = new string[] { "forge-" };
+            l.Insert(1, f);
+            return l;
         }
 
         // Only for the sample: the first-run state (before the first round ends), a card squeezed by a short screen
@@ -8066,7 +8110,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             // A config.json with 3 machines, one of them not built in (its badge is its first letter).
             {
                 Snapshot c3 = Sample();
-                MachineConfig three = MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Hades\"},{\"name\":\"Build box\",\"code\":\"BB\",\"ssh\":\"build-box\",\"os\":\"Ubuntu 24.04\"}]}", null);
+                MachineConfig three = MachineConfig.FromText("{\"machines\":[{\"name\":\"Zeus\"},{\"name\":\"Poseidon\"},{\"name\":\"Build box\",\"code\":\"BB\",\"ssh\":\"build-box\",\"os\":\"Ubuntu 24.04\"}]}", null);
                 List<Machine> keep = new List<Machine>(); keep.Add(c3.Machines[0]); keep.Add(c3.Machines[1]);
                 Machine bb = three.Fresh()[2]; Machine src = c3.Machines[2];
                 bb.HbKnown = true; bb.Hb = true; bb.LastSeen = src.LastSeen; bb.ProbeOk = true; bb.GhExit = 0; bb.ClaudeIn = true; bb.Cpu = 12; bb.MemTotal = src.MemTotal; bb.MemUsed = src.MemUsed;
@@ -8129,33 +8173,31 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 m.Cpu = 23; m.MemTotal = 34359738368; m.MemUsed = 17179869184; m.Disks.Add(new double[] { 300e9, 1000e9 });
                 m.OnAc = true; m.Uptime = 2 * 86400; m.ClaudeProcs = 1; m.Headless = 0; m.DockerState = "not_installed";
             }
-            Machine ze = s.Machines[0], ha = s.Machines[1], po = s.Machines[2], he = s.Machines[3], ar = s.Machines[4];
+            // The built-in 4 (Helm was retired on 2026-12-10), found by name; Aegis also runs 1 claude -p (the work-hours
+            // run itself is tested on --test-ux's fleet).
+            Machine ze = Named(s.Machines, "Aegis"), po = Named(s.Machines, "Trident"), he = Named(s.Machines, "Chariot"), ar = Named(s.Machines, "Ancile");
             ze.ClaudeProcs = 4; ze.Battery = 80; ze.DockerState = "running"; ze.Containers = 5; ze.DockerRunners = 3; ze.DockerRunnersUp = 3;
             ze.CiKnown = true; ze.CiTotal = 4; ze.CiOnline = 4; ze.CiBusy = 1; ze.CiBusyNames.Add("runner-1");
             ze.Sessions.Add(SampleSession("demo-app", "Demo app · sample session", "Run the sample checks", 2, 6, 0.4, 2));
             ze.Sessions.Add(SampleSession("website", "Website · sample session", "", 0, 0, 3, 0));
-            ha.Headless = 1; ha.Cpu = 71;
-            ha.Sessions.Add(SampleSession("demo-api", "Demo API · sample run", "Write the sample report", 4, 9, 1, 1));
+            ze.Headless = 1;
             ze.Sessions[0].Prompt = "Run the sample checks on the demo app and fix what fails, then open a pull request with the results";
             ze.Sessions[1].Prompt = "Make the landing page faster";
-            ha.Sessions[0].Prompt = "/my-work-hours mixed 6 go";
             ze.Work = WorkInfo.Parse("@@WDOCK runner-1|Up 5 hours\n@@WDOCK runner-2|Up 5 hours\n@@WDOCK runner-3|Up 5 hours\n@@WDOCK cache|Up 2 days\n@@WDOCK db|Up 2 days\n@@WEND\n", ze.Sessions);
-            ha.Work = WorkInfo.Parse("@@WRUN Run 2026-11-22-06-00-a1b2 · running · 4 h 10 min of 6 h worked, 1 h 50 min left (hard end 12:00) · 4/9 tasks done\n@@WNEXT Next: task 5 \"Write the sample report\"\n@@WHEAD 4210\n@@WEND\n", ha.Sessions);
             po.Work = WorkInfo.Parse("@@WEND\n", po.Sessions);
             ze.Usage = UsageInfo.Parse("Current session: 18% used · resets Nov 22, 4:20pm (America/Chicago)\nCurrent week (all models): 64% used · resets Nov 25, 3pm (America/Chicago)\n@@UACCT owner@example.com|Example Labs\n@@UEND\n", now);
-            ha.Usage = UsageInfo.Parse("Current session: 72.5% used · resets Nov 22, 1:59pm (America/Chicago)\nCurrent week (all models): 93% used · resets Nov 26, 7:59pm (America/Chicago)\n@@UACCT owner@example.com|owner@example.com's Organization\n@@UEND\n", now);
             po.Usage = UsageInfo.Parse("Current session: 0% used · resets Nov 22, 5pm (America/Chicago)\nCurrent week (all models): 31% used · resets Nov 27, 9am (America/Chicago)\n@@UEND\n", now);
             // The compute pool's job and pace, and Docker from the ssh probe where the heartbeat has no Docker line.
             Collector.ParseExtras(ze, "@@POOL {\"kind\":\"issue\",\"repo\":\"Example/demo-app\",\"issue\":147}\n@@PACEJ {\"target\":70}\n@@LIMJ {\"pct\":64}\n");
-            ha.DockerState = ""; Collector.ParseExtras(ha, "@@DOCKER up\n@@DOCK helm-runner-1\n@@DOCK helm-runner-2\n@@DOCK helm-runner-3\n@@DOCK buildkit-cache\n@@DOCK postgres-dev\n@@DOCK redis-queue\n@@POOL\n@@PACEJ {\"target\":80}\n@@LIMJ {\"pct\":93}\n");
+            po.DockerState = ""; Collector.ParseExtras(po, "@@DOCKER up\n@@DOCK build-runner-1\n@@DOCK build-runner-2\n@@DOCK build-runner-3\n@@DOCK buildkit-cache\n@@DOCK postgres-dev\n@@DOCK redis-queue\n@@POOL\n@@PACEJ {\"target\":80}\n@@LIMJ {\"pct\":31}\n");
             po.LastSeen = now.AddMinutes(-9); po.GhExit = 1; po.Disks[0] = new double[] { 930e9, 1000e9 };
             // A failed probe leaves no session data; the sign-in results stay from the last check.
             he.ProbeOk = false; he.ProbeError = "kex_exchange_identification: read: Connection reset by peer"; he.ClaudeProcs = null; he.Headless = null;
             ar.ProbeOk = null; ar.HbKnown = false; ar.Hb = false; ar.ClaudeProcs = null; ar.Headless = null; ar.GhExit = null; ar.ClaudeIn = null;
             foreach (Machine m in s.Machines) Rules.Classify(m, now);
             SampleHistory(now.ToUnixTimeSeconds()).Apply(s.Machines, now.ToUnixTimeSeconds(), TimeSpan.Zero);
-            // Today's scores (issue 149): Aegis green, Helm amber (AI pace and CI not measured), Trident red, Chariot none
-            // yet and Ancile not listed, so both show "–".
+            // Today's scores (issue 149): Aegis green, Trident red (AI pace and CI not measured), Chariot none yet and
+            // Ancile not listed, so both show "–".
             Scores.Apply(s.Machines, true, Scores.Parse(SampleScoresJson(now)), now.AddMinutes(-3), "", now);
             return s;
         }
@@ -8175,8 +8217,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             object[][] rows = {
                 // Aegis shipped more than its target (issue 162: "10 PRs (target 4.5)", not "10 / 4.5").
                 new object[] { "zeus", "Aegis", new double?[] { 1, 0.85, 1, 0.8, 0.7, 0.6 }, new string[] { "10 / 4.5 attributed merged PRs", "612 / 720 minutes working", "35 weekly percentage points used, 35 planned so far", "8 / 10 PRs kept", "7 / 10 completed runner jobs succeeded", "720 / 720 minutes online, 4 active problems" } },
-                new object[] { "hades", "Helm", new double?[] { 0.6, 0.95, null, 0.8, null, 1 }, new string[] { "3 / 5 attributed merged PRs", "684 / 720 minutes working", "", "4 / 5 PRs kept", "", "720 / 720 minutes online, 0 active problems" } },
-                new object[] { "poseidon", "Trident", new double?[] { 0.2, 0.5, 0.4, 0.6, 0.5, 0.6 }, new string[] { "1 / 5 attributed merged PRs", "360 / 720 minutes working", "14 weekly percentage points used, 35 planned so far", "3 / 5 PRs kept", "5 / 10 completed runner jobs succeeded", "504 / 720 minutes online, 2 active problems" } },
+                new object[] { "poseidon", "Trident", new double?[] { 0.2, 0.5, null, 0.6, null, 0.6 }, new string[] { "1 / 5 attributed merged PRs", "360 / 720 minutes working", "", "3 / 5 PRs kept", "", "504 / 720 minutes online, 2 active problems" } },
                 new object[] { "helios", "Chariot", new double?[] { null, null, null, null, null, null }, new string[6] } };
             List<object> ms = new List<object>();
             foreach (object[] row in rows)
@@ -8211,7 +8252,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return J.Write(d);
         }
 
-        // 15 days of made-up uptime ending at the sample's noon (UTC): Zeus always up; Hades down for 6 h one night;
+        // 15 days of made-up uptime ending at the sample's noon (UTC): Zeus always up;
         // Poseidon down most of one day and 1 h on another; Helios with a 2-day gap (closed) and offline since 09:00
         // today; Ares never checked.
         static UptimeHistory SampleHistory(long now)
@@ -8219,11 +8260,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             UptimeHistory h = new UptimeHistory();
             long start = now - 14 * 86400L - 12 * 3600, day = 86400;
             Func<long, int> zeus = delegate(long t) { return 2; };
-            Func<long, int> hades = delegate(long t) { long o = t - start; return o >= 4 * day + 2 * 3600 && o < 4 * day + 8 * 3600 ? 0 : (o % day) < 8 * 3600 ? 1 : 2; };
             Func<long, int> poseidon = delegate(long t) { long o = t - start; return (o >= 9 * day && o < 10 * day && !(o >= 9 * day + 12 * 3600 && o < 9 * day + 14 * 3600 + 1440)) || (o >= 11 * day + 15 * 3600 && o < 11 * day + 16 * 3600) ? 0 : 1; };
             Func<long, int> helios = delegate(long t) { long o = t - start; return o >= 6 * day && o < 8 * day ? -1 : o >= 14 * day + 9 * 3600 ? 0 : 2; };
-            string[] names = { "Aegis", "Helm", "Trident", "Chariot" };
-            Func<long, int>[] fs = { zeus, hades, poseidon, helios };
+            string[] names = { "Aegis", "Trident", "Chariot" };
+            Func<long, int>[] fs = { zeus, poseidon, helios };
             for (int i = 0; i < names.Length; i++)
             {
                 List<long[]> l = new List<long[]>();

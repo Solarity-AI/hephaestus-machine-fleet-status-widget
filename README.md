@@ -1,6 +1,6 @@
 # Machines widget
 
-A narrow taskbar pill on Aegis (Windows 11) that shows the state of the owner's 5 computers at a glance, and what each
+A narrow taskbar pill on Aegis (Windows 11) that shows the state of the owner's 4 computers at a glance, and what each
 one is doing. Click a machine on it for a card with that machine's details.
 
 ![The card, drawn by --render-sample from fixed sample data](docs/card.png)
@@ -41,7 +41,7 @@ Click the pill again, or anywhere outside the card, to close it.
 A title row with the count per state and a strip with one segment per machine, then one tile per machine, with a rail
 in its state colour (an offline tile's stale numbers are dimmed):
 
-- a monogram badge (Aegis a thunderbolt, Helm a helm, Trident a trident, Chariot a sun, Ancile a sword) tinted by the
+- a monogram badge (Aegis a thunderbolt, Trident a trident, Chariot a sun, Ancile a sword) tinted by the
   state, name, OS, battery or AC, uptime, when Olympus last heard from it ("seen 2 min ago") and the state as a chip
 - any problem in plain words, as a tinted callout (shown for every machine, in focus or not)
 - CPU, RAM and disk as small meters (a meter turns yellow at the 90 % problem level for RAM and disks)
@@ -53,9 +53,10 @@ in its state colour (an offline tile's stale numbers are dimmed):
 - compute pool: the job it runs (repo#issue or idle), its weekly pace against the target and its seat
 - a stale or missing heartbeat as 1 small badge in the head
 
-Machines were renamed on 2026-12-08: Zeus is Aegis (AE), Hades is Helm (HM), Poseidon is Trident (TR), Helios is
-Chariot (CH) and Ares is Ancile (AN). Their ssh aliases, runner names and pool seats keep the old words, and heartbeats,
-history and alerts under either name count for the same machine.
+Machines were renamed on 2026-12-08: Zeus is Aegis (AE), Poseidon is Trident (TR), Helios is Chariot (CH) and Ares is
+Ancile (AN). Their ssh aliases, runner names and pool seats keep the old words, and heartbeats, history and alerts under
+either name count for the same machine. Helm (formerly Hades) was retired on 2026-12-10 and is no longer built in; a
+`config.json` entry naming Helm or Hades still shows it, and its old uptime rows are ignored until they age out.
 
 Each tile is closed (its verdict and 2 to 4 numbers) or open (everything); click a tile to switch it. The card opens as
 many as fit, working machines first, and an offline machine takes 1 line.
@@ -111,7 +112,7 @@ machines"), updates with every round, and keeps the search, filters and sort in 
 
 ## config.json: which machines to show
 
-With no `config.json` in `%USERPROFILE%\.local\state\machines-widget` the widget shows the built-in 5 machines.
+With no `config.json` in `%USERPROFILE%\.local\state\machines-widget` the widget shows the built-in 4 machines.
 **Edit config** (right-click menu) creates it from the example (also written there as `config.example.json`) and
 opens it:
 
@@ -152,7 +153,7 @@ held each probe's start up by 5 to 35 seconds):
 1. **Olympus heartbeats** (hardware, Docker): the `olympus_machines` MCP tool at
    `https://olympus-pantheon.up.railway.app/api/mcp`, with the Bearer header Claude Code already keeps in
    `~/.claude.json` (`mcpServers.olympus`). The token stays in memory; it is never logged or written.
-2. **Claude Code activity**: a read-only probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on Helm,
+2. **Claude Code activity**: a read-only probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on
    Trident, Chariot and Ancile, and a local scan on Aegis. It reads `~/.claude/projects/*/*.jsonl` files that changed in
    the last 15 minutes (subagent files count too) and sends back only the title, working folder, plan lines and a few user lines (for the last prompt, masked by the widget), plus
    the number of running `claude` processes whose arguments include `-p` or `--print`.
@@ -164,7 +165,7 @@ held each probe's start up by 5 to 35 seconds):
 4. **GitHub runners**: `gh api` on Aegis for the Solarity-AI org runners and the Marketing-Max-Engineering and
    olympus-console repo runners, mapped to machines by name prefix. Skipped silently when it fails.
 5. **Today's score** (optional) every 5 minutes: `GET https://dashboard.solarityai.com/api/scores/today` from the
-   company dashboard, matched to each machine by its seat (zeus, hades, poseidon, helios, ares). See
+   company dashboard, matched to each machine by its seat (zeus, poseidon, helios, ares). See
    [Today's score](#todays-score).
 
 The probe writes nothing on the remote machines.
