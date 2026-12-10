@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.5.0 (2026-12-09)
+
 - Score view: long score-part reasons, problems, the offline error line and the Containers line wrap instead of ending in "…"; shipped work reads "10 PRs (target 4.5)"; an offline tile is shorter, so the extended view's columns leave less empty room; the pill's "–" score chip is easier to see.
 
 ## 1.4.0 (2026-12-09)
