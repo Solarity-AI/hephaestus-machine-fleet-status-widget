@@ -6446,7 +6446,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             menu.Show(Cursor.Position);
         }
 
-        const string HomeUrl = "https://github.com/Solarity-AI/machine-fleet-status-widget";
+        const string HomeUrl = "https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget";
 
         // Confirms, then runs the uninstall.ps1 that install.ps1 copied next to the exe (it stops this widget and
         // removes the scheduled task, the state and the log). Only starts the existing uninstaller.

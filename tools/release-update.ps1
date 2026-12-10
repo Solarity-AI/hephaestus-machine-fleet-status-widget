@@ -22,7 +22,7 @@ function Test-AppDataRedirected {
 }
 
 # Runs the updater's -Register. Retries up to $Tries times, $PauseMs apart, only when it failed on a locked file
-# (IOException: right after an install a file can still be held for a moment, ai-weekly-usage-widgets#418).
+# (IOException: right after an install a file can still be held for a moment, pantheon-ai-weekly-usage-widgets#418).
 # Returns @{ Ok; Code; Tries; Why } and never throws.
 function Register-ReleaseUpdate {
     param(
@@ -41,7 +41,7 @@ function Register-ReleaseUpdate {
         $try++
         try {
             $out = @(& $PsExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Updater -Register -Widget $ReleaseUpdateWidget `
-                -Repo 'Solarity-AI/machine-fleet-status-widget' -Asset 'machines-widget.zip' -Installer 'install.ps1' -SourceDir $SourceDir 2>&1)
+                -Repo 'Solarity-AI/hephaestus-machine-fleet-status-widget' -Asset 'machines-widget.zip' -Installer 'install.ps1' -SourceDir $SourceDir 2>&1)
             $code = $LASTEXITCODE
         } catch { $out = @($_.Exception.Message); $code = 1 }
         if ($code -eq 0) { return [pscustomobject]@{ Ok = $true; Code = 0; Tries = $try; Why = '' } }
