@@ -5567,8 +5567,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public const string AppId = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe";
         public const string Attribution = "Machines widget";
 
-        static string Esc(string s) { return System.Security.SecurityElement.Escape(s ?? ""); }
+        static string Esc(string s) { return System.Security.SecurityElement.Escape(XmlChars(s ?? "")); }
+        // Only for the fixed app id: PowerShell also ends a '...' string at a typographic quote, so text never goes here.
         static string Lit(string s) { return "'" + (s ?? "").Replace("'", "''") + "'"; }
+
+        // The text without the characters XML 1.0 forbids (an ssh error's colour codes, a bell, half an emoji), which
+        // would make Windows refuse the whole notification.
+        internal static string XmlChars(string s)
+        {
+            StringBuilder sb = new StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (char.IsHighSurrogate(c) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) { sb.Append(c).Append(s[i + 1]); i++; continue; }
+                if (char.IsSurrogate(c) || c == '￾' || c == '￿' || (c < 0x20 && c != '\t' && c != '\n' && c != '\r')) continue;
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
 
         // Clicking the notification opens launch; the attribution line names the widget (the app shown is PowerShell).
         public static string Xml(string title, string text, string launch)
@@ -5583,7 +5599,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 + "$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]\n"
                 + "$null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]\n"
                 + "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument\n"
-                + "$xml.LoadXml(" + Lit(Xml(title, text, launch)) + ")\n"
+                // The notification goes in as base64, so no character of a name or an error can end the string early.
+                + "$xml.LoadXml([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + Convert.ToBase64String(Encoding.UTF8.GetBytes(Xml(title, text, launch))) + "')))\n"
                 + "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)\n"
                 + "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier(" + Lit(AppId) + ").Show($toast)\n"
                 + "exit 0\n} catch { exit 1 }\n";
@@ -7133,7 +7150,26 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             sb.Append("toast xml: " + Toast.Xml("A & B <x>", "It's \"down\"", "https://example.com/?a=1&b=2") + "\n");
             string script = Toast.Script("It's", "x", "u");
-            sb.Append("toast script: apostrophe escaped " + script.Contains("<text>It&apos;s</text>") + ", app id " + script.Contains(Toast.AppId) + ", exit codes " + (script.Contains("exit 0") && script.Contains("exit 1")) + "\n");
+            sb.Append("toast script: apostrophe escaped " + Toast.Xml("It's", "x", "u").Contains("<text>It&apos;s</text>") + ", app id " + script.Contains(Toast.AppId) + ", exit codes " + (script.Contains("exit 0") && script.Contains("exit 1")) + "\n");
+            // A machine name or an ssh error with typographic quotes or control characters (a banner's colour codes) still
+            // gives a notification: its XML loads and the script that shows it parses (run-tests.ps1 parses each
+            // toast-script-<n>.ps1 written here; it never runs them).
+            string[][] odd = {
+                new string[] { "Ata’s PC is offline", "No answer over ssh for 12 min (Connection refused)" },
+                new string[] { "‘Lab’ box is offline", "No answer (“banner” ‚quoted‛)" },
+                new string[] { "Hades is offline", "No answer (\u001B[1mWelcome\u001B[0m\u0007 to the box)" },
+                new string[] { "Odd 🚀 PC is offline", "half \uD83D emoji and ￿" } };
+            for (int i = 0; i < odd.Length; i++)
+            {
+                string ox = Toast.Xml(odd[i][0], odd[i][1], "https://example.com/");
+                string loads;
+                try { System.Xml.XmlDocument xd = new System.Xml.XmlDocument(); xd.LoadXml(ox); loads = "loads, text '" + xd.SelectSingleNode("//text[2]").InnerText + "'"; }
+                catch (Exception e) { loads = "does not load (" + e.GetType().Name + ")"; }
+                string sp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outPath)), "toast-script-" + (i + 1) + ".ps1");
+                File.WriteAllText(sp, Toast.Script(odd[i][0], odd[i][1], "https://example.com/"), new UTF8Encoding(true));
+                bool ascii = true; foreach (char c in Toast.Script(odd[i][0], odd[i][1], "u")) if (c > 126) ascii = false;
+                sb.Append("toast " + (i + 1) + ": xml " + loads + ", script ASCII only " + ascii + "\n");
+            }
             foreach (float sc in new float[] { 1f, 1.25f })
             {
                 Painter.PillLayout full = Painter.LayOut(s.Machines, sc), small = Painter.LayOut(s.Machines, sc, true);
