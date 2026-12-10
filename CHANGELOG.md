@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Helm (formerly Hades) is retired: the pill, card, extended view, all-machines list and scores show the 4 machines left (Aegis, Trident, Chariot, Ancile), with no Helm row or "–" score. A `config.json` that lists Helm or Hades still shows it, and Helm's old uptime rows in `history.json` are ignored.
+
 ## 1.5.0 (2026-12-09)
 
 - Score view: long score-part reasons, problems, the offline error line and the Containers line wrap instead of ending in "…"; shipped work reads "10 PRs (target 4.5)"; an offline tile is shorter, so the extended view's columns leave less empty room; the pill's "–" score chip is easier to see.

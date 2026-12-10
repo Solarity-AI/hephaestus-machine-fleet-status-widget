@@ -8,7 +8,7 @@ One section while you work (about 10 s): add `-Only <section>` (`plan`, `levels`
 `install`, `package`, `agents`; several as `-Only plan,ux`). It ends `Section(s) … passed (not the full run)`, which
 is not PR proof.
 
-A Windows taskbar pill that shows the state of the owner's 5 computers (working, idle, offline) by running ssh checks.
+A Windows taskbar pill that shows the state of the owner's 4 computers (working, idle, offline) by running ssh checks.
 What it shows and why is in [README.md](README.md).
 
 ## Build and layout
@@ -23,8 +23,8 @@ What it shows and why is in [README.md](README.md).
   - `SessionParser`, `Plan`, `Prompts`: reading a Claude Code transcript (task step, last prompt); `WorkInfo`,
     `UsageInfo`: the extended view's work-hours runs and Claude usage; `Scores`, `DayScore`: today's 0–100 score per
     machine from the company dashboard (`--save-score-token`, the DPAPI read token, the pill chip and the 6 parts).
-  - `MachineConfig`: the machine list from `config.json` (live-reloaded; the built-in 5 when there is none);
-    `UptimeHistory`: `history.json` and the 15-day uptime bars.
+  - `MachineConfig`: the machine list from `config.json` (live-reloaded; the built-in 4 when there is none;
+    `Machine.Retired()` keeps retired Helm's values for a config entry); `UptimeHistory`: `history.json` and the 15-day uptime bars.
   - `Painter`, `Palette`: drawing the pill, card, menu and extended view, and their colours; `Widget`: the window,
     hover, menu and timers; `DetailsForm`: the extended view window; `AllMachinesForm` and `MachineFilter`: the Show
     all machines list.

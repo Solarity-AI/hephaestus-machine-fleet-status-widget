@@ -12,8 +12,8 @@ sess | p3 | 3 min ago
 sess | p4 | 4 min ago
 sess | p5 | 5 min ago
 sess | p6 | 6 min ago
-head | Helm | idle
-text | Ubuntu 22.04 · hades@ seat · seen just now
+head | Forge | idle
+text | Ubuntu 22.04 · forge@ seat · seen just now
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
 sect | Sessions | none in the last 15 min
@@ -48,8 +48,8 @@ sess | p3 | 3 min ago
 sess | p4 | 4 min ago
 sess | p5 | 5 min ago
 sess | p6 | 6 min ago
-head | Helm | idle
-text | Ubuntu 22.04 · hades@ seat · seen just now
+head | Forge | idle
+text | Ubuntu 22.04 · forge@ seat · seen just now
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
 sect | Sessions | none in the last 15 min
@@ -81,8 +81,8 @@ sess | p1 | 1 min ago
 step | Run the checks | 2/5 done
 sess | p2 (automated) | 2 min ago
 sess | +4 more
-head | Helm | idle
-text | Ubuntu 22.04 · hades@ seat · seen just now
+head | Forge | idle
+text | Ubuntu 22.04 · forge@ seat · seen just now
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
 sect | Sessions | none in the last 15 min
@@ -106,7 +106,7 @@ foot | Updated hh:mm · every 60 s · sign-in every 10 min · click the pill aga
 checking: Checking now… · last update hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
 old: Updated hh:mm (7 min ago) · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
 menu AE: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
-menu HM: Open a terminal on Helm / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
+menu FG: Open a terminal on Forge / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
 menu TR: Open a terminal on Trident / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
 menu CH: Open a terminal on Chariot / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
 menu AN: Open a terminal on Ancile / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
@@ -129,7 +129,7 @@ menu alerts off: Alerts: off, snooze enabled False, threshold enabled False, tes
 alerts:
   alerts at +0 min: none
   alerts at +9 min: none
-  alerts at +10 min: Helm is offline
+  alerts at +10 min: Forge is offline
   alerts at +11 min: none
   alerts at +12 min: none
   alerts at +13 min: none
@@ -139,15 +139,15 @@ alerts:
   alerts at +40 min: none (retry at +46 min)
   alerts at +46 min: 3 machines are offline
   alerts at +47 min: none
-  saved and read back: offline Helm,Trident,Ancile, sent Helm,Trident,Ancile, broken file 0
+  saved and read back: offline Forge,Trident,Ancile, sent Forge,Trident,Ancile, broken file 0
   after a gap with no rounds the outage restarts at the next round: +63 min
-  handed to Windows: Helm is offline | No answer over ssh for 10 min (Connection timed out). Click to open Olympus Machines.
-  handed to Windows: Helm is offline | No answer over ssh for 18 min (Connection timed out). Click to open Olympus Machines.
-  handed to Windows: 3 machines are offline | Helm, Trident and Ancile have not answered over ssh for a while. Click to open Olympus Machines.
+  handed to Windows: Forge is offline | No answer over ssh for 10 min (Connection timed out). Click to open Olympus Machines.
+  handed to Windows: Forge is offline | No answer over ssh for 18 min (Connection timed out). Click to open Olympus Machines.
+  handed to Windows: 3 machines are offline | Forge, Trident and Ancile have not answered over ssh for a while. Click to open Olympus Machines.
 toast xml: <toast activationType="protocol" launch="https://example.com/?a=1&amp;b=2"><visual><binding template="ToastGeneric"><text>A &amp; B &lt;x&gt;</text><text>It&apos;s &quot;down&quot;</text><text placement="attribution">Machines widget</text></binding></visual></toast>
 toast script: apostrophe escaped True, app id True, exit codes True
-compact pill at 1: width 94 of 180, matches drawn True, cell edges between dots True, cells AE HM AN
-compact pill at 1.25: width 118 of 225, matches drawn True, cell edges between dots True, cells AE HM AN
+compact pill at 1: width 94 of 165, matches drawn True, cell edges between dots True, cells AE FG AN
+compact pill at 1.25: width 118 of 206, matches drawn True, cell edges between dots True, cells AE FG AN
 card notice: Alerts snoozed until today hh:mm / then button
 footers: every 60 s / every 2 min / every 10 min; labels 1 minute, 2 minutes, 5 minutes, 10 minutes
 work parse: ok True, runs 1, run 2026-11-23-01-07-0708 running 26/32 left 1 h 20 min, next task 27 "Add the export test", headless 70.2;62.1, containers 2, prompt Fix the login bug, key [hidden]
@@ -195,7 +195,7 @@ text | Docker: unknown (no heartbeat)
 sect | Sign-in and processes
 text | Claude Code: signed in · 6 active sessions · 1 process
 text | GitHub CLI (gh): signed in
-head | Helm | idle · seen just now
+head | Forge | idle · seen just now
 meter | 
 sect | Claude Code usage | synced 5:40am · 20 min ago
 usage | 5-hour limit · resets Nov 23, 11:59am | 0% used
@@ -214,7 +214,7 @@ step | 4 h 10 min of 5.5 h worked | 26/32 done
 sect | CI runners and containers | runner list unavailable · 2 containers running
 text | GitHub runners: list unavailable
 text | Docker: unknown (no heartbeat)
-sess | hades-01 | Up 3 hours
+sess | forge-01 | Up 3 hours
 sess | old-db | Exited (0) 2 days ago
 sect | Sign-in and processes
 text | Claude Code: signed in · 1 active session · 1 claude -p run · 1 process
@@ -263,13 +263,14 @@ sect | Sign-in and processes
 text | Claude Code: signed in · no active session · 1 process
 text | GitHub CLI (gh): signed in
 foot | Updated hh:mm · every 60 s while this view is open · scroll for more
-cells: AE AE HM AN AN
+cells: AE AE FG AN AN
 pill layout at 1: width matches drawn pill yes, cell edges between codes yes
 pill layout at 1.25: width matches drawn pill yes, cell edges between codes yes
-config default: Aegis/AE/local/-/Windows 11 Home/6, Helm/HM/unix/hades/Ubuntu 22.04/2, Trident/TR/win/poseidon/Windows 11 Pro/4, Chariot/CH/unix/helios/macOS (M4)/3, Ancile/AN/win/ares/Windows 10 Pro/2
+config default: Aegis/AE/local/-/Windows 11 Home/6, Trident/TR/win/poseidon/Windows 11 Pro/4, Chariot/CH/unix/helios/macOS (M4)/3, Ancile/AN/win/ares/Windows 10 Pro/2
 config 3 machines: Aegis/AE/local/-/Windows 11 Home/6, Helm/HM/unix/hades-lan/Ubuntu 22.04/2, Build box/BU/unix/builder@build-1.test/Ubuntu 24.04/1
+config lists retired Helm: Aegis/AE/local/-/Windows 11 Home/6, Helm/HM/unix/hades/Ubuntu 22.04/2 / Helm/HM/unix/hades/Ubuntu 22.04/2
 config broken JSON: Aegis/AE/local/-/Windows 11 Home/6, Helm/HM/unix/hades-lan/Ubuntu 22.04/2, Build box/BU/unix/builder@build-1.test/Ubuntu 24.04/1 | error: config.json: Invalid object passed in, ':' or '}' expected. (30): {"machines": [ {"name": "Zeus" (still using the last good config)
-config broken at the first start: Aegis/AE/local/-/Windows 11 Home/6, Helm/HM/unix/hades/Ubuntu 22.04/2, Trident/TR/win/poseidon/Windows 11 Pro/4, Chariot/CH/unix/helios/macOS (M4)/3, Ancile/AN/win/ares/Windows 10 Pro/2 | error: config.json: Invalid JSON primitive: not. (showing the built-in machines)
+config broken at the first start: Aegis/AE/local/-/Windows 11 Home/6, Trident/TR/win/poseidon/Windows 11 Pro/4, Chariot/CH/unix/helios/macOS (M4)/3, Ancile/AN/win/ares/Windows 10 Pro/2 | error: config.json: Invalid JSON primitive: not. (showing the built-in machines)
 config refused: config.json: the file is not a JSON object (still using the last good config) | kept 3
 config refused: config.json: "machines" must list at least 1 machine (still using the last good config) | kept 3
 config refused: config.json: "machines" must list at least 1 machine (still using the last good config) | kept 3
@@ -289,16 +290,17 @@ config example: parses to the built-in machines
 config local kind drops the ssh alias: Aegis/AE/local/-/Windows 11 Home/6
 pill with 3 machines: codes AE NO N2, width 108 (compact 62), height 34, cells 3, last cell Node 2
 pill with 8 machines: codes AE NO N2 N3 N4 N5 N6 N7, width 265 (compact 142), height 34, cells 8, last cell Node 7
-history rows: Helm 168 (a level change or every 5 min), Aegis 168, Ancile none (never checked), Chariot none (late checks)
-history Helm days (UTC): - - - - - - - - - - - - 84.7 - 100 | total 88.1
-history Helm days (UTC-6): - - - - - - - - - - - - 84.7 - 100
+history rows: Forge 168 (a level change or every 5 min), Aegis 168, Ancile none (never checked), Chariot none (late checks)
+history Forge days (UTC): - - - - - - - - - - - - 84.7 - 100 | total 88.1
+history Forge days (UTC-6): - - - - - - - - - - - - 84.7 - 100
 history Ancile: - - - - - - - - - - - - - - - | total none
-history round trip: True, 9764 characters
-history prune, Helm rows: now 216, 15 days after Nov 20 hh:mm 111, 16 days after the last 0
+history round trip: True, 9765 characters
+history prune, Forge rows: now 216, 15 days after Nov 20 hh:mm 111, 16 days after the last 0
 history damaged: {"v":1,"m":{"A":[[1,2],[5,0]]}}, not JSON 0
+history with retired Helm rows: keys Aegis Helm (Helm 2 rows), shown AE 100 TR - CH - AN -, Helm rows 16 days later gone
 history file: saved and loaded the same True, not dirty True
 history file damaged: 0 machines, kept as .corrupt True
-history file locked at start: after a save while still locked Old, after the next save Helm Old
+history file locked at start: after a save while still locked Old, after the next save Forge Old
 settings file locked at start: file while still locked 'compact=1;interval=300;', after the next save compact True, interval 300, alerts False, in use compact True
 alerts file locked at start: Chariot offline since the saved start True, alerts shown again 0
 text cuts whole: task cell True (59 chars), config name message True, saved search True (199 chars), 140-char cut True, monogram '🚀' True
@@ -308,8 +310,6 @@ ssh options: -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR demo-host |
 ## uptime rows (sample)
 sect | Uptime, last 15 days | 100 % up
 uptime | Nov 8 | Today
-sect | Uptime, last 15 days | 98.3 % up
-uptime | Nov 8 | Today
 sect | Uptime, last 15 days | 93.5 % up
 uptime | Nov 8 | Today
 sect | Uptime, last 15 days | 99 % up
@@ -317,35 +317,33 @@ uptime | Nov 8 | Today
 sect | Uptime, last 15 days | no history yet
 uptime | Nov 8 | Today
 uptime AE: 100 100 100 100 100 100 100 100 100 100 100 100 100 100 100
-uptime HM: 100 100 100 100 75 100 100 100 100 100 100 100 100 100 100
 uptime TR: 100 100 100 100 100 100 100 100 100 10.1 100 95.8 100 100 100
 uptime CH: 100 100 100 100 100 100 - - 100 100 100 100 100 100 75
 uptime AN: - - - - - - - - - - - - - - -
-filter none: AE HM TR CH AN
-filter "ubuntu": HM
+filter none: AE TR CH AN
+filter "ubuntu": none
 filter "connection reset": CH
-filter "demo": AE HM
-filter "SAMPLE report": HM
+filter "demo": AE
+filter "SAMPLE checks": AE
 filter "windows signed": TR
 filter "nothing-matches": none
 filter "runner-1": AE
-filter state working: AE HM
+filter state working: AE
 filter state idle: TR
 filter state offline: CH AN
 filter os windows: AE TR AN
-filter os linux: HM
+filter os linux: none
 filter os macos: CH
-sort name: AE AN CH HM TR
-sort state: AE HM TR CH AN
-sort os: CH HM AN AE TR
-sort seen: AE HM CH TR AN
-sort sessions: AE HM TR CH AN
-sort cpu: HM AE TR CH AN
-sort disk: TR AE HM CH AN
-sort uptime: TR HM CH AE AN
+sort name: AE AN CH TR
+sort state: AE TR CH AN
+sort os: CH AN AE TR
+sort seen: AE CH TR AN
+sort sessions: AE TR CH AN
+sort cpu: AE TR CH AN
+sort disk: TR AE CH AN
+sort uptime: TR CH AE AN
 filter offline windows: AN
 list row AE: Aegis (this PC) | working · seen 2 min ago | Windows 11 Home | 2 min ago | 2 | 23 % | 30 % | 100 % | 
-list row HM: Helm | working · seen 2 min ago | Ubuntu 22.04 | 2 min ago | 1 | 71 % | 30 % | 98.3 % | 
 list row TR: Trident | idle · seen 9 min ago | Windows 11 Pro | 9 min ago | 0 | 23 % | 93 % | 93.5 % | Heartbeat 9 min old; GitHub CLI (gh) is signed out; Disk is 93 % full
 list row CH: Chariot | offline · seen 2 min ago | macOS (M4) | 2 min ago | unknown | 23 % | 30 % | 99 % | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
 list row AN: Ancile | offline · Olympus not reached | Windows 10 Pro | no heartbeat | unknown |  |  | no history yet | Offline: not checked yet
@@ -357,8 +355,8 @@ details alert: Olympus not reached (timed out): hardware may be out of date
 details alert: config.json: Invalid object passed in, ':' or '}' expected. (1): { (still using the last good config)
 alerts after Ares is removed: offline 2 -> 1, alerted 2 -> 1
 menu new items: Show all machines at 1, Edit config at 12 (Open the data folder at 13), clicks 11
-all machines window: Machines widget: all machines | 2 of 5 machines: Ancile, Chariot
-all machines window, first run: 4 of 5 machines: Ancile, Chariot, Helm, Trident
+all machines window: Machines widget: all machines | 2 of 4 machines: Ancile, Chariot
+all machines window, first run: 3 of 4 machines: Ancile, Chariot, Trident
 step label: next step not named yet | all steps done | Ship it
 problems column: 496 | 230
 TC-88 limits read 2 min ago => lims: 5-hour 95% used (resets Nov 20, 1:59pm)
@@ -367,13 +365,13 @@ TC-88 limits read 2 min ago, last check failed => lims: 5-hour 95% used (resets 
 TC-93 disk, memory 89.6 %, battery 29.6 % => Disk is 90 % full / Memory is 90 % used
 TC-98 long prompt with an emoji at the cut => 299 chars, half an emoji left False
 name map: Aegis AE, seat zeus, was Zeus, ssh (this PC)
-name map: Helm HM, seat hades, was Hades, ssh hades
 name map: Trident TR, seat poseidon, was Poseidon, ssh poseidon
 name map: Chariot CH, seat helios, was Helios, ssh helios
 name map: Ancile AN, seat ares, was Ares, ssh ares
-canonical: zeus -> Aegis, POSEIDON -> Trident, Helm -> Helm, Box -> Box
+retired, not shown: Helm HM, seat hades, was Hades, ssh hades
+canonical: zeus -> Aegis, POSEIDON -> Trident, Helm -> Helm, hades -> Helm, Box -> Box
 heartbeat Aegis: 2 min old, cpu 12, badge '', problems 0
-heartbeat Helm: none, badge 'no heartbeat', problems 0
+heartbeat Forge: none, badge 'no heartbeat', problems 0
 heartbeat Trident: 12 min old, cpu 5, badge 'heartbeat 12 min old', problems 0
 heartbeat Chariot: 1 min old, cpu 7, badge '', problems 0
 heartbeat Ancile: none, badge 'no heartbeat', problems 0
@@ -383,26 +381,23 @@ probe extras: docker up, containers runner-a,db, pool known True, jobs demo-app#
 probe extras without a pool: docker none, pool known False, pool text idle, pace cell none
 worker.json current: "current": { "repo": "Example/api", "issue": 9 } => api#9, idle ''
 ## closed tiles, Aegis open (sample)
-title | Machines | 2 working · 1 idle · 2 offline · 4/4 runners online · 3 sessions running · 1 claude -p run
+title | Machines | 1 working · 1 idle · 2 offline · 4/4 runners online · 2 sessions running · 1 claude -p run
 head | Aegis | working
 text | Windows 11 Home · zeus@ seat · seen 2 min ago · this PC · AC, battery 80 % · up 2 d
 bars | CPU 23 % · RAM 50 % of 32 GB · Disk 30 % of 931 GB
 kv | Docker: 5 up · CI: 4/4 up · 1 busy
 kv | Job: demo-app#147 · Pace: 64% · target 70%
 lims | 5-hour 18% used (resets Nov 22, 4:20pm) · Weekly 64% used (resets Nov 25, 3pm)
-sect | Sessions | 2 active
+sect | Sessions | 2 active · 1 claude -p run
 sess | demo-app · Demo app · sample session | +2 agents · now
 step | Run the sample checks | 2/6 done
 sess | website · Website · sample session | 3 min ago
 text | Busy runners: runner-1
-head | Helm | working
-text | Ubuntu 22.04 · hades@ seat · seen 2 min ago
-kv | Weekly: 93% · 5-hour: 72.5% · Pace: 93% · target 80% · Task: Write the sample report
 head | Trident | idle
 text | Windows 11 Pro · poseidon@ seat
 warn | GitHub CLI (gh) is signed out
 warn | Disk is 93 % full
-kv | Weekly: 31% · 5-hour: 0% · Sessions: none
+kv | Weekly: 31% · 5-hour: 0% · Pace: 31% · target 80% · Sessions: none
 head | Chariot | offline
 text | seen 2 min ago · Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
 head | Ancile | offline
@@ -410,19 +405,18 @@ text | Olympus not reached · Offline: not checked yet
 alert | Olympus not reached (timed out): hardware may be out of date
 button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
-open on a 1536x872 card: AE HM; after closing AE and opening CH: HM CH
-open on a 2560x1352 card: AE HM TR; after closing AE and opening CH: HM TR CH
+open on a 1536x872 card: AE TR; after closing AE and opening CH: TR AN
+open on a 2560x1352 card: AE TR; after closing AE and opening CH: TR AN
 score colours: none => – muted | 0 => 0 red | 49 => 49 red | 50 => 50 yellow | 79 => 79 yellow | 80 => 80 green | 100 => 100 green
 score parse zeus: 89, weakest Busy time, shipped full points, busy −3 pts, pace full points, quality −3 pts, ci −3 pts, health −2 pts
-score parse hades: 77, weakest Shipped work, shipped −17 pts, busy −1 pt, pace not measured, quality −4 pts, ci not measured, health full points
-score parse poseidon: 41, weakest Shipped work, shipped −24 pts, busy −10 pts, pace −12 pts, quality −6 pts, ci −5 pts, health −2 pts
+score parse poseidon: 40, weakest Shipped work, shipped −34 pts, busy −14 pts, pace not measured, quality −9 pts, ci not measured, health −3 pts
 score parse helios: –, weakest none, shipped not measured, busy not measured, pace not measured, quality not measured, ci not measured, health not measured
 score answers: 401 error: the read token was refused (HTTP 401) | 503 error: the dashboard has no scores yet (HTTP 503) | 302 error: HTTP 302 | HTML error: the answer is not a scores list | no machines error: the answer is not a scores list | empty list ok, 0 keys | cut off error: the answer is not a scores list
-scores off (no token): AE off, HM off, TR off, CH off, AN off
-scores, API refused: AE – (the read token was refused (HTTP 401)), HM – (the read token was refused (HTTP 401)), TR – (the read token was refused (HTTP 401)), CH – (the read token was refused (HTTP 401)), AN – (the read token was refused (HTTP 401))
-scores, last read 20 min ago: AE – (last read 20 min ago: HTTP 503), HM – (last read 20 min ago: HTTP 503), TR – (last read 20 min ago: HTTP 503), CH – (last read 20 min ago: HTTP 503), AN – (last read 20 min ago: HTTP 503)
-scores, last read 14 min ago: AE 89, HM 77, TR 41, CH – (no score yet today), AN – (the dashboard has no score for this machine)
-scores, a real 0 and an unknown id: AE – (the dashboard has no score for this machine), HM – (the dashboard has no score for this machine), TR – (the dashboard has no score for this machine), CH – (the dashboard has no score for this machine), AN 0, AN colour red
+scores off (no token): AE off, TR off, CH off, AN off
+scores, API refused: AE – (the read token was refused (HTTP 401)), TR – (the read token was refused (HTTP 401)), CH – (the read token was refused (HTTP 401)), AN – (the read token was refused (HTTP 401))
+scores, last read 20 min ago: AE – (last read 20 min ago: HTTP 503), TR – (last read 20 min ago: HTTP 503), CH – (last read 20 min ago: HTTP 503), AN – (last read 20 min ago: HTTP 503)
+scores, last read 14 min ago: AE 89, TR 40, CH – (no score yet today), AN – (the dashboard has no score for this machine)
+scores, a real 0 and an unknown id: AE – (the dashboard has no score for this machine), TR – (the dashboard has no score for this machine), CH – (the dashboard has no score for this machine), AN 0, AN colour red
 pill redraw key changes: scores arrive True, 1 score changes True
 score pill at 1: height 40 (without scores 34, compact 34), fits the strip True, width same as without True
 score pill at 1.25: height 50 (without scores 42, compact 42), fits the strip True, width same as without True
@@ -436,37 +430,29 @@ sess | AI pace · 35 weekly percentage points used, 35 planned so far | full poi
 sess | Quality · 8 / 10 PRs kept | −3 pts
 sess | CI service · 7 / 10 completed runner jobs succeeded | −3 pts
 sess | Health · 720 / 720 minutes online, 4 active problems | −2 pts
-head | Helm
-sect | Score today | 77 of 100 · weakest: Shipped work · computed 7 min ago
-sess | Shipped work · 3 PRs (target 5) | −17 pts
-sess | Busy time · 684 / 720 minutes working | −1 pt
-sess | AI pace · No comparable midnight and current weekly quota readings or daily target | not measured
-sess | Quality · 4 / 5 PRs kept | −4 pts
-sess | CI service · No completed jobs on this machine’s runners | not measured
-sess | Health · 720 / 720 minutes online, 0 active problems | full points
 head | Trident
-sect | Score today | 41 of 100 · weakest: Shipped work · computed 7 min ago
-sess | Shipped work · 1 PR (target 5) | −24 pts
-sess | Busy time · 360 / 720 minutes working | −10 pts
-sess | AI pace · 14 weekly percentage points used, 35 planned so far | −12 pts
-sess | Quality · 3 / 5 PRs kept | −6 pts
-sess | CI service · 5 / 10 completed runner jobs succeeded | −5 pts
-sess | Health · 504 / 720 minutes online, 2 active problems | −2 pts
+sect | Score today | 40 of 100 · weakest: Shipped work · computed 7 min ago
+sess | Shipped work · 1 PR (target 5) | −34 pts
+sess | Busy time · 360 / 720 minutes working | −14 pts
+sess | AI pace · No comparable midnight and current weekly quota readings or daily target | not measured
+sess | Quality · 3 / 5 PRs kept | −9 pts
+sess | CI service · No completed jobs on this machine’s runners | not measured
+sess | Health · 504 / 720 minutes online, 2 active problems | −3 pts
 head | Chariot
 sect | Score today | –
 text | No score yet today
 head | Ancile
 sect | Score today | –
 text | The dashboard has no score for this machine
-score part levels: green yellow green yellow yellow yellow red yellow muted (muted) yellow muted (muted) green red red red yellow yellow yellow
+score part levels: green yellow green yellow yellow yellow red red muted (muted) yellow muted (muted) yellow
 score reasons: "10 PRs (target 4.5)" | "1 PR (target 5)" | "1 PR (target 3)" | "0 PRs (target 1.5)" | "612 / 720 minutes working" | "" | "No comparable midnight and current weekly quota readings or daily target"
 wrapped lines: 300 px: pace 3, problem 2, containers 2, busy 2, no wrap 1 | 420 px: pace 3, problem 2, containers 2, busy 1, no wrap 1 | 900 px: pace 1, problem 1, containers 1, busy 1, no wrap 1
-containers at 420 px: Containers: helm-runner-1, helm-runner-2, helm-runner-3, / buildkit-cache, postgres-dev, redis-queue
-containers at 560 px: Containers: helm-runner-1, helm-runner-2, helm-runner-3, buildkit-cache, / postgres-dev, redis-queue
-containers at 690 px: Containers: helm-runner-1, helm-runner-2, helm-runner-3, buildkit-cache, postgres-dev, / redis-queue
-details columns laptop: AE 1529 + TR 1131 (room 135) | HM 1338 + CH 719 + AN 718 (room 0)
-details columns monitor: AE 1212 (room 416) | HM 1041 + AN 571 (room 0) | TR 899 + CH 572 (room 141)
-details columns laptop, Helm offline: AE 1529 + TR 1131 (room 0) | HM 1170 + CH 719 + AN 718 (room 33)
-details columns monitor, Helm offline: AE 1212 (room 284) | HM 908 + AN 571 (room 0) | TR 899 + CH 572 (room 8)
-status.json scoreToday: AE 89, HM 77, TR 41, CH null, AN null
+containers at 420 px: Containers: build-runner-1, build-runner-2, build-runner-3, / buildkit-cache, postgres-dev, redis-queue
+containers at 560 px: Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, / postgres-dev, redis-queue
+containers at 690 px: Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, postgres-dev, / redis-queue
+details columns laptop: AE 1529 + AN 718 (room 0) | TR 1158 + CH 719 (room 370)
+details columns monitor: AE 1212 (room 0) | CH 572 + AN 571 (room 52) | TR 899 (room 313)
+details columns laptop, Trident offline: AE 1529 + AN 718 (room 0) | TR 1006 + CH 719 (room 522)
+details columns monitor, Trident offline: AE 1212 (room 0) | CH 572 + AN 571 (room 52) | TR 778 (room 434)
+status.json scoreToday: AE 89, TR 40, CH null, AN null
 score token: round trip True, clear in the blob False, saved 0, clear in the file False, loads back True, bad shape refused 1 (kept True), empty removes 0 (file left False), damaged file reads as none True

@@ -115,7 +115,7 @@ $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -Ru
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
   -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4
 Register-ScheduledTask -TaskName $task -Action $action -Trigger @($logon, $every) -Principal $principal -Settings $settings `
-  -Description 'Taskbar pill: the state of the 5 machines (Zeus, Hades, Poseidon, Helios, Ares). Restarts the widget if it is not running.' -Force | Out-Null
+  -Description 'Taskbar pill: the state of the 4 machines (Aegis, Trident, Chariot, Ancile). Restarts the widget if it is not running.' -Force | Out-Null
 Write-Step 'OK' "Scheduled task '$task' (at sign-in and every 5 minutes)" 'Green'
 
 Start-ScheduledTask -TaskName $task
