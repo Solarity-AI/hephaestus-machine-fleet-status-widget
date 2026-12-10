@@ -461,6 +461,9 @@ text | The dashboard has no score for this machine
 score part levels: green yellow green yellow yellow yellow red yellow muted (muted) yellow muted (muted) green red red red yellow yellow yellow
 score reasons: "10 PRs (target 4.5)" | "1 PR (target 5)" | "1 PR (target 3)" | "0 PRs (target 1.5)" | "612 / 720 minutes working" | "" | "No comparable midnight and current weekly quota readings or daily target"
 wrapped lines: 300 px: pace 3, problem 2, containers 2, busy 2, no wrap 1 | 420 px: pace 3, problem 2, containers 2, busy 1, no wrap 1 | 900 px: pace 1, problem 1, containers 1, busy 1, no wrap 1
+containers at 420 px: Containers: helm-runner-1, helm-runner-2, helm-runner-3, / buildkit-cache, postgres-dev, redis-queue
+containers at 560 px: Containers: helm-runner-1, helm-runner-2, helm-runner-3, buildkit-cache, / postgres-dev, redis-queue
+containers at 690 px: Containers: helm-runner-1, helm-runner-2, helm-runner-3, buildkit-cache, postgres-dev, / redis-queue
 details columns laptop: AE 1529 + TR 1131 (room 135) | HM 1338 + CH 719 + AN 718 (room 0)
 details columns monitor: AE 1212 (room 416) | HM 1041 + AN 571 (room 0) | TR 899 + CH 572 (room 141)
 details columns laptop, Helm offline: AE 1529 + TR 1131 (room 0) | HM 1170 + CH 719 + AN 718 (room 33)

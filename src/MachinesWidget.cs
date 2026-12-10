@@ -4217,7 +4217,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 else
                 {
                     float top = (first - LineStep(scale)) / 2;
-                    using (StringFormat wf = WrapFormat()) g.DrawString(text, f, tb, new RectangleF(tx, band.Y + top, band.Right - tx - 6 * scale, band.Height - top), wf);
+                    using (StringFormat wf = WrapFormat()) g.DrawString(WrapText(g, text, f, band.Right - tx - 6 * scale), f, tb, new RectangleF(tx, band.Y + top, band.Right - tx - 6 * scale, band.Height - top), wf);
                 }
             }
         }
@@ -4500,6 +4500,60 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return new StringFormat(StringFormatFlags.LineLimit) { Trimming = StringTrimming.EllipsisWord, LineAlignment = StringAlignment.Near };
         }
 
+        // A wrapping text with its line breaks put only at spaces (issue 162): GDI+ also breaks after a hyphen, which cut
+        // "redis-queue" into "redis" and a next line starting "-queue". Each line takes the most words that fit in w; a
+        // word wider than w keeps its own line, where GDI+ breaks it as before.
+        internal static string WrapText(Graphics g, string text, Font f, float w)
+        {
+            if (text.IndexOf('-') < 0 || w <= 0) return text;
+            StringBuilder sb = new StringBuilder(); string line = "";
+            using (StringFormat nf = new StringFormat(StringFormatFlags.NoWrap))
+                foreach (string word in text.Split(' '))
+                {
+                    string cand = line.Length == 0 ? word : line + " " + word;
+                    if (line.Length > 0 && g.MeasureString(cand, f, new SizeF(100000f, 1000f), nf).Width > w - 1)
+                    { sb.Append(line).Append('\n'); line = word; }
+                    else line = cand;
+                }
+            return sb.Append(line).ToString();
+        }
+
+        // The lines a wrapping row's words are drawn in at this width, joined by " / " (test-ux checks the breaks).
+        internal static string WrapPreview(Row r, float span, float scale)
+        {
+            List<string> lines = new List<string>();
+            using (Bitmap probe = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(probe))
+            using (Font f = new Font("Segoe UI", TextPx * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (StringFormat lf = new StringFormat(StringFormatFlags.LineLimit))
+            {
+                Setup(g);
+                float w = WrapWidth(g, r, span, f, scale), lh = f.GetHeight(g);
+                string text = WrapText(g, r.Left, f, w);
+                // Each character's line from where GDI+ lays it out (32 ranges per call, its limit); a space adds to its line.
+                lf.FormatFlags = 0;
+                StringBuilder cur = new StringBuilder(); float lastY = float.NaN;
+                for (int i = 0; i < text.Length; i += 32)
+                {
+                    int k = Math.Min(32, text.Length - i);
+                    CharacterRange[] cr = new CharacterRange[k];
+                    for (int j = 0; j < k; j++) cr[j] = new CharacterRange(i + j, 1);
+                    lf.SetMeasurableCharacterRanges(cr);
+                    Region[] rg = g.MeasureCharacterRanges(text, f, new RectangleF(0, 0, w, 100000f), lf);
+                    for (int j = 0; j < k; j++)
+                    {
+                        RectangleF b = rg[j].GetBounds(g); rg[j].Dispose();
+                        char c = text[i + j];
+                        if (c == '\r' || c == '\n') continue;
+                        if (b.Width > 0 && !float.IsNaN(lastY) && b.Y > lastY + lh / 2) { lines.Add(cur.ToString().Trim()); cur.Length = 0; }
+                        if (b.Width > 0) lastY = b.Y;
+                        cur.Append(c);
+                    }
+                }
+                if (cur.Length > 0) lines.Add(cur.ToString().Trim());
+            }
+            return string.Join(" / ", lines.ToArray());
+        }
+
         // How many lines a wrapping row's words take at this width, at most its Wrap; 1 for every other row.
         static readonly Dictionary<string, int> wrapCache = new Dictionary<string, int>();
         internal static int WrapLines(Row r, float span, float scale)
@@ -4517,7 +4571,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 if (w < 24 * scale) n = 1;
                 else
                 {
-                    float h = g.MeasureString(r.Left, f, new SizeF(w, 100000f), wf).Height, lh = f.GetHeight(g);
+                    float h = g.MeasureString(WrapText(g, r.Left, f, w), f, new SizeF(w, 100000f), wf).Height, lh = f.GetHeight(g);
                     n = Math.Max(1, Math.Min(r.Wrap, (int)Math.Ceiling(h / lh - 0.25f)));
                 }
             }
@@ -5198,7 +5252,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     if (wrapped)
                     {
                         float top = (rh - LineStep(scale)) / 2;
-                        using (StringFormat wf = WrapFormat()) g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y + top, right - rw - x, full - top), wf);
+                        using (StringFormat wf = WrapFormat()) g.DrawString(WrapText(g, left, font, right - rw - x), font, r.Muted ? mb : tb, new RectangleF(x, y + top, right - rw - x, full - top), wf);
                     }
                     else g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y, right - rw - bar - x - (bar > 0 ? 8 * scale : 0), rh), one);
                     if (rw > 0 && r.RightLevel.Length > 0)
@@ -7510,6 +7564,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         wl.Add(span.ToString(CultureInfo.InvariantCulture) + " px: pace " + Painter.WrapLines(lr, span, 1f) + ", problem " + Painter.WrapLines(wr, span, 1f)
                             + ", containers " + Painter.WrapLines(cr, span, 1f) + ", busy " + Painter.WrapLines(one, span, 1f) + ", no wrap " + Painter.WrapLines(nowrap, span, 1f));
                     sb.Append("wrapped lines: " + string.Join(" | ", wl.ToArray()) + "\n");
+                    // Breaks fall only at spaces: a hyphenated container name ("redis-queue") stays whole on 1 line.
+                    Row hc = new Row("text", "Containers: helm-runner-1, helm-runner-2, helm-runner-3, buildkit-cache, postgres-dev, redis-queue", ""); hc.Icon = "x"; hc.Wrap = 2;
+                    foreach (float span in new float[] { 420f, 560f, 690f })
+                        sb.Append("containers at " + span.ToString(CultureInfo.InvariantCulture) + " px: " + Painter.WrapPreview(hc, span, 1f) + "\n");
                     // The extended view at laptop (1920 px, 125 %) and monitor (2560 px, 100 %) size: no column leaves more room
                     // under it than its shortest tile could fill (issue 162).
                     Snapshot ds = Sample();
