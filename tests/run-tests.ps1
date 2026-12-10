@@ -243,7 +243,7 @@ exit 0
         $r = Register-ReleaseUpdate -Updater (New-StubUpdater 'ok' 0 '') -SourceDir $root -PauseMs 10
         $args0 = @(Get-StubTries 'ok')
         Write-Result ($r.Ok -and $r.Tries -eq 1) 'a working updater registers on the first try' "(ok $($r.Ok), tries $($r.Tries), why '$($r.Why)')"
-        Write-Result ($args0.Count -eq 1 -and $args0[0] -eq 'Machines Widget|Solarity-AI/machine-fleet-status-widget|machines-widget.zip|install.ps1') 'it registers this repo, its zip and install.ps1' "(got '$($args0 -join ' / ')')"
+        Write-Result ($args0.Count -eq 1 -and $args0[0] -eq 'Machines Widget|Solarity-AI/hephaestus-machine-fleet-status-widget|machines-widget.zip|install.ps1') 'it registers this repo, its zip and install.ps1' "(got '$($args0 -join ' / ')')"
         $r = Register-ReleaseUpdate -Updater (New-StubUpdater 'locked1' 1 'System.IO.IOException: The process cannot access the file') -SourceDir $root -PauseMs 10
         Write-Result ($r.Ok -and $r.Tries -eq 2) 'a file locked once (IOException) is retried and then registers' "(ok $($r.Ok), tries $($r.Tries))"
         $r = $null; $threw = $false
@@ -308,7 +308,7 @@ if (Test-Section 'package') {
             $r = Register-ReleaseUpdate -Updater (Join-Path $unz 'widget-release-update.ps1') -SourceDir $unz
             $cfgPath = Join-Path $ruHome 'machines-widget\config.json'
             $cfg = $(if (Test-Path $cfgPath) { Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null })
-            Write-Result ($r.Ok -and $cfg -and $cfg.repo -eq 'Solarity-AI/machine-fleet-status-widget' -and $cfg.asset -eq 'machines-widget.zip' -and $cfg.installer -eq 'install.ps1' -and (Test-Path (Join-Path $unz $cfg.installer))) 'the zipped updater registers this repo, its zip and an installer the zip holds' "(ok $($r.Ok), why '$($r.Why)', config $($cfg | ConvertTo-Json -Compress))"
+            Write-Result ($r.Ok -and $cfg -and $cfg.repo -eq 'Solarity-AI/hephaestus-machine-fleet-status-widget' -and $cfg.asset -eq 'machines-widget.zip' -and $cfg.installer -eq 'install.ps1' -and (Test-Path (Join-Path $unz $cfg.installer))) 'the zipped updater registers this repo, its zip and an installer the zip holds' "(ok $($r.Ok), why '$($r.Why)', config $($cfg | ConvertTo-Json -Compress))"
             Write-Result ($cfg -and $cfg.version -eq $progVer) "the version the updater reads from the release is Program.Version ($progVer)" "(got '$($cfg.version)')"
             Write-Result (Test-Path (Join-Path $ruHome 'machines-widget\widget-release-update.ps1')) 'the updater keeps its own copy for the nightly task' ''
             $null = & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $unz 'widget-release-update.ps1') -Unregister -Widget 'Machines Widget' 2>&1

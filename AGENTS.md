@@ -31,7 +31,7 @@ What it shows and why is in [README.md](README.md).
   - `Settings`: `settings.txt`; `OfflineAlerts` and `Toast`: the offline notifications and their snooze;
     `StartupTask`: the Start with Windows scheduled task; `HangGuard`: restarts a hung widget; `Log`: `widget.log`.
   - `Program`: `Main`, `Program.Version`, the test modes and `Sample()` data.
-- `src/WidgetStrip.cs`: shared with `Solarity-AI/ai-weekly-usage-widgets` (`shared/WidgetStrip.cs`); keep every copy
+- `src/WidgetStrip.cs`: shared with `Solarity-AI/pantheon-ai-weekly-usage-widgets` (`shared/WidgetStrip.cs`); keep every copy
   identical, so change it there first, then copy it here whole (`.claude/settings.json` denies editing it in place).
 - `tests/run-tests.ps1`: builds a test copy into `tests/out` and runs the test modes (`--test-plan`, `--test-levels`,
   `--test-probe`, `--test-ux`, `--test-strip`, `--render-sample`) against `tests/fixtures`
