@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Solarity AI LLC <https://solarityai.com>
+# SPDX-License-Identifier: LicenseRef-Solarity-AI-Use
 # Local test: builds the widget into tests\out (ignored by git) with Windows' own C# compiler, runs its 6 test modes
 # (--test-plan, --test-levels, --test-probe, --test-ux, --test-strip, --render-sample) on the synthetic fixtures, and
 # compares with the expected results; then checks the installer's self-test gate and safe swap (tools\install-swap.ps1)

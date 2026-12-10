@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you reference this software, please cite it as below."
+title: "Hephaestus: machine fleet status widget"
+type: software
+authors:
+  - name: "Solarity AI LLC"
+    website: "https://solarityai.com"
+repository-code: "https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget"
+url: "https://solarityai.com"
+license-url: "https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/main/LICENSE"

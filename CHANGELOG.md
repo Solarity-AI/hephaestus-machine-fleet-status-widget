@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The widget is now under the Solarity AI Use License: free to download and use, personally or inside your organization (it was all rights reserved). TRADEMARKS.md covers the Solarity AI name and logo.
+
 ## 1.6.0 (2026-12-10)
 
 - The pill is the System Stats widget's size: 34 DIP tall (38 px at 110 %, was 44 px), its fonts, padding and 2.6 DIP bar. Each cell shows the machine's full name instead of its 2-letter code, today's score under it in the score's colour, and the state bar; cells are only as wide as their name or score. Offline is now a dashed bar.
