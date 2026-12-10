@@ -115,7 +115,7 @@ $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -Ru
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
   -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4
 Register-ScheduledTask -TaskName $task -Action $action -Trigger @($logon, $every) -Principal $principal -Settings $settings `
-  -Description 'Taskbar pill: the state of the 4 machines (Aegis, Trident, Chariot, Ancile). Restarts the widget if it is not running.' -Force | Out-Null
+  -Description 'Taskbar pill: the state of the machines in config.json. Restarts the widget if it is not running.' -Force | Out-Null
 Write-Step 'OK' "Scheduled task '$task' (at sign-in and every 5 minutes)" 'Green'
 
 Start-ScheduledTask -TaskName $task
@@ -127,7 +127,7 @@ if (-not (Get-Process MachinesWidget -ErrorAction SilentlyContinue)) {
     Start-Sleep -Seconds 2
 }
 if (-not (Get-Process MachinesWidget -ErrorAction SilentlyContinue)) { Undo-Install 'Installed, but the widget is not running' }
-# A start usually reports in within 2 s, but once took about 40 s on Zeus (cause not found): wait up to 90 s.
+# A start usually reports in within 2 s, but once took about 40 s on the owner's PC (cause not found): wait up to 90 s.
 $deadline = (Get-Date).AddSeconds(90)
 while (-not (Test-Path (Join-Path $dir 'running.txt')) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
 if (-not (Test-Path (Join-Path $dir 'running.txt'))) { Undo-Install 'Running, but the widget did not report in within 90 s (no running.txt)' }
