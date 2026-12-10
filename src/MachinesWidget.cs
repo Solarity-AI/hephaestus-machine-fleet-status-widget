@@ -844,6 +844,9 @@ namespace MachinesWidget
         {
             Match mt = Regex.Match(p.Why, "^Lost\\s+\\d+(\\.\\d+)?\\s+points?:\\s*", RegexOptions.IgnoreCase);
             string why = (mt.Success ? p.Why.Substring(mt.Length) : p.Why).Trim();
+            // Shipped work (a seat's output) as "10 PRs (target 4.5)", not "10 / 4.5 attributed merged PRs" (issue 162).
+            Match pr = Regex.Match(why, "^(\\d+(?:\\.\\d+)?)\\s*/\\s*(\\d+(?:\\.\\d+)?)\\s+attributed merged PRs\\.?$", RegexOptions.IgnoreCase);
+            if (pr.Success) return pr.Groups[1].Value + (pr.Groups[1].Value == "1" ? " PR" : " PRs") + " (target " + pr.Groups[2].Value + ")";
             // "Full points" or "Not measured today" only repeats the right side, so the row keeps just the part's name.
             return Regex.IsMatch(why, "^(full points|not measured( today)?)\\.?$", RegexOptions.IgnoreCase) ? "" : why;
         }
@@ -2873,6 +2876,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public static int TextTint(bool dark) { return dark ? 24 : 30; }
         // Text on a solid green or amber chip (the score chips): slate 900, over 9:1 on both.
         public static readonly Color ChipInk = Color.FromArgb(15, 23, 42);
+        // The pill's "–" score chip (no score yet, issue 162): a soft grey fill in a full-strength grey outline with the
+        // dash in the text colour, so it reads on an offline cell's slate wash (at least 3:1 for the outline, 4.5:1 ink).
+        public static Color NoScoreFill(bool dark) { return Alpha(Muted(dark), dark ? 64 : 56); }
+        public static Color NoScoreEdge(bool dark) { return Muted(dark); }
+        // The pill's gradient ends, under each cell's state wash.
+        public static Color PillTop(bool dark) { return dark ? Color.FromArgb(255, 50, 50, 56) : Color.FromArgb(255, 255, 255, 255); }
+        public static Color PillBottom(bool dark) { return dark ? Color.FromArgb(255, 30, 30, 35) : Color.FromArgb(255, 238, 241, 246); }
         // A chip's colour: the state's, the link blue, or neutral grey.
         public static Color ChipColor(string level, bool dark) { return level == "green" || level == "yellow" || level == "red" ? Dot(level) : level == "link" ? Link(dark) : Muted(dark); }
         // Surfaces: the card (a solid colour for the windows, a top-to-bottom gradient for the hover card), a machine tile
@@ -3085,7 +3095,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // line ("Helios and Ares offline"), drawn beside the title. Neither is part of the row's text.
         public string Icon = "", Hero = "", HeroLevel = "";
         public string RightLevel = "";   // a "sess" row's right text in a state colour (a score part's lost points)
-        public Row(string kind, string left, string right) { Kind = kind; Left = left ?? ""; Right = right ?? ""; Sub = ""; Level = ""; }
+        // Wrap: the most lines a text, "sess" or "warn" row's words may take in a tile before they end in "…" (0 or 1: one
+        // line). Problems take 2; a score part's reason, the containers line and an offline tile's line set their own.
+        public int Wrap;
+        public Row(string kind, string left, string right) { Kind = kind; Left = left ?? ""; Right = right ?? ""; Sub = ""; Level = ""; Wrap = kind == "warn" ? 2 : 0; }
     }
 
     internal static class Painter
@@ -3329,8 +3342,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     RectangleF r = new RectangleF(0.75f, 0.75f, w - 1.5f, h - 1.5f);
                     using (GraphicsPath p = Round(r, r.Height / 2))
                     {
-                        Color top = dark ? Color.FromArgb(255, 50, 50, 56) : Color.FromArgb(255, 255, 255, 255);
-                        Color bottom = dark ? Color.FromArgb(255, 30, 30, 35) : Color.FromArgb(255, 238, 241, 246);
+                        Color top = Palette.PillTop(dark), bottom = Palette.PillBottom(dark);
                         using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, w, h + 1), top, bottom, LinearGradientMode.Vertical)) g.FillPath(br, p);
                         if (hover) using (SolidBrush hb = new SolidBrush(dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(14, 15, 23, 42))) g.FillPath(hb, p);
                         g.SetClip(p);
@@ -3367,7 +3379,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // A cell's score for today on the pill: the number on a tint (green, amber) or in an outline (red, since red
-        // never fills a surface; "–" in grey when there is no score). Nothing when the machine has no score record.
+        // never fills a surface; "–" on a soft grey fill in a grey outline when there is no score). Nothing when the
+        // machine has no score record.
         static void ScoreChip(Graphics g, DayScore sc, float x, float cell, bool dark, float scale)
         {
             if (sc == null) return;
@@ -3378,11 +3391,22 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 float tw = g.MeasureString(text, f, PointF.Empty, StringFormat.GenericTypographic).Width;
                 float cw = Math.Min(cell - 6 * scale, Math.Max(tw + 12 * scale, 22 * scale)), ch = ScoreChipH * scale;
                 RectangleF r = new RectangleF(x + (cell - cw) / 2, ScoreChipY * scale, cw, ch);
-                // Green and amber are solid with dark ink; red stays an outline (red never fills a surface); none is grey.
-                bool solid = level == "green" || level == "yellow";
+                // Green and amber are solid with dark ink; red stays an outline (red never fills a surface); none is a soft
+                // grey fill in a grey outline with the dash in the text colour (issue 162: an outline alone was too faint).
+                bool solid = level == "green" || level == "yellow", none = !sc.Value.HasValue;
                 if (solid) Fill(g, Palette.Dot(level), r, ch / 2);
-                else Outline(g, level == "red" ? Palette.Alpha(Palette.Dot("red"), 230) : Palette.Alpha(Palette.Muted(dark), 210), RectangleF.Inflate(r, -0.5f * scale, -0.5f * scale), ch / 2, 1f * scale);
-                using (SolidBrush b = new SolidBrush(solid ? Palette.ChipInk : Palette.Ink(level, dark))) g.DrawString(text, f, b, new RectangleF(r.X, r.Y + 0.25f * scale, r.Width, r.Height), mid);
+                else if (none)
+                {
+                    Fill(g, Palette.NoScoreFill(dark), r, ch / 2);
+                    Outline(g, Palette.NoScoreEdge(dark), RectangleF.Inflate(r, -0.5f * scale, -0.5f * scale), ch / 2, 1f * scale);
+                }
+                else Outline(g, Palette.Alpha(Palette.Dot("red"), 230), RectangleF.Inflate(r, -0.5f * scale, -0.5f * scale), ch / 2, 1f * scale);
+                using (SolidBrush b = new SolidBrush(solid ? Palette.ChipInk : none ? Palette.Text(dark) : Palette.Ink(level, dark)))
+                {
+                    // The "–" glyph is a hairline at this size; no score draws it as a solid 2 px bar instead.
+                    if (none) { float bw = 8 * scale, bh = Math.Max(2f, 2f * scale); Fill(g, b.Color, new RectangleF(r.X + (r.Width - bw) / 2, r.Y + (r.Height - bh) / 2, bw, bh), bh / 2); }
+                    else g.DrawString(text, f, b, new RectangleF(r.X, r.Y + 0.25f * scale, r.Width, r.Height), mid);
+                }
             }
         }
 
@@ -3631,7 +3655,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (off)
             {
                 string why = m.Problems.Count > 0 ? m.Problems[0] : "";
-                Row o = new Row("text", seen + (seen.Length > 0 && why.Length > 0 ? " · " : "") + why, ""); o.Muted = true; o.M = m; rows.Add(o);
+                Row o = new Row("text", seen + (seen.Length > 0 && why.Length > 0 ? " · " : "") + why, ""); o.Muted = true; o.M = m; o.Wrap = 2; rows.Add(o);
                 return;
             }
             Row sr = new Row("text", SubLine(m, seen, false), ""); sr.Muted = true; rows.Add(sr);
@@ -3696,7 +3720,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 if (full && (!off || anyFact && m.Hb)) rows.Add(facts);
                 // The running containers by name, and the compute pool's job and pace.
                 if (full && !lean && m.DockNames.Count > 0 && (!m.Hb || m.DockerState.Length == 0 || m.DockerState == "running"))
-                { Row dn = new Row("text", "Containers: " + string.Join(", ", m.DockNames.ToArray()), ""); dn.Muted = true; dn.Icon = IcDocker; rows.Add(dn); }
+                { Row dn = new Row("text", "Containers: " + string.Join(", ", m.DockNames.ToArray()), ""); dn.Muted = true; dn.Icon = IcDocker; dn.Wrap = 2; rows.Add(dn); }
                 Row pool = full ? PoolRow(m, off) : null;
                 if (pool != null) rows.Add(pool);
                 Row lim = full ? Limits(m, off) : null;
@@ -3760,7 +3784,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             UptimeRows(rows, m);
             string gh = !m.GhExit.HasValue ? "not checked yet" : m.GhExit.Value == 0 ? "signed in" : m.GhExit.Value < 0 ? "not installed" : "signed out";
-            Row si = new Row("text", ClaudeLine(m) + " · GitHub CLI (gh): " + gh, ""); si.Muted = true; rows.Add(si);
+            Row si = new Row("text", ClaudeLine(m) + " · GitHub CLI (gh): " + gh, ""); si.Muted = true; si.Wrap = 2; rows.Add(si);
         }
 
         // The header's totals, each { kind, text, level }: machines per state, CI runners online, sessions and claude -p runs.
@@ -3960,7 +3984,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
                 // Claude Code sessions
                 bool known = m.ProbeOk == true;
-                rows.Add(new Row("sect", "Claude Code sessions", known ? m.Sessions.Count.ToString(CultureInfo.InvariantCulture) : "unknown while offline"));
+                // Offline, sessions and runs are both unknown: 1 heading says so, not 2 (issue 162: a shorter offline tile).
+                if (!known) rows.Add(new Row("sect", "Sessions and runs", "unknown while offline"));
+                else rows.Add(new Row("sect", "Claude Code sessions", m.Sessions.Count.ToString(CultureInfo.InvariantCulture)));
                 if (known && m.Sessions.Count == 0) { Row n = new Row("text", "None active in the last 15 min", ""); n.Muted = true; rows.Add(n); }
                 foreach (SessionInfo x in m.Sessions)
                 {
@@ -3974,7 +4000,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 // Headless and work-hours runs
                 WorkInfo wk = m.Work;
                 int heads = wk != null && wk.Ok && wk.HeadlessMinutes.Count > 0 ? wk.HeadlessMinutes.Count : m.Headless ?? 0, runs = wk != null ? wk.Runs.Count : 0;
-                rows.Add(new Row("sect", "claude -p and work-hours runs", known ? N(heads, "claude -p run", "claude -p runs") + (wk != null && wk.Ok ? " · " + N(runs, "work-hours run", "work-hours runs") : "") : "unknown while offline"));
+                if (known) rows.Add(new Row("sect", "claude -p and work-hours runs", N(heads, "claude -p run", "claude -p runs") + (wk != null && wk.Ok ? " · " + N(runs, "work-hours run", "work-hours runs") : "")));
                 if (known && wk == null) { Row c = new Row("text", "Collecting work-hours runs, run times and containers…", ""); c.Muted = true; rows.Add(c); }
                 else if (wk != null && !wk.Ok) { Row e = new Row("warn", "Work check failed: " + wk.Error, ""); e.Level = "yellow"; rows.Add(e); }
                 if (wk != null && wk.Ok)
@@ -4056,7 +4082,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 string why = Scores.Reason(p);
                 Row pr = new Row("sess", p.Label + (why.Length > 0 ? " · " + why : ""), Scores.LostText(p));
-                pr.Level = Scores.PartLevel(p); pr.Muted = !p.Share.HasValue; rows.Add(pr);
+                pr.Level = Scores.PartLevel(p); pr.Muted = !p.Share.HasValue; pr.Wrap = 3; rows.Add(pr);
                 if (pr.Level == "yellow" || pr.Level == "red") pr.RightLevel = pr.Level;
             }
         }
@@ -4129,23 +4155,38 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 case "button": return R(40 * scale);
                 case "usage": return R(48 * scale);
                 case "acct": return R(32 * scale);
-                case "uptime": return R(48 * scale);
+                case "uptime": return R(54 * scale);
                 default: return R(23 * scale);
             }
         }
 
         static void Callout(Graphics g, string level, RectangleF band, string text, Font f, StringFormat one, bool dark, float scale)
         {
+            Callout(g, level, band, band.Height, text, f, one, dark, scale);
+        }
+
+        // first: the height of the band's first line; a taller band (a problem that wraps, issue 162) keeps the mark on
+        // that first line and lets the words run onto the next.
+        static void Callout(Graphics g, string level, RectangleF band, float first, string text, Font f, StringFormat one, bool dark, float scale)
+        {
             Color c = Palette.Dot(level);
             Fill(g, Palette.Alpha(Palette.Surface(level, dark), Palette.TextTint(dark)), band, 6 * scale);
-            float d = 13 * scale, cx = band.X + 6 * scale, cy = band.Y + (band.Height - d) / 2;
+            float d = 13 * scale, cx = band.X + 6 * scale, cy = band.Y + (first - d) / 2;
             Fill(g, c, new RectangleF(cx, cy, d, d), d / 2);
             using (Font bf = new Font("Segoe UI", 10f * scale, FontStyle.Bold, GraphicsUnit.Pixel))
             using (SolidBrush wb = new SolidBrush(level == "yellow" ? Color.FromArgb(255, 40, 30, 0) : Color.White))
             using (StringFormat mid = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 g.DrawString("!", bf, wb, new RectangleF(cx - 2 * scale, cy - 0.5f * scale, d + 4 * scale, d + 1 * scale), mid);
             float tx = cx + d + 7 * scale;
-            using (SolidBrush tb = new SolidBrush(Palette.Ink(level, dark))) g.DrawString(text, f, tb, new RectangleF(tx, band.Y, band.Right - tx - 6 * scale, band.Height), one);
+            using (SolidBrush tb = new SolidBrush(Palette.Ink(level, dark)))
+            {
+                if (band.Height <= first + 0.5f) g.DrawString(text, f, tb, new RectangleF(tx, band.Y, band.Right - tx - 6 * scale, band.Height), one);
+                else
+                {
+                    float top = (first - LineStep(scale)) / 2;
+                    using (StringFormat wf = WrapFormat()) g.DrawString(text, f, tb, new RectangleF(tx, band.Y + top, band.Right - tx - 6 * scale, band.Height - top), wf);
+                }
+            }
         }
 
         // A total as a small coloured chip: the state mark, then the text in the state's ink. Working and idle are tinted,
@@ -4402,8 +4443,53 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 case "title": return R(36 * scale) + (r.Level == "chips" && !ChipsBeside(r, span, scale) ? ChipLines(r.Cells, span, scale) * R(30 * scale) : 0);
                 case "head": return R((tight ? 30 : 36) * scale);
                 case "sect": return R((tight ? 26 : 30) * scale);
-                default: return Height(r.Kind, scale);
+                default: return Height(r.Kind, scale) + (WrapLines(r, span, scale) - 1) * LineStep(scale);
             }
+        }
+
+        // A wrapping row (Row.Wrap, issue 162): each line after the first adds 1 line of the text font (Segoe UI's line
+        // spacing, 1.33 em) to the row's height; the first line keeps the row's own height, its dot and its right text.
+        internal static int LineStep(float scale) { return (int)Math.Ceiling(TextPx * scale * 1.33f); }
+
+        // The width a wrapping row's words get, the same in RowH and DrawRow: span runs from the tile's text left (cx) to
+        // its right. A problem's callout keeps 28 DIP for its band, mark and padding; a "sess" row 14 for its dot; an icon
+        // 20; and the right text its measured width, at most a third of the row.
+        static float WrapWidth(Graphics g, Row r, float span, Font f, float scale)
+        {
+            if (r.Kind == "warn") return span - 28 * scale;
+            float x = 2 * scale + (r.Kind == "sess" ? 12 * scale : 0) + (r.Icon.Length > 0 ? 20 * scale : 0);
+            float rw = r.Right.Length > 0 ? Math.Min((span - 2 * scale) * 0.34f, g.MeasureString(r.Right, f).Width + 4 * scale) : 0;
+            return span - x - rw;
+        }
+
+        internal static StringFormat WrapFormat()
+        {
+            return new StringFormat(StringFormatFlags.LineLimit) { Trimming = StringTrimming.EllipsisWord, LineAlignment = StringAlignment.Near };
+        }
+
+        // How many lines a wrapping row's words take at this width, at most its Wrap; 1 for every other row.
+        static readonly Dictionary<string, int> wrapCache = new Dictionary<string, int>();
+        internal static int WrapLines(Row r, float span, float scale)
+        {
+            if (r.Wrap < 2 || r.Left.Length == 0 || (r.Kind != "text" && r.Kind != "sess" && r.Kind != "warn")) return 1;
+            string key = r.Kind + "|" + r.Wrap + "|" + r.Icon.Length + "|" + r.Right + "|" + span.ToString("0.0", CultureInfo.InvariantCulture) + "|" + scale.ToString("0.000", CultureInfo.InvariantCulture) + "|" + r.Left;
+            int n;
+            lock (wrapCache) if (wrapCache.TryGetValue(key, out n)) return n;
+            using (Bitmap probe = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(probe))
+            using (Font f = new Font("Segoe UI", TextPx * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (StringFormat wf = WrapFormat())
+            {
+                Setup(g);
+                float w = WrapWidth(g, r, span, f, scale);
+                if (w < 24 * scale) n = 1;
+                else
+                {
+                    float h = g.MeasureString(r.Left, f, new SizeF(w, 100000f), wf).Height, lh = f.GetHeight(g);
+                    n = Math.Max(1, Math.Min(r.Wrap, (int)Math.Ceiling(h / lh - 0.25f)));
+                }
+            }
+            lock (wrapCache) { if (wrapCache.Count > 2000) wrapCache.Clear(); wrapCache[key] = n; }
+            return n;
         }
 
         // The header chips: the state mark, the text and their padding; they sit beside the title and its verdict when
@@ -4540,6 +4626,27 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             foreach (Row r in bottom) foot += RowH(r, span, scale, tight);
             if (fill > end + foot && tiles.Count > 0) end = fill - foot;
             return end + foot;
+        }
+
+        // The extended view's columns (issue 162): each column's tiles (machine code and height) and the room left under
+        // it, measured against the tallest column.
+        internal static string DetailColumns(Snapshot s, float scale, int width, DateTimeOffset now)
+        {
+            List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
+            Split(DetailRows(s, false, now), top, tiles, bottom);
+            Grid g = Metrics(width, scale, false);
+            Layout(top, tiles, bottom, width, scale, false, g);
+            List<string> cols = new List<string>(); float tall = 0; float[] end = new float[g.Cols];
+            for (int c = 0; c < g.Cols; c++)
+                foreach (Tile t in tiles) if (R(t.Rect.X) == R(g.Pad + c * (g.TileW + g.ColGap))) end[c] = Math.Max(end[c], t.Rect.Bottom);
+            foreach (float e in end) tall = Math.Max(tall, e);
+            for (int c = 0; c < g.Cols; c++)
+            {
+                List<string> ts = new List<string>();
+                foreach (Tile t in tiles) if (R(t.Rect.X) == R(g.Pad + c * (g.TileW + g.ColGap))) ts.Add((t.M != null ? t.M.Code : "?") + " " + R(t.Rect.Height));
+                cols.Add(string.Join(" + ", ts.ToArray()) + " (room " + R(end[c] > 0 ? tall - end[c] : 0) + ")");
+            }
+            return string.Join(" | ", cols.ToArray());
         }
 
         // Each tile's drawn height against the height of its rows, on a card of the given size (the self-test's check that
@@ -4813,7 +4920,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     break;
                 }
                 case "warn":
-                    Callout(g, r.Level, new RectangleF(ind - 6 * scale, y + 2 * scale, right - ind + 6 * scale, rh - 4 * scale), r.Left, f, one, dark, scale);
+                    Callout(g, r.Level, new RectangleF(ind - 6 * scale, y + 2 * scale, right - ind + 6 * scale, rh - 4 * scale), Math.Min(rh, Height("warn", scale)) - 4 * scale, r.Left, f, one, dark, scale);
                     break;
                 case "alert":
                     Callout(g, r.Level, new RectangleF(pad, y + 2 * scale, w - pad * 2, rh - 6 * scale), r.Left, f, one, dark, scale);
@@ -4931,7 +5038,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 case "uptime":
                 {
                     double?[] d = r.Days; int n = d.Length;
-                    float gw = 3 * scale, bw = (right - ind - gw * (n - 1)) / n, top = y + 4 * scale, bh = rh - 21 * scale, bottom = top + bh;
+                    float gw = 3 * scale, bw = (right - ind - gw * (n - 1)) / n, top = y + 4 * scale, bh = rh - 27 * scale, bottom = top + bh;
                     float rad = Math.Min(3 * scale, bw / 2);
                     for (int i = 0; i < n; i++)
                     {
@@ -5043,6 +5150,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 {
                     float x = r.Kind == "sess" ? ind + 12 * scale : r.Kind == "step" ? ind + 24 * scale : ind;
                     Font font = r.Kind == "step" ? sf : f;
+                    // A wrapped row (issue 162): its dot, icon and right text stay on the first line, its words run on.
+                    float full = rh;
+                    bool wrapped = r.Wrap > 1 && rh > Height(r.Kind, scale);
+                    if (wrapped) rh = Height(r.Kind, scale);
                     float bar = r.Kind == "step" && r.Total > 0 ? 36 * scale : 0;
                     float rw = r.Right.Length > 0 ? Math.Min((right - ind) * 0.34f, g.MeasureString(r.Right, sf).Width + 4 * scale) : 0;
                     if (r.Kind == "sess" && r.Level == "muted")
@@ -5051,7 +5162,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     // A text row with an icon (busy runners, Claude limits not read): the icon in the sub-text colour first.
                     if (r.Icon.Length > 0) { Icon(g, r.Icon, muted, new RectangleF(x - 2 * scale, y, 16 * scale, rh), 14 * scale); x += 20 * scale; }
                     string left = r.Kind == "step" && r.Right.Length > 0 ? "→ " + r.Left : r.Left;
-                    g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y, right - rw - bar - x - (bar > 0 ? 8 * scale : 0), rh), one);
+                    if (wrapped)
+                    {
+                        float top = (rh - LineStep(scale)) / 2;
+                        using (StringFormat wf = WrapFormat()) g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y + top, right - rw - x, full - top), wf);
+                    }
+                    else g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y, right - rw - bar - x - (bar > 0 ? 8 * scale : 0), rh), one);
                     if (rw > 0 && r.RightLevel.Length > 0)
                         using (SolidBrush lb = new SolidBrush(Palette.Ink(r.RightLevel, dark))) g.DrawString(r.Right, sf, lb, new RectangleF(right - rw, y, rw, rh), far);
                     else if (rw > 0) g.DrawString(r.Right, sf, mb, new RectangleF(right - rw, y, rw, rh), far);
@@ -7064,7 +7180,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 // The all-machines list.
                 Func<List<Machine>, string> codes = delegate(List<Machine> l) { return l.Count == 0 ? "none" : string.Join(" ", l.ConvertAll(delegate(Machine m) { return m.Code; }).ToArray()); };
                 sb.Append("filter none: " + codes(MachineFilter.Apply(smp.Machines, "", "", "", "")) + "\n");
-                foreach (string q in new string[] { "ubuntu", "timed out", "demo", "SAMPLE report", "windows signed", "nothing-matches", "runner-1" })
+                foreach (string q in new string[] { "ubuntu", "connection reset", "demo", "SAMPLE report", "windows signed", "nothing-matches", "runner-1" })
                     sb.Append("filter \"" + q + "\": " + codes(MachineFilter.Apply(smp.Machines, q, "", "", "")) + "\n");
                 foreach (string st in new string[] { "working", "idle", "offline" }) sb.Append("filter state " + st + ": " + codes(MachineFilter.Apply(smp.Machines, "", st, "", "")) + "\n");
                 foreach (string o in new string[] { "windows", "linux", "macos" }) sb.Append("filter os " + o + ": " + codes(MachineFilter.Apply(smp.Machines, "", "", o, "")) + "\n");
@@ -7223,7 +7339,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 {
                     List<Machine> k = Machine.All(); string k0 = Painter.PillKey(k);
                     Scores.Apply(k, true, got, now, "", now); string k1 = Painter.PillKey(k);
-                    Scores.Apply(k, true, Scores.Parse(SampleScoresJson(now).Replace("\"score\":86", "\"score\":87")), now, "", now); string k2 = Painter.PillKey(k);
+                    Scores.Apply(k, true, Scores.Parse(SampleScoresJson(now).Replace("\"score\":89", "\"score\":90")), now, "", now); string k2 = Painter.PillKey(k);
                     sb.Append("pill redraw key changes: scores arrive " + (k0 != k1) + ", 1 score changes " + (k1 != k2) + "\n");
                 }
                 // The pill grows to the strip's 40 DIP for the score row, keeps its width, and the compact pill stays dots only.
@@ -7240,6 +7356,35 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (Row r in srows) if (r.Kind == "sess") { sb.Append("score part levels: "); break; }
                 List<string> lvls = new List<string>(); foreach (Row r in srows) if (r.Kind == "sess") lvls.Add(r.Level + (r.Muted ? " (muted)" : ""));
                 sb.Append(string.Join(" ", lvls.ToArray()) + "\n");
+                // Issue 162: shipped work as "N PRs (target T)", whatever the dashboard's "Lost N points: " prefix; other
+                // reasons unchanged. Then how many lines a long reason, a problem and the containers line wrap to.
+                {
+                    List<string> rs = new List<string>();
+                    foreach (string w in new string[] { "10 / 4.5 attributed merged PRs", "Lost 18 points: 1 / 5 attributed merged PRs", "1 / 3 attributed merged PRs",
+                        "0 / 1.5 attributed merged PRs", "612 / 720 minutes working", "Full points", "No comparable midnight and current weekly quota readings or daily target" })
+                    { ScorePart sp = new ScorePart(); sp.Why = w; rs.Add("\"" + Scores.Reason(sp) + "\""); }
+                    sb.Append("score reasons: " + string.Join(" | ", rs.ToArray()) + "\n");
+                    List<string> wl = new List<string>();
+                    Row lr = new Row("sess", "AI pace · No comparable midnight and current weekly quota readings or daily target", "not measured"); lr.Wrap = 3;
+                    Row wr = new Row("warn", "Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)", "");
+                    Row cr = new Row("text", "Containers: actions-runner-1, actions-runner-2, actions-runner-3, cache, db", ""); cr.Icon = "x"; cr.Wrap = 2;
+                    Row one = new Row("sess", "Busy time · 612 / 720 minutes working", "−3 pts"); one.Wrap = 3;
+                    Row nowrap = new Row("text", "Containers: actions-runner-1, actions-runner-2, actions-runner-3, cache, db", "");
+                    foreach (float span in new float[] { 300f, 420f, 900f })
+                        wl.Add(span.ToString(CultureInfo.InvariantCulture) + " px: pace " + Painter.WrapLines(lr, span, 1f) + ", problem " + Painter.WrapLines(wr, span, 1f)
+                            + ", containers " + Painter.WrapLines(cr, span, 1f) + ", busy " + Painter.WrapLines(one, span, 1f) + ", no wrap " + Painter.WrapLines(nowrap, span, 1f));
+                    sb.Append("wrapped lines: " + string.Join(" | ", wl.ToArray()) + "\n");
+                    // The extended view at laptop (1920 px, 125 %) and monitor (2560 px, 100 %) size: no column leaves more room
+                    // under it than its shortest tile could fill (issue 162).
+                    Snapshot ds = Sample();
+                    sb.Append("details columns laptop: " + Painter.DetailColumns(ds, 1.25f * Painter.CardZoom, 1920, ds.At) + "\n");
+                    sb.Append("details columns monitor: " + Painter.DetailColumns(ds, Painter.CardZoom, 2560, ds.At) + "\n");
+                    // The live case in the issue: Helm (machine 2) offline as well.
+                    Machine dh = ds.Machines[1]; dh.ProbeOk = false; dh.ProbeError = "Connection timed out"; dh.ClaudeProcs = null; dh.Headless = null; dh.Work = null;
+                    foreach (Machine m in ds.Machines) Rules.Classify(m, ds.At);
+                    sb.Append("details columns laptop, Helm offline: " + Painter.DetailColumns(ds, 1.25f * Painter.CardZoom, 1920, ds.At) + "\n");
+                    sb.Append("details columns monitor, Helm offline: " + Painter.DetailColumns(ds, Painter.CardZoom, 2560, ds.At) + "\n");
+                }
                 // status.json carries the score (null = "–"), never the token.
                 string spath = Path.Combine(Path.GetTempPath(), "mw-score-test-" + Guid.NewGuid().ToString("N") + ".json");
                 try
@@ -7525,6 +7670,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             foreach (bool dk in new bool[] { true, false })
             {
                 bool d2 = dk;
+                // The pill's "–" chip (issue 162) on the pill and on an offline cell's slate wash at its strongest: the
+                // outline at least 3:1 against what is around it, the dash at least 4.5:1 on the chip's fill.
+                check("the pill's \u2013 score chip has 3:1 edge and 4.5:1 dash contrast (" + (dk ? "dark" : "light") + ")", delegate
+                {
+                    foreach (Color pill in new Color[] { Palette.PillTop(d2), Palette.PillBottom(d2) })
+                        foreach (string lv in new string[] { "red", "yellow", "green" })
+                        {
+                            Color bg = Palette.Over(Palette.Alpha(Palette.Surface(lv, d2), Palette.Tint(lv, d2)), pill);
+                            Color fill = Palette.Over(Palette.NoScoreFill(d2), bg);
+                            if (Palette.Contrast(Palette.NoScoreEdge(d2), bg) < 3 || Palette.Contrast(Palette.Text(d2), fill) < 4.5) return false;
+                        }
+                    return true;
+                });
+            }
+            foreach (bool dk in new bool[] { true, false })
+            {
+                bool d2 = dk;
                 check("no pink, magenta or rose in the card palette (" + (dk ? "dark" : "light") + ")", delegate
                 {
                     foreach (Color c in Palette.All(d2)) if (Palette.PinkOrMagenta(c)) return false;
@@ -7791,14 +7953,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             po.Usage = UsageInfo.Parse("Current session: 0% used · resets Nov 22, 5pm (America/Chicago)\nCurrent week (all models): 31% used · resets Nov 27, 9am (America/Chicago)\n@@UEND\n", now);
             // The compute pool's job and pace, and Docker from the ssh probe where the heartbeat has no Docker line.
             Collector.ParseExtras(ze, "@@POOL {\"kind\":\"issue\",\"repo\":\"Example/demo-app\",\"issue\":147}\n@@PACEJ {\"target\":70}\n@@LIMJ {\"pct\":64}\n");
-            ha.DockerState = ""; Collector.ParseExtras(ha, "@@DOCKER up\n@@DOCK helm-runner-1\n@@DOCK db\n@@POOL\n@@PACEJ {\"target\":80}\n@@LIMJ {\"pct\":93}\n");
+            ha.DockerState = ""; Collector.ParseExtras(ha, "@@DOCKER up\n@@DOCK helm-runner-1\n@@DOCK helm-runner-2\n@@DOCK helm-runner-3\n@@DOCK buildkit-cache\n@@DOCK postgres-dev\n@@DOCK redis-queue\n@@POOL\n@@PACEJ {\"target\":80}\n@@LIMJ {\"pct\":93}\n");
             po.LastSeen = now.AddMinutes(-9); po.GhExit = 1; po.Disks[0] = new double[] { 930e9, 1000e9 };
             // A failed probe leaves no session data; the sign-in results stay from the last check.
-            he.ProbeOk = false; he.ProbeError = "Connection timed out"; he.ClaudeProcs = null; he.Headless = null;
+            he.ProbeOk = false; he.ProbeError = "kex_exchange_identification: read: Connection reset by peer"; he.ClaudeProcs = null; he.Headless = null;
             ar.ProbeOk = null; ar.HbKnown = false; ar.Hb = false; ar.ClaudeProcs = null; ar.Headless = null; ar.GhExit = null; ar.ClaudeIn = null;
             foreach (Machine m in s.Machines) Rules.Classify(m, now);
             SampleHistory(now.ToUnixTimeSeconds()).Apply(s.Machines, now.ToUnixTimeSeconds(), TimeSpan.Zero);
-            // Today's scores (issue 149): Aegis 86 green, Helm 71 amber (CI not measured), Trident 41 red, Chariot none
+            // Today's scores (issue 149): Aegis green, Helm amber (AI pace and CI not measured), Trident red, Chariot none
             // yet and Ancile not listed, so both show "–".
             Scores.Apply(s.Machines, true, Scores.Parse(SampleScoresJson(now)), now.AddMinutes(-3), "", now);
             return s;
@@ -7811,10 +7973,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             string[] keys = { "shipped", "busy", "pace", "quality", "ci", "health" };
             string[] labels = { "Shipped work", "Busy time", "AI pace", "Quality", "CI service", "Health" };
             int[] w = { 30, 20, 20, 15, 10, 5 };
+            // The dashboard's own texts (company dashboard src/model/day-score.ts): a measured part's detail, with
+            // "Lost N points: " before it when it lost some; a part not measured today says what was missing.
+            string[] missing = { "No worker or attributed merge count reported", "No working-minute history reported",
+                "No comparable midnight and current weekly quota readings or daily target", "No attributed PR quality or completed pool run reported",
+                "No completed jobs on this machine\u2019s runners", "Online minutes or active problem count unavailable" };
             object[][] rows = {
-                new object[] { "zeus", "Aegis", new double?[] { 0.9, 0.85, 1, 0.8, 0.7, 0.6 }, new string[] { "9 of 10 planned issues closed", "work running 6.8 of 8 hours", "", "1 pull request needed a second CI run", "2 runner jobs queued over 10 min", "disk 91 % full" } },
-                new object[] { "hades", "Helm", new double?[] { 0.6, 0.95, 0.5, 0.8, null, 1 }, new string[] { "3 of 5 planned issues closed", "work running 7.6 of 8 hours", "weekly use half the pace target", "1 pull request needed a second CI run", "", "" } },
-                new object[] { "poseidon", "Trident", new double?[] { 0.2, 0.5, 0.4, 0.6, 0.5, 0.6 }, new string[] { "1 of 5 planned issues closed", "work running 4 of 8 hours", "weekly use well behind the pace target", "2 pull requests needed a second CI run", "1 runner offline for 3 h", "battery under 20 % twice" } },
+                // Aegis shipped more than its target (issue 162: "10 PRs (target 4.5)", not "10 / 4.5").
+                new object[] { "zeus", "Aegis", new double?[] { 1, 0.85, 1, 0.8, 0.7, 0.6 }, new string[] { "10 / 4.5 attributed merged PRs", "612 / 720 minutes working", "35 weekly percentage points used, 35 planned so far", "8 / 10 PRs kept", "7 / 10 completed runner jobs succeeded", "720 / 720 minutes online, 4 active problems" } },
+                new object[] { "hades", "Helm", new double?[] { 0.6, 0.95, null, 0.8, null, 1 }, new string[] { "3 / 5 attributed merged PRs", "684 / 720 minutes working", "", "4 / 5 PRs kept", "", "720 / 720 minutes online, 0 active problems" } },
+                new object[] { "poseidon", "Trident", new double?[] { 0.2, 0.5, 0.4, 0.6, 0.5, 0.6 }, new string[] { "1 / 5 attributed merged PRs", "360 / 720 minutes working", "14 weekly percentage points used, 35 planned so far", "3 / 5 PRs kept", "5 / 10 completed runner jobs succeeded", "504 / 720 minutes online, 2 active problems" } },
                 new object[] { "helios", "Chariot", new double?[] { null, null, null, null, null, null }, new string[6] } };
             List<object> ms = new List<object>();
             foreach (object[] row in rows)
@@ -7831,10 +7999,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         double avail = w[i] * 100.0 / measured, pts = Math.Round(avail * sh[i].Value, 1), lost = avail - pts;
                         total += pts; p["points"] = pts;
                         int ln = (int)Math.Round(lost, MidpointRounding.AwayFromZero);
-                        p["why"] = ln > 0 ? "Lost " + ln + " points: " + what[i] : "Full points";
+                        p["why"] = ln > 0 ? "Lost " + ln + " points: " + what[i] : what[i];
                         if (lost > worst) { worst = lost; weakest = keys[i]; }
                     }
-                    else { p["points"] = null; p["why"] = "Not measured today"; }
+                    else { p["points"] = null; p["why"] = missing[i]; }
                     parts.Add(p);
                 }
                 Dictionary<string, object> m = new Dictionary<string, object>();

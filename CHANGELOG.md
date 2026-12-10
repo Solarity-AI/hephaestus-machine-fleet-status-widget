@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Score view: long score-part reasons, problems, the offline error line and the Containers line wrap instead of ending in "…"; shipped work reads "10 PRs (target 4.5)"; an offline tile is shorter, so the extended view's columns leave less empty room; the pill's "–" score chip is easier to see.
+
 ## 1.3.0 (2026-12-09)
 
 - Release updates: after a good install, the widget checks GitHub every day at 00:00 (task "Machines Widget release update") and installs a newer release by itself, checksum-checked, keeping your settings; the uninstaller turns this off. A check that cannot be turned on is a note, never a failed install.
