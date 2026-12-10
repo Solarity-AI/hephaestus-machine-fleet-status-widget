@@ -3,6 +3,8 @@
 # "Machines Widget release update"; each night it installs a newer GitHub release with install.ps1 from the release zip.
 # A failure is a note, never a failed install. Dot-sourced by install.ps1; tests/run-tests.ps1 (section install) runs
 # it against stub updaters and a scratch folder (SOLARITY_WIDGET_UPDATE_HOME, SOLARITY_WIDGET_UPDATE_NO_TASK=1).
+# Inside an app sandbox (Test-AppDataRedirected) install.ps1 re-runs itself once outside it with Invoke-OutsideSandbox,
+# so the release check is turned on there too (#161).
 
 $ReleaseUpdateWidget = 'Machines Widget'
 $ReleaseUpdateTask = "$ReleaseUpdateWidget release update"
@@ -51,4 +53,79 @@ function Register-ReleaseUpdate {
     }
     $why = $out | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Select-Object -Last 1
     return [pscustomobject]@{ Ok = $false; Code = $code; Tries = $try; Why = [string]$why }
+}
+
+# Reads a file another process still writes (the task run's transcript): FileShare.ReadWrite, '' when unreadable.
+function Read-SharedText([string]$Path) {
+    try {
+        $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+        try { return (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+    } catch { return '' }
+}
+
+# Re-runs $Installer once outside an app sandbox (#161): through a temporary per-user Task Scheduler task (runs as the
+# signed-in user, no admin), with -TaskLog $Log. The run writes a transcript to $Log that ends with INSTALLER-EXIT:<code>;
+# this waits up to $TimeoutSec for it, prints the run's own lines, removes the task and returns that exit code (1 when
+# it started but never finished). It returns -1 when the run never started (the task could not be made, or no log
+# within $StartSec): install.ps1 then installs in the sandbox as before, without the release check, so a failure here
+# is never a failed install. -NoTask starts a hidden process instead of the task (the tests).
+function Invoke-OutsideSandbox {
+    param(
+        [string]$Installer,
+        [string]$Log,
+        [string]$PsExe = (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'),
+        [int]$TimeoutSec = 300,
+        [int]$StartSec = 30,
+        [int]$PollMs = 800,
+        [switch]$NoTask
+    )
+    Remove-Item -LiteralPath $Log -Force -ErrorAction SilentlyContinue
+    # A log an earlier run still holds open cannot be removed, and its old INSTALLER-EXIT would be read as this run's:
+    # write this run's log next to it under a new name then.
+    if (Test-Path -LiteralPath $Log) {
+        $Log = Join-Path (Split-Path -Parent $Log) ('{0}-{1}{2}' -f [IO.Path]::GetFileNameWithoutExtension($Log), [Guid]::NewGuid().ToString('N').Substring(0, 8), [IO.Path]::GetExtension($Log))
+    }
+    $argLine = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -TaskLog "{1}"' -f $Installer, $Log
+    $workDir = Split-Path -Parent $Installer
+    $task = 'Machines Widget installer ' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+    $code = $null
+    try {
+        if ($NoTask) {
+            $null = Start-Process -FilePath $PsExe -ArgumentList $argLine -WorkingDirectory $workDir -WindowStyle Hidden -PassThru
+        } else {
+            $action = New-ScheduledTaskAction -Execute $PsExe -Argument $argLine -WorkingDirectory $workDir
+            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+            $null = Register-ScheduledTask -TaskName $task -Action $action -Settings $settings -Force `
+                -Description 'Temporary: installs the Machines widget outside an app sandbox. Removed automatically.'
+            Start-ScheduledTask -TaskName $task
+        }
+        $began = [DateTime]::UtcNow
+        $deadline = $began.AddSeconds($TimeoutSec)
+        while ([DateTime]::UtcNow -lt $deadline -and $null -eq $code) {
+            Start-Sleep -Milliseconds $PollMs
+            if (-not (Test-Path -LiteralPath $Log) -and ([DateTime]::UtcNow - $began).TotalSeconds -ge $StartSec) {
+                if (-not $NoTask) { try { Stop-ScheduledTask -TaskName $task -ErrorAction Stop } catch { } }
+                Write-Host "! The installer run through Task Scheduler did not start within $StartSec s." -ForegroundColor Yellow
+                return -1
+            }
+            $m = [regex]::Match((Read-SharedText $Log), 'INSTALLER-EXIT:(\d+)')
+            if ($m.Success) { $code = [int]$m.Groups[1].Value }
+        }
+    } catch {
+        Write-Host "! Could not run the installer through Task Scheduler: $($_.Exception.Message)" -ForegroundColor Yellow
+        return -1
+    } finally {
+        if (-not $NoTask) { try { Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction Stop } catch { } }
+    }
+    # The transcript: header between star lines 1 and 2, the run's own output after line 2, the footer after line 3.
+    $stars = 0
+    foreach ($l in ((Read-SharedText $Log) -split "`r?`n")) {
+        if ($l -match '^\*{10}') { $stars++; continue }
+        if ($stars -eq 2 -and $l -notmatch '^(Transcript started|INSTALLER-EXIT:|PS>)') { Write-Host $l }
+    }
+    if ($null -eq $code) {
+        Write-Host "X The installer run through Task Scheduler did not finish within $TimeoutSec s. Its log: $Log" -ForegroundColor Red
+        return 1
+    }
+    return $code
 }
