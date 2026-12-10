@@ -241,8 +241,7 @@ sect | Claude Code usage | synced 5:47am · 12 min ago
 usage | 5-hour limit · nothing used yet | 0% used
 usage | Weekly limit | 91% used
 text | From the Mac's Claude usage widget
-sect | Claude Code sessions | unknown while offline
-sect | claude -p and work-hours runs | unknown while offline
+sect | Sessions and runs | unknown while offline
 sect | CI runners and containers | runner list unavailable
 text | GitHub runners: list unavailable
 text | Docker: unknown (no heartbeat)
@@ -324,7 +323,7 @@ uptime CH: 100 100 100 100 100 100 - - 100 100 100 100 100 100 75
 uptime AN: - - - - - - - - - - - - - - -
 filter none: AE HM TR CH AN
 filter "ubuntu": HM
-filter "timed out": CH
+filter "connection reset": CH
 filter "demo": AE HM
 filter "SAMPLE report": HM
 filter "windows signed": TR
@@ -348,7 +347,7 @@ filter offline windows: AN
 list row AE: Aegis (this PC) | working · seen 2 min ago | Windows 11 Home | 2 min ago | 2 | 23 % | 30 % | 100 % | 
 list row HM: Helm | working · seen 2 min ago | Ubuntu 22.04 | 2 min ago | 1 | 71 % | 30 % | 98.3 % | 
 list row TR: Trident | idle · seen 9 min ago | Windows 11 Pro | 9 min ago | 0 | 23 % | 93 % | 93.5 % | Heartbeat 9 min old; GitHub CLI (gh) is signed out; Disk is 93 % full
-list row CH: Chariot | offline · seen 2 min ago | macOS (M4) | 2 min ago | unknown | 23 % | 30 % | 99 % | Offline: ssh failed (Connection timed out)
+list row CH: Chariot | offline · seen 2 min ago | macOS (M4) | 2 min ago | unknown | 23 % | 30 % | 99 % | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
 list row AN: Ancile | offline · Olympus not reached | Windows 10 Pro | no heartbeat | unknown |  |  | no history yet | Offline: not checked yet
 view settings: search 'demo = api', state offline, os macos, sort cpu, alerts False, round trip True
 view settings damaged: state '', os '', sort '', search 200 characters
@@ -405,24 +404,24 @@ warn | GitHub CLI (gh) is signed out
 warn | Disk is 93 % full
 kv | Weekly: 31% · 5-hour: 0% · Sessions: none
 head | Chariot | offline
-text | seen 2 min ago · Offline: ssh failed (Connection timed out)
+text | seen 2 min ago · Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
 head | Ancile | offline
 text | Olympus not reached · Offline: not checked yet
 alert | Olympus not reached (timed out): hardware may be out of date
 button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
-open on a 1536x872 card: AE HM; after closing AE and opening CH: HM TR CH
+open on a 1536x872 card: AE HM; after closing AE and opening CH: HM CH
 open on a 2560x1352 card: AE HM TR; after closing AE and opening CH: HM TR CH
 score colours: none => – muted | 0 => 0 red | 49 => 49 red | 50 => 50 yellow | 79 => 79 yellow | 80 => 80 green | 100 => 100 green
-score parse zeus: 86, weakest Shipped work, shipped −3 pts, busy −3 pts, pace full points, quality −3 pts, ci −3 pts, health −2 pts
-score parse hades: 71, weakest Shipped work, shipped −13 pts, busy −1 pt, pace −11 pts, quality −3 pts, ci not measured, health full points
+score parse zeus: 89, weakest Busy time, shipped full points, busy −3 pts, pace full points, quality −3 pts, ci −3 pts, health −2 pts
+score parse hades: 77, weakest Shipped work, shipped −17 pts, busy −1 pt, pace not measured, quality −4 pts, ci not measured, health full points
 score parse poseidon: 41, weakest Shipped work, shipped −24 pts, busy −10 pts, pace −12 pts, quality −6 pts, ci −5 pts, health −2 pts
 score parse helios: –, weakest none, shipped not measured, busy not measured, pace not measured, quality not measured, ci not measured, health not measured
 score answers: 401 error: the read token was refused (HTTP 401) | 503 error: the dashboard has no scores yet (HTTP 503) | 302 error: HTTP 302 | HTML error: the answer is not a scores list | no machines error: the answer is not a scores list | empty list ok, 0 keys | cut off error: the answer is not a scores list
 scores off (no token): AE off, HM off, TR off, CH off, AN off
 scores, API refused: AE – (the read token was refused (HTTP 401)), HM – (the read token was refused (HTTP 401)), TR – (the read token was refused (HTTP 401)), CH – (the read token was refused (HTTP 401)), AN – (the read token was refused (HTTP 401))
 scores, last read 20 min ago: AE – (last read 20 min ago: HTTP 503), HM – (last read 20 min ago: HTTP 503), TR – (last read 20 min ago: HTTP 503), CH – (last read 20 min ago: HTTP 503), AN – (last read 20 min ago: HTTP 503)
-scores, last read 14 min ago: AE 86, HM 71, TR 41, CH – (no score yet today), AN – (the dashboard has no score for this machine)
+scores, last read 14 min ago: AE 89, HM 77, TR 41, CH – (no score yet today), AN – (the dashboard has no score for this machine)
 scores, a real 0 and an unknown id: AE – (the dashboard has no score for this machine), HM – (the dashboard has no score for this machine), TR – (the dashboard has no score for this machine), CH – (the dashboard has no score for this machine), AN 0, AN colour red
 pill redraw key changes: scores arrive True, 1 score changes True
 score pill at 1: height 40 (without scores 34, compact 34), fits the strip True, width same as without True
@@ -430,35 +429,44 @@ score pill at 1.25: height 50 (without scores 42, compact 42), fits the strip Tr
 score pill at 1.5: height 60 (without scores 51, compact 51), fits the strip True, width same as without True
 ## score rows (sample)
 head | Aegis
-sect | Score today | 86 of 100 · weakest: Shipped work · computed 7 min ago
-sess | Shipped work · 9 of 10 planned issues closed | −3 pts
-sess | Busy time · work running 6.8 of 8 hours | −3 pts
-sess | AI pace | full points
-sess | Quality · 1 pull request needed a second CI run | −3 pts
-sess | CI service · 2 runner jobs queued over 10 min | −3 pts
-sess | Health · disk 91 % full | −2 pts
+sect | Score today | 89 of 100 · weakest: Busy time · computed 7 min ago
+sess | Shipped work · 10 PRs (target 4.5) | full points
+sess | Busy time · 612 / 720 minutes working | −3 pts
+sess | AI pace · 35 weekly percentage points used, 35 planned so far | full points
+sess | Quality · 8 / 10 PRs kept | −3 pts
+sess | CI service · 7 / 10 completed runner jobs succeeded | −3 pts
+sess | Health · 720 / 720 minutes online, 4 active problems | −2 pts
 head | Helm
-sect | Score today | 71 of 100 · weakest: Shipped work · computed 7 min ago
-sess | Shipped work · 3 of 5 planned issues closed | −13 pts
-sess | Busy time · work running 7.6 of 8 hours | −1 pt
-sess | AI pace · weekly use half the pace target | −11 pts
-sess | Quality · 1 pull request needed a second CI run | −3 pts
-sess | CI service | not measured
-sess | Health | full points
+sect | Score today | 77 of 100 · weakest: Shipped work · computed 7 min ago
+sess | Shipped work · 3 PRs (target 5) | −17 pts
+sess | Busy time · 684 / 720 minutes working | −1 pt
+sess | AI pace · No comparable midnight and current weekly quota readings or daily target | not measured
+sess | Quality · 4 / 5 PRs kept | −4 pts
+sess | CI service · No completed jobs on this machine’s runners | not measured
+sess | Health · 720 / 720 minutes online, 0 active problems | full points
 head | Trident
 sect | Score today | 41 of 100 · weakest: Shipped work · computed 7 min ago
-sess | Shipped work · 1 of 5 planned issues closed | −24 pts
-sess | Busy time · work running 4 of 8 hours | −10 pts
-sess | AI pace · weekly use well behind the pace target | −12 pts
-sess | Quality · 2 pull requests needed a second CI run | −6 pts
-sess | CI service · 1 runner offline for 3 h | −5 pts
-sess | Health · battery under 20 % twice | −2 pts
+sess | Shipped work · 1 PR (target 5) | −24 pts
+sess | Busy time · 360 / 720 minutes working | −10 pts
+sess | AI pace · 14 weekly percentage points used, 35 planned so far | −12 pts
+sess | Quality · 3 / 5 PRs kept | −6 pts
+sess | CI service · 5 / 10 completed runner jobs succeeded | −5 pts
+sess | Health · 504 / 720 minutes online, 2 active problems | −2 pts
 head | Chariot
 sect | Score today | –
 text | No score yet today
 head | Ancile
 sect | Score today | –
 text | The dashboard has no score for this machine
-score part levels: yellow yellow green yellow yellow yellow red yellow red yellow muted (muted) green red red red yellow yellow yellow
-status.json scoreToday: AE 86, HM 71, TR 41, CH null, AN null
+score part levels: green yellow green yellow yellow yellow red yellow muted (muted) yellow muted (muted) green red red red yellow yellow yellow
+score reasons: "10 PRs (target 4.5)" | "1 PR (target 5)" | "1 PR (target 3)" | "0 PRs (target 1.5)" | "612 / 720 minutes working" | "" | "No comparable midnight and current weekly quota readings or daily target"
+wrapped lines: 300 px: pace 3, problem 2, containers 2, busy 2, no wrap 1 | 420 px: pace 3, problem 2, containers 2, busy 1, no wrap 1 | 900 px: pace 1, problem 1, containers 1, busy 1, no wrap 1
+containers at 420 px: Containers: helm-runner-1, helm-runner-2, helm-runner-3, / buildkit-cache, postgres-dev, redis-queue
+containers at 560 px: Containers: helm-runner-1, helm-runner-2, helm-runner-3, buildkit-cache, / postgres-dev, redis-queue
+containers at 690 px: Containers: helm-runner-1, helm-runner-2, helm-runner-3, buildkit-cache, postgres-dev, / redis-queue
+details columns laptop: AE 1529 + TR 1131 (room 135) | HM 1338 + CH 719 + AN 718 (room 0)
+details columns monitor: AE 1212 (room 416) | HM 1041 + AN 571 (room 0) | TR 899 + CH 572 (room 141)
+details columns laptop, Helm offline: AE 1529 + TR 1131 (room 0) | HM 1170 + CH 719 + AN 718 (room 33)
+details columns monitor, Helm offline: AE 1212 (room 284) | HM 908 + AN 571 (room 0) | TR 899 + CH 572 (room 8)
+status.json scoreToday: AE 89, HM 77, TR 41, CH null, AN null
 score token: round trip True, clear in the blob False, saved 0, clear in the file False, loads back True, bad shape refused 1 (kept True), empty removes 0 (file left False), damaged file reads as none True

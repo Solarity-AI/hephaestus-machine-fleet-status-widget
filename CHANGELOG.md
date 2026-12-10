@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Score view: long score-part reasons, problems, the offline error line and the Containers line wrap instead of ending in "…"; shipped work reads "10 PRs (target 4.5)"; an offline tile is shorter, so the extended view's columns leave less empty room; the pill's "–" score chip is easier to see.
+
 ## 1.4.0 (2026-12-09)
 
 - Settings and alerts survive a file another program (a backup or virus scan) held when the widget started: your saved choices and the alert already sent for an outage are read again before the next save, never written over with the defaults.

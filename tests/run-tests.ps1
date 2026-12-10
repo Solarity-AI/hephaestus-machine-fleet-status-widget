@@ -281,6 +281,11 @@ exit 0
         $shown = & { Invoke-OutsideSandbox -Installer (New-StubInstaller 'throws' "Write-Host 'building'`r`nthrow 'Build failed'") -Log $log -NoTask -TimeoutSec 60 -PollMs 200 } 6>&1
         $code = @($shown | Where-Object { $_ -is [int] })[-1]
         Write-Result ($code -eq 1) 'a failed re-run (an error in install.ps1) returns exit code 1' "(code $code)"
+        # The re-run returns once it reads INSTALLER-EXIT, while its powershell may still be closing the transcript (the
+        # log): wait for the stubs to exit before writing the log, or a busy PC fails here with "being used by another process".
+        Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -match '(ok|throws)-install\.ps1' } |
+            ForEach-Object { Wait-Process -Id $_.ProcessId -Timeout 20 -ErrorAction SilentlyContinue }
         # The log still held open by an earlier run (here: a stale one ending INSTALLER-EXIT:1) is never read as this run's.
         [IO.File]::WriteAllText($log, "**********`r`n**********`r`nold run`r`nINSTALLER-EXIT:1`r`n")
         $held = New-Object IO.FileStream($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)

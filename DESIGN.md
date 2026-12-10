@@ -20,7 +20,8 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
 - **Pill:** 1 cell per machine, its 2-letter code (10 pt) over its 4 DIP state bar. Working glows, idle is solid, offline is a hollow
   outline, so state never relies on colour alone. With today's score set up, the pill grows from 34 to 40 DIP (the
   strip's height, same width) and each cell adds a 12 DIP score chip under the bar: green and amber on a soft fill,
-  red only as an outline (red never fills a surface), "–" in a grey outline. The compact pill stays dots only.
+  red only as an outline (red never fills a surface), "–" on a soft grey fill in a grey outline, the dash in the
+  text colour (at least 3:1 for the edge and 4.5:1 for the dash on both pill themes, a self-test checks it; issue 162). The compact pill stays dots only.
 - **Card size:** every Solarity widget's rule: the whole work area of the pill's monitor, wide and tall (1536 x 872 DIP on
   the 1536 x 960 laptop, 2560 x 1352 on the 2560 x 1440 monitor), whatever the content, so the taskbar and the pill stay
   visible for the click that closes it; drawn 1.1x larger than the DPI alone (`CardZoom`), so the text, rows and spacing
@@ -32,10 +33,14 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
 - **Grid:** 1 tile per machine, 2 columns from 760 DIP (the laptop included), 3 above 1600 DIP, with 16 px between
   tiles across and down at 100% scale (`TileGap`, scaled by the DPI, not by `CardZoom`). Tiles are split across the
   columns so the tallest column is as short as possible, keeping the machines' order down each column; each column's
-  free room sits only at its bottom and is never taller than 1 tile row (a self-test checks both screens).
+  free room sits only at its bottom and is never taller than 1 tile row (a self-test checks both screens; `--test-ux`
+  prints the extended view's columns and the room under each). An offline tile folds its unknown sessions and runs into
+  1 heading, "Sessions and runs · unknown while offline" (issue 162).
 - **Closed and open tiles:** a closed tile shows its head (name, heartbeat badge, state chip), the verdict line and 2 to
   4 numbers (CPU, RAM, disk, the 5-hour and weekly limits as "5-hour 0%"); a click on the tile opens or closes it. An
-  offline machine is always 1 line (name, "offline · seen …"). The card opens tiles to fill its room in this order: the
+  offline machine is 1 line (name, "offline · seen …"), wrapping to a 2nd line only when its error does not fit.
+  Long text never ends in "…" when it fits in 2 or 3 lines: score-part reasons wrap to 3 lines, problems, the
+  offline line and the Containers line to 2 (issue 162). The card opens tiles to fill its room in this order: the
   machine in focus and the user's clicks, then working machines, then idle ones, each kept open only if the card still
   fits without shrinking anything else. Room still left then makes open tiles rich in the same order (last prompt,
   work-hours runs, containers, 15-day uptime, Claude usage and gh sign-in), and after that the content is drawn up to
