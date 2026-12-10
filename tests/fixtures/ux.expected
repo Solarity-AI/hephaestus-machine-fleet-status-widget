@@ -300,6 +300,9 @@ history damaged: {"v":1,"m":{"A":[[1,2],[5,0]]}}, not JSON 0
 history file: saved and loaded the same True, not dirty True
 history file damaged: 0 machines, kept as .corrupt True
 history file locked at start: after a save while still locked Old, after the next save Helm Old
+settings file locked at start: file while still locked 'compact=1;interval=300;', after the next save compact True, interval 300, alerts False, in use compact True
+alerts file locked at start: Chariot offline since the saved start True, alerts shown again 0
+text cuts whole: task cell True (59 chars), config name message True, saved search True (199 chars), 140-char cut True, monogram '🚀' True
 atomic write: new file 'first', replaced 'second é', BOM False, .tmp left False, read back 'second é'
 ages: -5 => just now | 0 => just now | 0.99 => just now | 1 => 1 min ago | 59.9 => 59 min ago | 60 => 1 h ago | 2879 => 47 h ago | 2880 => 2 d ago | Infinity => never
 ssh options: -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR demo-host |

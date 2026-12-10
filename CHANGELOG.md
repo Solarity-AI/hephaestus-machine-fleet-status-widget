@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Settings and alerts survive a file another program (a backup or virus scan) held when the widget started: your saved choices and the alert already sent for an outage are read again before the next save, never written over with the defaults.
+- Text cut to fit (a card's task step, the saved search, config.json messages, a name's first letter) never cuts an emoji in half, so no box or "?" shows in its place.
+
 ## 1.3.0 (2026-12-09)
 
 - Release updates: after a good install, the widget checks GitHub every day at 00:00 (task "Machines Widget release update") and installs a newer release by itself, checksum-checked, keeping your settings; the uninstaller turns this off. A check that cannot be turned on is a note, never a failed install.
