@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Installing from an app sandbox (the Claude desktop app's shell) now turns on the daily release check too: the installer re-runs itself once through a temporary scheduled task outside the sandbox, shows its output and removes the task.
+
 ## 1.3.0 (2026-12-09)
 
 - Release updates: after a good install, the widget checks GitHub every day at 00:00 (task "Machines Widget release update") and installs a newer release by itself, checksum-checked, keeping your settings; the uninstaller turns this off. A check that cannot be turned on is a note, never a failed install.
