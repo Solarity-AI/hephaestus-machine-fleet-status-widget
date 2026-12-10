@@ -88,6 +88,11 @@ if (Test-Section 'ux') {
     $bad = 'two words' | & $exe --save-score-token $tok | Out-String; $rcBad = $LASTEXITCODE
     Write-Result ($rc -eq 0 -and $said -match 'score token saved' -and (Test-Path $tok) -and -not $clear -and $rcBad -eq 1 -and $bad -match 'nothing saved') '--save-score-token saves a piped token encrypted and refuses a bad one' "(exit $rc, said '$($said.Trim())', in clear $clear, bad exit $rcBad)"
     Remove-Item -LiteralPath $tok -ErrorAction SilentlyContinue
+    # Text cut to a fixed length goes through Text.Head/Text.Cut, which never keep half of an emoji (#165): a bare
+    # Substring(0, <number>) of 2 or 3 digits would bring the split back.
+    $srcText = [IO.File]::ReadAllLines((Join-Path $root 'src\MachinesWidget.cs'))
+    $rawCuts = @(for ($i = 0; $i -lt $srcText.Count; $i++) { if ($srcText[$i] -match '\.Substring\(0, \d{2,3}\)') { 'line ' + ($i + 1) } })
+    Write-Result ($rawCuts.Count -eq 0) 'text cuts keep emoji whole (no bare Substring(0, n) cut)' "(found: $($rawCuts -join ', '))"
 }
 
 if (Test-Section 'strip') {
@@ -243,7 +248,7 @@ exit 0
         $r = Register-ReleaseUpdate -Updater (New-StubUpdater 'ok' 0 '') -SourceDir $root -PauseMs 10
         $args0 = @(Get-StubTries 'ok')
         Write-Result ($r.Ok -and $r.Tries -eq 1) 'a working updater registers on the first try' "(ok $($r.Ok), tries $($r.Tries), why '$($r.Why)')"
-        Write-Result ($args0.Count -eq 1 -and $args0[0] -eq 'Machines Widget|Solarity-AI/machine-fleet-status-widget|machines-widget.zip|install.ps1') 'it registers this repo, its zip and install.ps1' "(got '$($args0 -join ' / ')')"
+        Write-Result ($args0.Count -eq 1 -and $args0[0] -eq 'Machines Widget|Solarity-AI/hephaestus-machine-fleet-status-widget|machines-widget.zip|install.ps1') 'it registers this repo, its zip and install.ps1' "(got '$($args0 -join ' / ')')"
         $r = Register-ReleaseUpdate -Updater (New-StubUpdater 'locked1' 1 'System.IO.IOException: The process cannot access the file') -SourceDir $root -PauseMs 10
         Write-Result ($r.Ok -and $r.Tries -eq 2) 'a file locked once (IOException) is retried and then registers' "(ok $($r.Ok), tries $($r.Tries))"
         $r = $null; $threw = $false
@@ -253,7 +258,49 @@ exit 0
         Write-Result (-not $r.Ok -and $r.Tries -eq 1 -and $r.Why -eq 'some other failure') 'any other failure is not retried and is reported' "(tries $($r.Tries), why '$($r.Why)')"
         $r = Register-ReleaseUpdate -Updater (Join-Path $ruDir 'missing.ps1') -SourceDir $root
         Write-Result (-not $r.Ok -and $r.Why -match 'missing') 'a missing updater is a note' "(why '$($r.Why)')"
+
+        # From an app sandbox (#161) install.ps1 re-runs itself outside it: Invoke-OutsideSandbox starts it with -TaskLog,
+        # waits for INSTALLER-EXIT:<code> in that transcript, prints the run's own lines and returns the code. Stub
+        # installers stand in (-NoTask: a hidden process instead of the temporary scheduled task); the failing one uses
+        # install.ps1's own -TaskLog start and trap lines, so an error there still reports its exit code.
+        $head = [regex]::Match($text, '(?m)^if \(\$TaskLog\) \{ try \{ Start-Transcript.*$').Value
+        $trap = [regex]::Match($text, '(?m)^trap \{.*$').Value
+        Write-Result ($head -ne '' -and $trap -match 'INSTALLER-EXIT:1') 'install.ps1 writes its -TaskLog transcript and ends a failed run with INSTALLER-EXIT:1' "(start '$head', trap '$trap')"
+        function New-StubInstaller([string]$Name, [string]$Body) {
+            $path = Join-Path $ruDir "$Name-install.ps1"
+            Set-Content -LiteralPath $path -Value ("param([string]`$TaskLog)`r`n`$ErrorActionPreference = 'Stop'`r`n$head`r`n$trap`r`n$Body") -Encoding ASCII
+            return $path
+        }
+        $okBody = "Write-Host 'OK Installed stub'`r`nWrite-Host 'OK Daily release check at 00:00 is on'`r`nWrite-Host 'INSTALLER-EXIT:0'; Stop-Transcript | Out-Null"
+        $log = Join-Path $ruDir 'install-last.log'
+        $shown = & { Invoke-OutsideSandbox -Installer (New-StubInstaller 'ok' $okBody) -Log $log -NoTask -TimeoutSec 60 -PollMs 200 } 6>&1
+        $code = @($shown | Where-Object { $_ -is [int] })[-1]
+        $lines = @($shown | Where-Object { $_ -isnot [int] } | ForEach-Object { "$_" } | Where-Object { $_.Trim() })
+        Write-Result ($code -eq 0 -and $lines -contains 'OK Installed stub' -and $lines -contains 'OK Daily release check at 00:00 is on') 'a sandboxed install re-runs outside the sandbox, shows its output and returns 0' "(code $code, lines '$($lines -join ' / ')')"
+        Write-Result (-not ($lines | Where-Object { $_ -match 'INSTALLER-EXIT|Transcript started|PS>|^\*{10}|Windows PowerShell transcript' })) 'it shows the run''s lines without the transcript header, footer or exit marker' "(lines '$($lines -join ' / ')')"
+        $shown = & { Invoke-OutsideSandbox -Installer (New-StubInstaller 'throws' "Write-Host 'building'`r`nthrow 'Build failed'") -Log $log -NoTask -TimeoutSec 60 -PollMs 200 } 6>&1
+        $code = @($shown | Where-Object { $_ -is [int] })[-1]
+        Write-Result ($code -eq 1) 'a failed re-run (an error in install.ps1) returns exit code 1' "(code $code)"
+        # The log still held open by an earlier run (here: a stale one ending INSTALLER-EXIT:1) is never read as this run's.
+        [IO.File]::WriteAllText($log, "**********`r`n**********`r`nold run`r`nINSTALLER-EXIT:1`r`n")
+        $held = New-Object IO.FileStream($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        try { $shown = & { Invoke-OutsideSandbox -Installer (New-StubInstaller 'hangs' 'Start-Sleep -Seconds 30') -Log $log -NoTask -TimeoutSec 2 -PollMs 200 } 6>&1 }
+        finally { $held.Dispose() }
+        $code = @($shown | Where-Object { $_ -is [int] })[-1]
+        Write-Result ($code -eq 1 -and ($shown -join ' ') -match 'did not finish within 2 s') 'a re-run that never finishes gives up with exit code 1 and the log''s path' "(code $code, shown '$($shown -join ' / ')')"
+        # A run that never starts (here: no installer at that path, so no log) returns -1: install.ps1 then installs in
+        # the sandbox as before, so the re-run never turns a working install into a failed one.
+        $shown = & { Invoke-OutsideSandbox -Installer (Join-Path $ruDir 'missing-install.ps1') -Log $log -NoTask -StartSec 2 -TimeoutSec 60 -PollMs 200 } 6>&1
+        $code = @($shown | Where-Object { $_ -is [int] })[-1]
+        Write-Result ($code -eq -1 -and ($shown -join ' ') -match 'did not start within 2 s') 'a re-run that never starts returns -1 (install in the sandbox instead)' "(code $code, shown '$($shown -join ' / ')')"
+        Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -match 'hangs-install\.ps1' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     } finally { $env:PSModulePath = $savedModulePath }
+    # install.ps1 re-runs itself before it builds anything, only outside a -TaskLog run (no loop), and always turns
+    # the release check on in the run that does the install (no sandbox skip left).
+    $iSand = $text.IndexOf('if (-not $TaskLog -and (Test-AppDataRedirected))'); $iOut = $text.IndexOf('Invoke-OutsideSandbox -Installer $PSCommandPath')
+    $iBuild = $text.IndexOf('& $csc'); $iEnd = $text.LastIndexOf("Write-Host 'INSTALLER-EXIT:0'")
+    Write-Result ($iSand -gt 0 -and $iOut -gt $iSand -and $iBuild -gt $iOut -and $iEnd -gt $iRu -and ([regex]::Matches($text, 'Test-AppDataRedirected')).Count -eq 1 -and $text -match 'if \(\$outside -ge 0\) \{ exit \$outside \}' -and $text -match '(?s)if \(\$sandboxed\) \{.*Register-ReleaseUpdate -Updater') 'install.ps1 re-runs itself outside a sandbox before the build, registers the release check there, and installs in the sandbox when that run never starts' "(check $iSand, re-run $iOut, build $iBuild, release check $iRu, exit marker $iEnd)"
     # The uninstaller turns the release check off (its task and folder) before it removes the widget's folder.
     $un = [IO.File]::ReadAllText((Join-Path $root 'uninstall.ps1'))
     $iUnreg = $un.IndexOf('-Unregister -Widget'); $iTask = $un.IndexOf("'Machines Widget release update'"); $iRm = $un.IndexOf('Remove-Item $dir')
@@ -308,7 +355,7 @@ if (Test-Section 'package') {
             $r = Register-ReleaseUpdate -Updater (Join-Path $unz 'widget-release-update.ps1') -SourceDir $unz
             $cfgPath = Join-Path $ruHome 'machines-widget\config.json'
             $cfg = $(if (Test-Path $cfgPath) { Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null })
-            Write-Result ($r.Ok -and $cfg -and $cfg.repo -eq 'Solarity-AI/machine-fleet-status-widget' -and $cfg.asset -eq 'machines-widget.zip' -and $cfg.installer -eq 'install.ps1' -and (Test-Path (Join-Path $unz $cfg.installer))) 'the zipped updater registers this repo, its zip and an installer the zip holds' "(ok $($r.Ok), why '$($r.Why)', config $($cfg | ConvertTo-Json -Compress))"
+            Write-Result ($r.Ok -and $cfg -and $cfg.repo -eq 'Solarity-AI/hephaestus-machine-fleet-status-widget' -and $cfg.asset -eq 'machines-widget.zip' -and $cfg.installer -eq 'install.ps1' -and (Test-Path (Join-Path $unz $cfg.installer))) 'the zipped updater registers this repo, its zip and an installer the zip holds' "(ok $($r.Ok), why '$($r.Why)', config $($cfg | ConvertTo-Json -Compress))"
             Write-Result ($cfg -and $cfg.version -eq $progVer) "the version the updater reads from the release is Program.Version ($progVer)" "(got '$($cfg.version)')"
             Write-Result (Test-Path (Join-Path $ruHome 'machines-widget\widget-release-update.ps1')) 'the updater keeps its own copy for the nightly task' ''
             $null = & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $unz 'widget-release-update.ps1') -Unregister -Widget 'Machines Widget' 2>&1

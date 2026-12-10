@@ -31,7 +31,7 @@ What it shows and why is in [README.md](README.md).
   - `Settings`: `settings.txt`; `OfflineAlerts` and `Toast`: the offline notifications and their snooze;
     `StartupTask`: the Start with Windows scheduled task; `HangGuard`: restarts a hung widget; `Log`: `widget.log`.
   - `Program`: `Main`, `Program.Version`, the test modes and `Sample()` data.
-- `src/WidgetStrip.cs`: shared with `Solarity-AI/ai-weekly-usage-widgets` (`shared/WidgetStrip.cs`); keep every copy
+- `src/WidgetStrip.cs`: shared with `Solarity-AI/pantheon-ai-weekly-usage-widgets` (`shared/WidgetStrip.cs`); keep every copy
   identical, so change it there first, then copy it here whole (`.claude/settings.json` denies editing it in place).
 - `tests/run-tests.ps1`: builds a test copy into `tests/out` and runs the test modes (`--test-plan`, `--test-levels`,
   `--test-probe`, `--test-ux`, `--test-strip`, `--render-sample`) against `tests/fixtures`
@@ -42,7 +42,8 @@ What it shows and why is in [README.md](README.md).
 - `--selftest <report>`: the offline checks `install.ps1` runs on a new build before it replaces the installed one.
 - `widget-release-update.ps1`: the daily 00:00 release updater, shared byte for byte with every Solarity widget
   (the copy in `Solarity-AI/system-stats-widget` `windows/`); never edit it here. `tools/release-update.ps1` holds
-  the installer's call to it (`Register-ReleaseUpdate`, 3 tries on a locked file); `uninstall.ps1` runs its `-Unregister`.
+  the installer's call to it (`Register-ReleaseUpdate`, 3 tries on a locked file) and `Invoke-OutsideSandbox`
+  (from an app sandbox, `install.ps1 -TaskLog` re-runs once through a temporary scheduled task); `uninstall.ps1` runs its `-Unregister`.
 - `tools/package.ps1`: builds `dist/machines-widget.zip`, `SHA256SUMS.txt` and `release-notes.md` (dist/ is ignored).
 - `install.ps1`, `uninstall.ps1`, `Install Machines Widget.cmd`: install on the owner's PC. Agents never run them. The
   widget's right-click menu turns the scheduled task on and off (Start with Windows) and runs the `uninstall.ps1` that

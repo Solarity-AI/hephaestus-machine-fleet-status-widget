@@ -156,6 +156,42 @@ namespace MachinesWidget
         }
     }
 
+    // Cutting text to a length: never between the 2 UTF-16 halves of an emoji (a half draws as a box and saves as U+FFFD).
+    internal static class Text
+    {
+        // The first max characters, 1 fewer when the last would be half an emoji.
+        public static string Head(string s, int max)
+        {
+            if (s == null || s.Length <= max) return s;
+            int cut = Math.Max(0, max);
+            if (cut > 0 && char.IsHighSurrogate(s[cut - 1])) cut--;
+            return s.Substring(0, cut);
+        }
+        // s when it fits in max characters, else its head and the tail ("..." or "…") within max.
+        public static string Cut(string s, int max, string tail)
+        {
+            if (s == null || s.Length <= max) return s;
+            return Head(s, max - tail.Length) + tail;
+        }
+        // The first whole character (both halves of an emoji), "" for an empty string.
+        public static string First(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Length > 1 && char.IsHighSurrogate(s[0]) && char.IsLowSurrogate(s[1]) ? s.Substring(0, 2) : s.Substring(0, 1);
+        }
+        // True when no half of an emoji stands alone.
+        public static bool Whole(string s)
+        {
+            if (s == null) return true;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (char.IsHighSurrogate(s[i])) { if (i + 1 >= s.Length || !char.IsLowSurrogate(s[i + 1])) return false; i++; }
+                else if (char.IsLowSurrogate(s[i])) return false;
+            }
+            return true;
+        }
+    }
+
     // ------------------------------------------------------------------ a session's task list, replayed from its tool calls
     internal sealed class Plan
     {
@@ -386,11 +422,8 @@ namespace MachinesWidget
             if (cmd.Success) t = (cmd.Groups[1].Value.Trim() + " " + Args.Match(t).Groups[1].Value.Trim()).Trim();
             foreach (string p in Injected) if (t.StartsWith(p, StringComparison.Ordinal)) return null;
             t = Mask(t);
-            if (t.Length <= MaxLength) return t;
             // Never cut between the 2 UTF-16 halves of an emoji: drop the whole character instead.
-            int cut = MaxLength - 1;
-            if (char.IsHighSurrogate(t[cut - 1])) cut--;
-            return t.Substring(0, cut) + "…";
+            return Text.Cut(t, MaxLength, "…");
         }
 
         // Token shapes are hidden before a prompt reaches the screen or status.json.
@@ -1027,7 +1060,7 @@ namespace MachinesWidget
             MachineConfig c = new MachineConfig();
             c.Machines = lastGood != null ? lastGood.Machines : Machine.Builtin();
             why = (why ?? "").Replace("\r", " ").Replace("\n", " ");
-            if (why.Length > 140) why = why.Substring(0, 137) + "...";
+            why = Text.Cut(why, 140, "...");
             c.Error = "config.json: " + why + (lastGood != null ? " (still using the last good config)" : " (showing the built-in machines)");
             return c;
         }
@@ -1050,7 +1083,7 @@ namespace MachinesWidget
                 if (e == null) throw new FormatException(which + " is not an object");
                 string name = (J.Str(J.Get(e, "name")) ?? "").Trim();
                 if (name.Length == 0) throw new FormatException(which + " has no \"name\"");
-                if (name.Length > 20) throw new FormatException("the name \"" + name.Substring(0, 20) + "…\" is longer than 20 characters");
+                if (name.Length > 20) throw new FormatException("the name \"" + Text.Head(name, 20) + "…\" is longer than 20 characters");
                 // A built-in machine listed by its former name ("Zeus") is that machine under today's name ("Aegis").
                 name = Canonical(name);
                 string nm = name;
@@ -1521,7 +1554,7 @@ namespace MachinesWidget
 
         public static string FirstLine(string s)
         {
-            foreach (string l in (s ?? "").Split('\n')) { string t = l.Trim(); if (t.Length > 0) return t.Length > 140 ? t.Substring(0, 137) + "..." : t; }
+            foreach (string l in (s ?? "").Split('\n')) { string t = l.Trim(); if (t.Length > 0) return Text.Cut(t, 140, "..."); }
             return "";
         }
     }
@@ -2233,7 +2266,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         static string Secs(double s) { return s.ToString("0.0", CultureInfo.InvariantCulture); }
 
-        static string Short(Exception e) { string m = e.Message.Replace("\r", " ").Replace("\n", " "); return m.Length > 140 ? m.Substring(0, 137) + "..." : m; }
+        static string Short(Exception e) { string m = e.Message.Replace("\r", " ").Replace("\n", " "); return Text.Cut(m, 140, "..."); }
 
         // ------------------------------------------------ Olympus heartbeats
         // The address and Bearer header of the Olympus MCP server Claude Code already has (~/.claude.json), as
@@ -3483,7 +3516,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     default:   // a machine from config.json: its first letter
                         using (Font lf = new Font("Segoe UI Semibold", s * 0.92f, FontStyle.Regular, GraphicsUnit.Pixel))
                         using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                            g.DrawString(name.Length > 0 ? name.Substring(0, 1).ToUpperInvariant() : "?", lf, br, new RectangleF(ox - 0.2f * s, oy - 0.2f * s, s * 1.4f, s * 1.4f), sf);
+                            g.DrawString(name.Length > 0 ? Text.First(name).ToUpperInvariant() : "?", lf, br, new RectangleF(ox - 0.2f * s, oy - 0.2f * s, s * 1.4f, s * 1.4f), sf);
                         break;
                 }
             }
@@ -3901,7 +3934,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // A closed tile's numbers: the weekly limit, the 5-hour limit, the pool's pace and what it works on now.
-        static Row Summary(Machine m)
+        internal static Row Summary(Machine m)
         {
             Row r = new Row("kv", "", ""); r.M = m;
             UsageInfo u = m.Usage;
@@ -3913,7 +3946,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 SessionInfo x = m.Sessions[0];
                 string t = x.HasPlan && x.Step.Trim().Length > 0 ? x.Step.Trim() : x.Project;
-                if (t.Length > 60) t = t.Substring(0, 59) + "…";
+                t = Text.Cut(t, 60, "…");
                 r.Cells.Add(new string[] { "Task", t, x.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow" });
             }
             else if (m.ProbeOk == true) r.Cells.Add(new string[] { "Sessions", "none", "muted" });
@@ -5199,11 +5232,39 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The all-machines list's search, filters and sort (as the CI widget's view.* lines).
         public string ViewSearch = "", ViewState = "", ViewOs = "", ViewSort = "";
         static string FilePath { get { return Path.Combine(Log.Dir, "settings.txt"); } }
-        public static Settings Load()
+        public string Path2 = "";   // where Save writes; empty = the data folder's settings.txt
+        static string[] Lines(string text) { return text.Split(new string[] { "\r\n", "\n", "\r" }, StringSplitOptions.None); }
+        public static Settings Load() { return Load(FilePath); }
+        public static Settings Load(string path)
         {
-            if (!File.Exists(FilePath)) return new Settings();
-            try { return Parse(Log.ReadShared(FilePath).Split(new string[] { "\r\n", "\n", "\r" }, StringSplitOptions.None)); }
-            catch (Exception e) { Log.Write("settings.txt not read (" + e.Message + "); using the defaults"); return new Settings(); }
+            Settings s;
+            if (!File.Exists(path)) s = new Settings();
+            else
+                try { s = Parse(Lines(Log.ReadShared(path))); }
+                catch (Exception e)
+                {
+                    // The file is there but could not be read (a backup or virus scan holding it): the defaults saved over it
+                    // would lose the owner's choices, so Save reads it again first.
+                    Log.Write("settings.txt not read (" + e.Message + "); using the defaults for now, it is read again before the next save");
+                    s = new Settings(); s.Unread = true;
+                }
+            s.Path2 = path;
+            s.loaded = s.Serialize();
+            return s;
+        }
+        // True while settings.txt exists but could not be read; Save reads it again and keeps its values.
+        public bool Unread;
+        string loaded = "";   // the values at Load, to tell this session's changes from the defaults
+
+        // The file read late: every value changed since Load stays, the rest comes from the file.
+        void MergeFile(Settings file)
+        {
+            string[] mine = Lines(Serialize()), was = Lines(loaded), theirs = Lines(file.Serialize());
+            for (int i = 0; i < mine.Length && i < was.Length && i < theirs.Length; i++) if (mine[i] == was[i]) mine[i] = theirs[i];
+            Settings m = Parse(mine);
+            OffsetFromRight = m.OffsetFromRight; IntervalSec = m.IntervalSec; Compact = m.Compact; AllTaskbars = m.AllTaskbars;
+            Alerts = m.Alerts; AlertAfterMin = m.AlertAfterMin; SnoozeUntil = m.SnoozeUntil;
+            ViewSearch = m.ViewSearch; ViewState = m.ViewState; ViewOs = m.ViewOs; ViewSort = m.ViewSort;
         }
         // "key=<number>" lines; anything else, or a value that is not a choice, is ignored (the default stays).
         public static Settings Parse(string[] lines) { return Parse(lines, DateTimeOffset.UtcNow.ToUnixTimeSeconds()); }
@@ -5214,7 +5275,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 int eq = l.IndexOf('=');
                 string vk = eq > 0 ? l.Substring(0, eq).Trim() : "", vv = eq > 0 ? l.Substring(eq + 1).Trim() : "";
-                if (vk == "view.search") { s.ViewSearch = vv.Length > 200 ? vv.Substring(0, 200) : vv; continue; }
+                if (vk == "view.search") { s.ViewSearch = Text.Head(vv, 200); continue; }
                 if (vk == "view.state") { if (vv == "working" || vv == "idle" || vv == "offline") s.ViewState = vv; continue; }
                 if (vk == "view.os") { if (vv == "windows" || vv == "linux" || vv == "macos") s.ViewOs = vv; continue; }
                 if (vk == "view.sort") { if (Array.IndexOf(MachineFilter.SortKeys, vv) >= 0) s.ViewSort = vv; continue; }
@@ -5243,7 +5304,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
         public void Save()
         {
-            try { Log.WriteAtomic(FilePath, Serialize()); } catch (Exception e) { Log.Write("settings.txt not saved: " + e.Message); }
+            string path = Path2.Length > 0 ? Path2 : FilePath;
+            if (Unread)
+            {
+                try { if (File.Exists(path)) MergeFile(Parse(Lines(Log.ReadShared(path)))); Unread = false; }
+                catch (Exception e) { Log.Write("settings.txt still not read (" + e.Message + "); not written over"); return; }
+            }
+            try { Log.WriteAtomic(path, Serialize()); } catch (Exception e) { Log.Write("settings.txt not saved: " + e.Message); }
         }
     }
 
@@ -5369,19 +5436,49 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return a;
         }
 
-        public static OfflineAlerts Load()
+        public static OfflineAlerts Load() { return Load(Path.Combine(Log.Dir, "alerts.json")); }
+        public static OfflineAlerts Load(string p)
         {
-            string p = Path.Combine(Log.Dir, "alerts.json");
             OfflineAlerts a;
             try { a = File.Exists(p) ? Parse(Log.ReadShared(p)) : new OfflineAlerts(); }
-            catch (Exception e) { Log.Write("alerts.json not read (" + e.Message + "); starting with no outages"); a = new OfflineAlerts(); }
+            catch (Exception e)
+            {
+                // There but unreadable (a backup or virus scan holding it): read again before the next save, so an outage's
+                // start and its sent alert are not written over (that would alert the same outage twice).
+                Log.Write("alerts.json not read (" + e.Message + "); starting with no outages for now, it is read again before the next save");
+                a = new OfflineAlerts(); a.Unread = true;
+            }
             a.Path2 = p;
             return a;
+        }
+
+        // True while alerts.json exists but could not be read.
+        public bool Unread;
+
+        // The file read late: a machine still offline keeps the earlier start and the alert already sent for this outage,
+        // unless the file is older than the stale gap (then its outages are not trusted, as in Observe).
+        void MergeFile(OfflineAlerts file)
+        {
+            lock (gate)
+            {
+                if (file.SeenAt <= 0 || SeenAt - file.SeenAt > StaleSeconds) return;
+                foreach (KeyValuePair<string, long> kv in file.OfflineSince)
+                {
+                    long mine;
+                    if (OfflineSince.TryGetValue(kv.Key, out mine) && kv.Value < mine) OfflineSince[kv.Key] = kv.Value;
+                }
+                foreach (string n in file.Sent) if (OfflineSince.ContainsKey(n) && !Sent.Contains(n)) Sent.Add(n);
+            }
         }
 
         void Save()
         {
             if (Path2.Length == 0) return;
+            if (Unread)
+            {
+                try { if (File.Exists(Path2)) MergeFile(Parse(Log.ReadShared(Path2))); Unread = false; }
+                catch (Exception e) { Log.Write("alerts.json still not read (" + e.Message + "); not written over"); return; }
+            }
             try { Log.WriteAtomic(Path2, Serialize()); }
             catch (Exception e) { Log.Write("could not save alerts: " + e.Message); }
         }
@@ -6562,7 +6659,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             menu.Show(Cursor.Position);
         }
 
-        const string HomeUrl = "https://github.com/Solarity-AI/machine-fleet-status-widget";
+        const string HomeUrl = "https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget";
 
         // Confirms, then runs the uninstall.ps1 that install.ps1 copied next to the exe (it stops this widget and
         // removes the scheduled task, the state and the log). Only starts the existing uninstaller.
@@ -6741,7 +6838,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
     internal static class Program
     {
         // Shown in the menu's About line; bump with each release (the CHANGELOG's newest heading).
-        public const string Version = "1.3.0";
+        public const string Version = "1.4.0";
 
         // Identifies this sign-in: the session id and when its taskbar (explorer) started, so "Close until the next
         // sign-in" lasts until a sign-out, a restart or an explorer restart.
@@ -7159,6 +7256,45 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 string stillLocked = keys();
                 lk.Save(nowH);
                 sb.Append("history file locked at start: after a save while still locked " + stillLocked + ", after the next save " + keys() + "\n");
+                // A settings.txt another program held at start keeps the owner's choices: a change made meanwhile is added to
+                // them, and nothing is written while the file still can't be read.
+                string spath = Path.Combine(hdir, "settings.txt");
+                File.WriteAllText(spath, "compact=1\r\ninterval=300\r\n");
+                Settings ls;
+                using (new FileStream(spath, FileMode.Open, FileAccess.Read, FileShare.None)) ls = Settings.Load(spath);
+                ls.Alerts = false;
+                using (new FileStream(spath, FileMode.Open, FileAccess.Read, FileShare.None)) ls.Save();
+                string sLocked = File.ReadAllText(spath).Replace("\r\n", ";");
+                ls.Save();
+                Settings sBack = Settings.Load(spath);
+                sb.Append("settings file locked at start: file while still locked '" + sLocked + "', after the next save compact " + sBack.Compact + ", interval " + sBack.IntervalSec
+                    + ", alerts " + sBack.Alerts + ", in use compact " + ls.Compact + "\n");
+                // The same for alerts.json: an outage's start and its sent alert survive, so the alert is not shown twice.
+                string alpath = Path.Combine(hdir, "alerts.json");
+                long at0 = 1765300000;
+                File.WriteAllText(alpath, "{\"offline_since\":{\"Chariot\":" + at0 + "},\"sent\":[\"Chariot\"],\"seen_at\":" + (at0 + 60) + "}");
+                List<Machine> ams = Machine.Builtin(); foreach (Machine am in ams) am.ProbeOk = am.Name == "Chariot" ? (bool?)false : true;
+                OfflineAlerts la;
+                using (new FileStream(alpath, FileMode.Open, FileAccess.Read, FileShare.None)) la = OfflineAlerts.Load(alpath);
+                List<string> toasts = new List<string>();
+                Func<string, string, bool> send = delegate(string title, string body) { toasts.Add(title); return true; };
+                using (new FileStream(alpath, FileMode.Open, FileAccess.Read, FileShare.None)) la.Round(ams, new Settings(), at0 + 120, send);
+                la.Round(ams, new Settings(), at0 + 180, send);
+                la.Round(ams, new Settings(), at0 + 800, send);
+                OfflineAlerts aBack = OfflineAlerts.Load(alpath);
+                sb.Append("alerts file locked at start: Chariot offline since the saved start " + (aBack.Since("Chariot") == at0) + ", alerts shown again " + toasts.Count + "\n");
+                // Text cut to a length keeps every emoji whole (the Task cell, the saved search, config.json messages).
+                string emo = "🚀";
+                Machine tm = new Machine(); tm.Name = "Demo"; tm.ProbeOk = true;
+                SessionInfo tsi = new SessionInfo(); tsi.HasPlan = true; tsi.Step = new string('s', 58) + emo + "tail"; tsi.Project = "demo"; tm.Sessions.Add(tsi);
+                string taskCell = "";
+                foreach (string[] c in Painter.Summary(tm).Cells) if (c[0] == "Task") taskCell = c[1];
+                string cfgErr = MachineConfig.FromText("{\"machines\":[{\"name\":\"" + new string('n', 19) + emo + "\",\"ssh\":\"demo-host\"}]}", null).Error;
+
+                Settings srch = Settings.Parse(new string[] { "view.search=" + new string('q', 199) + emo });
+                sb.Append("text cuts whole: task cell " + Text.Whole(taskCell) + " (" + taskCell.Length + " chars), config name message " + Text.Whole(cfgErr)
+                    + ", saved search " + Text.Whole(srch.ViewSearch) + " (" + srch.ViewSearch.Length + " chars), 140-char cut " + Text.Whole(Text.Cut(new string('e', 136) + emo + "rest", 140, "..."))
+                    + ", monogram '" + Text.First(emo + "Box") + "' " + Text.Whole(Text.First(emo + "Box")) + "\n");
                 // Saved files are swapped in whole: the new text replaces the old one and no .tmp is left behind.
                 string apath = Path.Combine(hdir, "atomic.txt");
                 foreach (string f in new string[] { apath, apath + ".tmp" }) if (File.Exists(f)) File.Delete(f);
