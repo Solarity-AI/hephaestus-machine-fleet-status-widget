@@ -1,3 +1,5 @@
+<p align="center"><a href="https://solarityai.com"><img src="docs/assets/solarity-ai-logo.png" alt="Solarity AI" height="44"></a></p>
+
 # Machines widget
 
 A narrow taskbar pill (Windows 11) that shows the state of your computers at a glance, and what each one is doing.
@@ -270,3 +272,11 @@ state (working, idle with problems, offline after a failed ssh, offline not chec
 the first-run pill and card, a card squeezed by a short screen, the compact pill, the card while alerts are snoozed,
 the right-click menu, the all-machines window (all and filtered) and the pill and card from a 3-machine config.json.
 It needs no network.
+
+## License
+
+Free to download and use, personally or inside your organization, under the [Solarity AI Use License](LICENSE). Selling, redistributing or publishing modified versions needs written permission from Solarity AI LLC.
+
+---
+Made by [Solarity AI](https://solarityai.com) · Always Better.
+© 2026 Solarity AI LLC. Solarity AI™ and the Solarity AI logo are trademarks of Solarity AI LLC. Free to use under the [Solarity AI Use License](LICENSE); see [TRADEMARKS.md](TRADEMARKS.md).

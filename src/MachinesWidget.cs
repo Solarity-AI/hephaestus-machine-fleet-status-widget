@@ -1,4 +1,6 @@
-﻿// Machines widget: a narrow capsule above the Windows taskbar that shows the computers listed in config.json in the
+﻿// SPDX-FileCopyrightText: 2026 Solarity AI LLC <https://solarityai.com>
+// SPDX-License-Identifier: LicenseRef-Solarity-AI-Use
+// Machines widget: a narrow capsule above the Windows taskbar that shows the computers listed in config.json in the
 // data folder (live-reloaded; with none, this PC alone) as cells, each the machine's full name over a state bar (and its
 // score for today when set up), at the System Stats widget's size, with exactly 3 states: green = working (reachable, and a Claude Code
 // transcript changed in the last 5 min or a headless `claude -p` run is going); yellow = idle (reachable, no such work);

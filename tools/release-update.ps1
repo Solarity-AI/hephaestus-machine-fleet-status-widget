@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Solarity AI LLC <https://solarityai.com>
+# SPDX-License-Identifier: LicenseRef-Solarity-AI-Use
 # The daily 00:00 release check: install.ps1 calls Register-ReleaseUpdate after a good install, which runs
 # widget-release-update.ps1 -Register (the same file in every Solarity widget repo). That adds the per-user task
 # "Machines Widget release update"; each night it installs a newer GitHub release with install.ps1 from the release zip.

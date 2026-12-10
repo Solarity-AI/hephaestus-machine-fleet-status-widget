@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Solarity AI LLC <https://solarityai.com>
+# SPDX-License-Identifier: LicenseRef-Solarity-AI-Use
 # Stops the Machines widget and removes it, its scheduled task, its state file and its log, and the daily release check.
 # Run:  powershell -ExecutionPolicy Bypass -File uninstall.ps1
 $dir = Join-Path $env:USERPROFILE '.local\state\machines-widget'

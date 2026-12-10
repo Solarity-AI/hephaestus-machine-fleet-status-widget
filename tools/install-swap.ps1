@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Solarity AI LLC <https://solarityai.com>
+# SPDX-License-Identifier: LicenseRef-Solarity-AI-Use
 # The installer's safe swap, as in the HW widget's installer: the new exe is built next to the installed one, the
 # installed one is kept as MachinesWidget.old.exe until the new one has passed its self-test and reported in, and a
 # failure puts the old one back. Dot-sourced by install.ps1; tests/run-tests.ps1 (section install) runs these

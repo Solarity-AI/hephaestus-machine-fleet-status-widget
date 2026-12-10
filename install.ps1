@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Solarity AI LLC <https://solarityai.com>
+# SPDX-License-Identifier: LicenseRef-Solarity-AI-Use
 # Builds the Machines widget with Windows' built-in C# compiler (nothing is downloaded), installs it to
 # ~\.local\state\machines-widget, and starts it now, at every sign-in and again within 5 minutes whenever it is not
 # running (a scheduled task; the widget's mutex makes an extra start a no-op). The widget's right-click menu turns

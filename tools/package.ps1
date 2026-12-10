@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Solarity AI LLC <https://solarityai.com>
+# SPDX-License-Identifier: LicenseRef-Solarity-AI-Use
+
 <#
 .SYNOPSIS
     Builds the release download in dist\ and checks that the version is the same everywhere.
