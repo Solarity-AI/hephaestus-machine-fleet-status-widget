@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 1.7.0 (2026-12-11)
+
+- The widget now checks GitHub for a newer release every hour (was once a day at 00:00) and installs it; the first check runs 1 hour after the install, and a check missed while the PC was off or asleep runs when it is back. An installed widget switches to hourly checks when its next release installs.
 - The widget is now under the Solarity AI Use License: free to download and use, personally or inside your organization (it was all rights reserved). TRADEMARKS.md covers the Solarity AI name and logo.
 
 ## 1.6.0 (2026-12-10)

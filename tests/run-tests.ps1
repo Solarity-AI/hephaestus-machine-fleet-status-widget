@@ -3,7 +3,8 @@
 # Local test: builds the widget into tests\out (ignored by git) with Windows' own C# compiler, runs its 6 test modes
 # (--test-plan, --test-levels, --test-probe, --test-ux, --test-strip, --render-sample) on the synthetic fixtures, and
 # compares with the expected results; then checks the installer's self-test gate and safe swap (tools\install-swap.ps1)
-# in a scratch folder and the release zip (tools\package.ps1). None of them touches the network.
+# in a scratch folder, the release updater's shared test (tests\widget-release-update-test.ps1) and the release zip
+# (tools\package.ps1). None of them touches the network.
 # Run:  powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1
 # One section while you work (the full run is still the check before a pull request):
 #       powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1 -Only levels
@@ -221,12 +222,12 @@ if (Test-Section 'install') {
     # A failed install names where to look: the rollback prints the log's path before it stops.
     $undo = [regex]::Match($text, '(?s)function Undo-Install.*?\n\}').Value
     Write-Result ($undo -match "widget\.log" -and $undo.IndexOf('widget.log') -lt $undo.IndexOf('throw')) 'a rolled-back install points to widget.log' ''
-    # The daily release check is turned on last, after the new version runs, and a failure there never stops it.
+    # The hourly release check is turned on last, after the new version runs, and a failure there never stops it.
     $iOld = $text.IndexOf('Remove-OldExe $exe'); $iRu = $text.IndexOf('Register-ReleaseUpdate -Updater')
     Write-Result ($iOld -gt 0 -and $iRu -gt $iOld -and $text.Substring($iRu) -notmatch 'throw|Undo-Install') 'install.ps1 turns on the release check only after a good install, and never fails on it' "(reported in $iOld, release check $iRu)"
 
     Write-Host ''
-    Write-Host 'Daily release check (widget-release-update.ps1)' -ForegroundColor Cyan
+    Write-Host 'Hourly release check (widget-release-update.ps1)' -ForegroundColor Cyan
     . (Join-Path $root 'tools\release-update.ps1')
     # Stub updaters stand in for widget-release-update.ps1: each run adds a line to tries.txt; a "locked" stub fails
     # with an IOException the first $failFor times, the way a file held right after an install does.
@@ -273,12 +274,12 @@ exit 0
             Set-Content -LiteralPath $path -Value ("param([string]`$TaskLog)`r`n`$ErrorActionPreference = 'Stop'`r`n$head`r`n$trap`r`n$Body") -Encoding ASCII
             return $path
         }
-        $okBody = "Write-Host 'OK Installed stub'`r`nWrite-Host 'OK Daily release check at 00:00 is on'`r`nWrite-Host 'INSTALLER-EXIT:0'; Stop-Transcript | Out-Null"
+        $okBody = "Write-Host 'OK Installed stub'`r`nWrite-Host 'OK Hourly release check is on'`r`nWrite-Host 'INSTALLER-EXIT:0'; Stop-Transcript | Out-Null"
         $log = Join-Path $ruDir 'install-last.log'
         $shown = & { Invoke-OutsideSandbox -Installer (New-StubInstaller 'ok' $okBody) -Log $log -NoTask -TimeoutSec 60 -PollMs 200 } 6>&1
         $code = @($shown | Where-Object { $_ -is [int] })[-1]
         $lines = @($shown | Where-Object { $_ -isnot [int] } | ForEach-Object { "$_" } | Where-Object { $_.Trim() })
-        Write-Result ($code -eq 0 -and $lines -contains 'OK Installed stub' -and $lines -contains 'OK Daily release check at 00:00 is on') 'a sandboxed install re-runs outside the sandbox, shows its output and returns 0' "(code $code, lines '$($lines -join ' / ')')"
+        Write-Result ($code -eq 0 -and $lines -contains 'OK Installed stub' -and $lines -contains 'OK Hourly release check is on') 'a sandboxed install re-runs outside the sandbox, shows its output and returns 0' "(code $code, lines '$($lines -join ' / ')')"
         Write-Result (-not ($lines | Where-Object { $_ -match 'INSTALLER-EXIT|Transcript started|PS>|^\*{10}|Windows PowerShell transcript' })) 'it shows the run''s lines without the transcript header, footer or exit marker' "(lines '$($lines -join ' / ')')"
         $shown = & { Invoke-OutsideSandbox -Installer (New-StubInstaller 'throws' "Write-Host 'building'`r`nthrow 'Build failed'") -Log $log -NoTask -TimeoutSec 60 -PollMs 200 } 6>&1
         $code = @($shown | Where-Object { $_ -is [int] })[-1]
@@ -314,6 +315,21 @@ exit 0
     Write-Result ($iUnreg -gt 0 -and $iTask -gt 0 -and $iRm -gt $iUnreg -and $iRm -gt $iTask) 'uninstall.ps1 removes the release check before the widget folder' "(unregister $iUnreg, task $iTask, remove $iRm)"
     $errs = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($un, [ref]$null, [ref]$errs)
     Write-Result ($errs.Count -eq 0) 'uninstall.ps1 parses' (($errs | ForEach-Object { $_.Message }) -join ' | ')
+    # The updater itself, with the shared test every Solarity widget runs on its copy (tests/widget-release-update-test.ps1):
+    # a fake GitHub release on disk, the hourly task it builds, install, refuse, never downgrade, unregister. No network
+    # and no Task Scheduler change. Its own process (it ends with exit); each FAIL line it prints counts as 1 failure here.
+    $wruLog = Join-Path $out 'widget-release-update-test.txt'
+    $savedModulePath = $env:PSModulePath
+    $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+    try {
+        $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+            "`"$(Join-Path $PSScriptRoot 'widget-release-update-test.ps1')`"", '-Script', "`"$(Join-Path $root 'widget-release-update.ps1')`"") `
+            -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $wruLog -RedirectStandardError "$wruLog.err"
+    } finally { $env:PSModulePath = $savedModulePath }
+    $wru = @(Get-Content -LiteralPath $wruLog -ErrorAction SilentlyContinue)
+    $wruPass = @($wru | Where-Object { $_ -match '^PASS ' }).Count
+    foreach ($f in @($wru | Where-Object { $_ -match '^FAIL ' })) { Write-Result $false "widget-release-update-test.ps1: $($f.Substring(5))" "(log $wruLog)" }
+    Write-Result ($p.ExitCode -eq 0 -and $wruPass -ge 28 -and $wru -contains 'All widget-release-update checks passed') "the shared release updater test passes ($wruPass checks)" "(exit $($p.ExitCode), log $wruLog)"
 }
 
 if (Test-Section 'package') {
@@ -345,7 +361,7 @@ if (Test-Section 'package') {
         $notesPath = Join-Path $dist 'release-notes.md'
         $notes = $(if (Test-Path -LiteralPath $notesPath) { [IO.File]::ReadAllText($notesPath) } else { '' })
         Write-Result ($notes -match 'Get-FileHash' -and $notes -notmatch '(?m)^## ') 'release-notes.md holds 1 version and the checksum step' ''
-        # The real updater, on the unzipped release as the nightly run sees it: -Register (as install.ps1 runs it)
+        # The real updater, on the unzipped release as the hourly run sees it: -Register (as install.ps1 runs it)
         # records the widget's version, which must be Program.Version (the release tag), and -Unregister removes it.
         # No Task Scheduler change and no network: SOLARITY_WIDGET_UPDATE_NO_TASK and a scratch home.
         $unz = Join-Path $out 'dist-unzipped'
@@ -364,7 +380,7 @@ if (Test-Section 'package') {
             $cfg = $(if (Test-Path $cfgPath) { Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null })
             Write-Result ($r.Ok -and $cfg -and $cfg.repo -eq 'Solarity-AI/hephaestus-machine-fleet-status-widget' -and $cfg.asset -eq 'machines-widget.zip' -and $cfg.installer -eq 'install.ps1' -and (Test-Path (Join-Path $unz $cfg.installer))) 'the zipped updater registers this repo, its zip and an installer the zip holds' "(ok $($r.Ok), why '$($r.Why)', config $($cfg | ConvertTo-Json -Compress))"
             Write-Result ($cfg -and $cfg.version -eq $progVer) "the version the updater reads from the release is Program.Version ($progVer)" "(got '$($cfg.version)')"
-            Write-Result (Test-Path (Join-Path $ruHome 'machines-widget\widget-release-update.ps1')) 'the updater keeps its own copy for the nightly task' ''
+            Write-Result (Test-Path (Join-Path $ruHome 'machines-widget\widget-release-update.ps1')) 'the updater keeps its own copy for the hourly task' ''
             $null = & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $unz 'widget-release-update.ps1') -Unregister -Widget 'Machines Widget' 2>&1
             Write-Result ($LASTEXITCODE -eq 0 -and -not (Test-Path (Join-Path $ruHome 'machines-widget'))) 'the updater -Unregister (run by uninstall.ps1) removes it' "(exit $LASTEXITCODE)"
         } finally { $env:SOLARITY_WIDGET_UPDATE_HOME, $env:SOLARITY_WIDGET_UPDATE_NO_TASK, $env:PSModulePath = $saved }

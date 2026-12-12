@@ -215,11 +215,11 @@ An update is safe: the new build is made next to the installed one and must pass
 kept as `MachinesWidget.old.exe` until the new one starts and reports in within 90 s; if it does not, the previous
 version is put back and restarted.
 
-Release updates: after a good install, the installer turns on a daily check at 00:00 (the per-user task "Machines
-Widget release update", run by `widget-release-update.ps1`, the same file in every Solarity widget). It asks GitHub for
-this repo's latest release and, only when it is newer than the installed version, downloads `machines-widget.zip`,
-checks it against `SHA256SUMS.txt` and runs its `install.ps1`, which keeps your settings. A PC that was off or asleep
-at 00:00 checks at the next sign-in or wake. Log: `%LOCALAPPDATA%\Solarity\widget-updates\machines-widget\update.log`.
+Release updates: after a good install, the installer turns on an hourly check, the first 1 hour after the install
+(the per-user task "Machines Widget release update", run by `widget-release-update.ps1`, the same file in every Solarity
+widget). It asks GitHub for this repo's latest release and, only when it is newer than the installed version, downloads
+`machines-widget.zip`, checks it against `SHA256SUMS.txt` and runs its `install.ps1`, which keeps your settings. A check
+missed while the PC was off or asleep runs at the next sign-in or wake. Log: `%LOCALAPPDATA%\Solarity\widget-updates\machines-widget\update.log`.
 The uninstaller turns it off. Run from an app sandbox (such as the Claude desktop app's shell), the installer re-runs itself once through a
 temporary per-user scheduled task outside the sandbox, shows that run's output and removes the task, so the check is
 turned on there too.

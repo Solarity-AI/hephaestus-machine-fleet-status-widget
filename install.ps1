@@ -7,8 +7,9 @@
 # An update is safe: the new exe is built next to the installed one and must pass its self-test (--selftest) before
 # it replaces it; the installed exe is kept as MachinesWidget.old.exe until the new one runs and reports in, and is
 # put back and restarted when it does not (tools/install-swap.ps1).
-# Last, it turns on the daily 00:00 release check (widget-release-update.ps1, task "Machines Widget release update"),
-# which installs a newer GitHub release the same way; a failure there is a note, never a failed install.
+# Last, it turns on the hourly release check (widget-release-update.ps1, task "Machines Widget release update", every
+# hour from 1 hour after this install), which installs a newer GitHub release the same way; a failure there is a note,
+# never a failed install.
 # From an app sandbox (the Claude desktop app's shell) it re-runs itself once through a temporary per-user scheduled
 # task outside the sandbox (Invoke-OutsideSandbox), shows that run's output and removes the task (#161).
 # Run:  powershell -ExecutionPolicy Bypass -File install.ps1
@@ -38,7 +39,7 @@ $report = Join-Path $dir 'selftest.txt'
 . (Join-Path $PSScriptRoot 'tools\release-update.ps1')
 New-Item -ItemType Directory -Force $dir | Out-Null
 
-# Inside an app sandbox the daily release check cannot be registered (#161): run the whole install outside it instead.
+# Inside an app sandbox the hourly release check cannot be registered (#161): run the whole install outside it instead.
 # When that run never starts (-1), install here as before, without the release check.
 $sandboxed = $false
 if (-not $TaskLog -and (Test-AppDataRedirected)) {
@@ -46,7 +47,7 @@ if (-not $TaskLog -and (Test-AppDataRedirected)) {
     $outside = Invoke-OutsideSandbox -Installer $PSCommandPath -Log (Join-Path $dir 'install-last.log')
     if ($outside -ge 0) { exit $outside }
     $sandboxed = $true
-    Write-Step '!' 'Installing from this shell instead; the daily release check stays off.' 'Yellow'
+    Write-Step '!' 'Installing from this shell instead; the hourly release check stays off.' 'Yellow'
 }
 
 # Stop a running copy so the exe can be replaced; a reinstall also ends "Close until the next sign-in".
@@ -139,13 +140,13 @@ Write-Step 'OK' 'The widget is running; its first check takes up to 30 seconds' 
 Write-Host "   State: $(Join-Path $dir 'status.json')"
 Write-Host "   Log:   $(Join-Path $dir 'widget.log')"
 
-# 4. The daily 00:00 release check, only after a good install. A failure is a note: the widget is installed.
+# 4. The hourly release check, only after a good install. A failure is a note: the widget is installed.
 # From an app sandbox this runs in the Task Scheduler re-run above, outside it.
 if ($sandboxed) {
-    Write-Step '!' 'Daily release check not turned on: this shell runs inside an app sandbox. Run Install Machines Widget.cmd from Explorer once to turn it on.' 'Yellow'
+    Write-Step '!' 'Hourly release check not turned on: this shell runs inside an app sandbox. Run Install Machines Widget.cmd from Explorer once to turn it on.' 'Yellow'
 } else {
     $ru = Register-ReleaseUpdate -Updater $updater -SourceDir $PSScriptRoot
-    if ($ru.Ok) { Write-Step 'OK' "Daily release check at 00:00 is on (task '$ReleaseUpdateTask')" 'Green' }
-    else { Write-Step '!' ('Daily release check not turned on (exit {0}, {1} tries): {2}' -f $ru.Code, $ru.Tries, $ru.Why) 'Yellow' }
+    if ($ru.Ok) { Write-Step 'OK' "Hourly release check is on, the first in 1 hour (task '$ReleaseUpdateTask')" 'Green' }
+    else { Write-Step '!' ('Hourly release check not turned on (exit {0}, {1} tries): {2}' -f $ru.Code, $ru.Tries, $ru.Why) 'Yellow' }
 }
 if ($TaskLog) { Write-Host 'INSTALLER-EXIT:0'; try { Stop-Transcript | Out-Null } catch { } }
