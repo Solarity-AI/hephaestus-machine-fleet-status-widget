@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Solarity AI LLC <https://solarityai.com>
 # SPDX-License-Identifier: LicenseRef-Solarity-AI-Use
-# The daily 00:00 release check: install.ps1 calls Register-ReleaseUpdate after a good install, which runs
+# The hourly release check: install.ps1 calls Register-ReleaseUpdate after a good install, which runs
 # widget-release-update.ps1 -Register (the same file in every Solarity widget repo). That adds the per-user task
-# "Machines Widget release update"; each night it installs a newer GitHub release with install.ps1 from the release zip.
+# "Machines Widget release update"; every hour, from 1 hour after the install, it installs a newer GitHub release with
+# install.ps1 from the release zip (a missed check runs when the PC is back).
 # A failure is a note, never a failed install. Dot-sourced by install.ps1; tests/run-tests.ps1 (section install) runs
 # it against stub updaters and a scratch folder (SOLARITY_WIDGET_UPDATE_HOME, SOLARITY_WIDGET_UPDATE_NO_TASK=1).
 # Inside an app sandbox (Test-AppDataRedirected) install.ps1 re-runs itself once outside it with Invoke-OutsideSandbox,
@@ -12,7 +13,7 @@ $ReleaseUpdateWidget = 'Machines Widget'
 $ReleaseUpdateTask = "$ReleaseUpdateWidget release update"
 
 # True when this process sees a private, app-redirected %LOCALAPPDATA% (run from inside an MSIX app such as the Claude
-# desktop app): the updater's copy would land in the app's private folder, where the nightly task cannot find it.
+# desktop app): the updater's copy would land in the app's private folder, where the hourly task cannot find it.
 function Test-AppDataRedirected {
     $name = '.machines-widget-probe-' + [Guid]::NewGuid().ToString('N')
     $probe = Join-Path $env:LOCALAPPDATA $name

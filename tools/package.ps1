@@ -6,7 +6,7 @@
     Builds the release download in dist\ and checks that the version is the same everywhere.
 .DESCRIPTION
     dist\machines-widget.zip    the widget's source, its installer and uninstaller, "Install Machines Widget.cmd",
-                                the daily release updater (widget-release-update.ps1),
+                                the hourly release updater (widget-release-update.ps1),
                                 the README, CHANGELOG and LICENSE (the installer builds the exe on the PC itself)
     dist\SHA256SUMS.txt         the zip's checksum
     dist\release-notes.md       this version's section of CHANGELOG.md

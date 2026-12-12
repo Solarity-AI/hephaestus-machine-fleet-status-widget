@@ -43,8 +43,10 @@ What it shows and why is in [README.md](README.md).
   the `agents` section, which checks that this file's class map, section list and paths match the code and that
   `.claude/settings.json` keeps its guard rules.
 - `--selftest <report>`: the offline checks `install.ps1` runs on a new build before it replaces the installed one.
-- `widget-release-update.ps1`: the daily 00:00 release updater, shared byte for byte with every Solarity widget
-  (the copy in `Solarity-AI/system-stats-widget` `windows/`); never edit it here. `tools/release-update.ps1` holds
+- `widget-release-update.ps1`: the hourly release updater (its task runs every hour from 1 hour after the install),
+  shared byte for byte with every Solarity widget (the copy in `Solarity-AI/system-stats-widget` `windows/`); never
+  edit it here. `tests/widget-release-update-test.ps1` is its shared test (no network, no Task Scheduler change), run
+  by the `install` section. `tools/release-update.ps1` holds
   the installer's call to it (`Register-ReleaseUpdate`, 3 tries on a locked file) and `Invoke-OutsideSandbox`
   (from an app sandbox, `install.ps1 -TaskLog` re-runs once through a temporary scheduled task); `uninstall.ps1` runs its `-Unregister`.
 - `tools/package.ps1`: builds `dist/machines-widget.zip`, `SHA256SUMS.txt` and `release-notes.md` (dist/ is ignored).
