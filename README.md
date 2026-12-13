@@ -2,6 +2,10 @@
 
 # Machines widget
 
+<!-- solarity-loc:start -->
+![~8,900 lines of code](.github/badges/lines-of-code.svg)
+<!-- solarity-loc:end -->
+
 A narrow taskbar pill (Windows 11) that shows the state of your computers at a glance, and what each one is doing.
 Click a machine on it for a card with that machine's details. The machines come from your own `config.json`: nothing
 about a real machine is built in.
