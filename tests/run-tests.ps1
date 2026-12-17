@@ -335,6 +335,12 @@ exit 0
 if (Test-Section 'package') {
     Write-Host ''
     Write-Host 'Release zip' -ForegroundColor Cyan
+    # A version bump merge and a v<x.y.z> tag push start 2 Release runs: they share 1 concurrency group (no ref in it)
+    # and the publish step accepts a release the other run already made, so the slower run skips instead of failing (same race as Solarity-AI/system-stats-widget#546).
+    $relYml = [IO.File]::ReadAllText((Join-Path $root '.github\workflows\release.yml'))
+    $relGroup = [regex]::Match($relYml, '(?m)^concurrency:\s*\r?\n\s+group:\s*(.+?)\s*$').Groups[1].Value
+    Write-Result (($relGroup.Length -gt 0) -and ($relGroup -notmatch 'github\.(ref|ref_name|sha|run_id)')) 'release.yml has 1 concurrency group for main and tags' "(group '$relGroup')"
+    Write-Result ($relYml -match '(?s)gh release create .*?gh release view \$tag') 'release.yml publish step accepts a release another run already made' ''
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $dist = Join-Path $out 'dist'
     $log = Join-Path $out 'package.txt'
