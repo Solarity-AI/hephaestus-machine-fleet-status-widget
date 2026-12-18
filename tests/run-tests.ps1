@@ -347,6 +347,19 @@ if (Test-Section 'package') {
     $relGroup = [regex]::Match($relYml, '(?m)^concurrency:\s*\r?\n\s+group:\s*(.+?)\s*$').Groups[1].Value
     Write-Result (($relGroup.Length -gt 0) -and ($relGroup -notmatch 'github\.(ref|ref_name|sha|run_id)')) 'release.yml has 1 concurrency group for main and tags' "(group '$relGroup')"
     Write-Result ($relYml -match '(?s)gh release create .*?gh release view \$tag') 'release.yml publish step accepts a release another run already made' ''
+    # This repo is public: a pull request runs an outside contributor's code, so a workflow that pull requests trigger
+    # runs on a GitHub-hosted image, never on a self-hosted runner (an owner machine), and its checkout leaves no job
+    # token in .git/config. The release runs only on pushes to main and tags.
+    foreach ($wf in @(Get-ChildItem -LiteralPath (Join-Path $root '.github\workflows') -Filter '*.yml')) {
+        $wfYml = [IO.File]::ReadAllText($wf.FullName)
+        $wfOn = [regex]::Match($wfYml, '(?ms)^on:(.*?)(?=^\S|\z)').Groups[1].Value
+        if ($wfOn -notmatch 'pull_request') { continue }
+        $selfHosted = @([regex]::Matches($wfYml, '(?m)^\s*runs-on:.*self-hosted.*$') | ForEach-Object { $_.Value.Trim() })
+        Write-Result ($selfHosted.Count -eq 0) "$($wf.Name) (pull requests) runs on a GitHub-hosted image, never a self-hosted runner" "(found: $($selfHosted -join ' | '))"
+        $checkouts = [regex]::Matches($wfYml, '(?m)^\s*-?\s*uses:\s*actions/checkout@').Count
+        $noPersist = [regex]::Matches($wfYml, '(?m)^\s*persist-credentials:\s*false\s*$').Count
+        Write-Result ($checkouts -ge 1 -and $noPersist -ge $checkouts) "$($wf.Name) (pull requests) checks out without keeping the job token" "($checkouts checkouts, $noPersist with persist-credentials: false)"
+    }
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $dist = Join-Path $out 'dist'
     $log = Join-Path $out 'package.txt'
