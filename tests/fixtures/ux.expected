@@ -1,3 +1,4 @@
+pill font: {{Segoe UI Variable Display|Segoe UI}}
 ## focus Kronos
 title | Machines | 1 working · 3 idle · 1 offline · 6 sessions running
 head | Atlas | working
@@ -146,8 +147,8 @@ alerts:
   handed to Windows: 3 machines are offline | Forge, Iris and Nyx have not answered over ssh for a while. Click to open Olympus Machines.
 toast xml: <toast activationType="protocol" launch="https://example.com/?a=1&amp;b=2"><visual><binding template="ToastGeneric"><text>A &amp; B &lt;x&gt;</text><text>It&apos;s &quot;down&quot;</text><text placement="attribution">Machines widget</text></binding></visual></toast>
 toast script: apostrophe escaped True, app id True, exit codes True
-compact pill at 1: width 96 of 226, matches drawn True, cell edges between dots True, cells AT FG NY
-compact pill at 1.25: width 120 of 283, matches drawn True, cell edges between dots True, cells AT FG NY
+compact pill at 1: width 96 of {{226|225}}, matches drawn True, cell edges between dots True, cells AT FG NY
+compact pill at 1.25: width 120 of {{283|281}}, matches drawn True, cell edges between dots True, cells AT FG NY
 card notice: Alerts snoozed until today hh:mm / then button
 footers: every 60 s / every 2 min / every 10 min; labels 1 minute, 2 minutes, 5 minutes, 10 minutes
 work parse: ok True, runs 1, run 2026-11-23-01-07-0708 running 26/32 left 1 h 20 min, next task 27 "Add the export test", headless 70.2;62.1, containers 2, prompt Fix the login bug, key [hidden]
@@ -264,8 +265,8 @@ text | Claude Code: signed in · no active session · 1 process
 text | GitHub CLI (gh): signed in
 foot | Updated hh:mm · every 60 s while this view is open · scroll for more
 cells: AT AT FG NY NY
-pill layout at 1: 226x34 px, width matches drawn pill yes, cell edges between names yes, HW height and padding yes, cell widths (DIP) 43 47 31 52 36
-pill layout at 1.25: 283x43 px, width matches drawn pill yes, cell edges between names yes, HW height and padding yes, cell widths (DIP) 43 47 31 52 36
+pill layout at 1: {{226|225}}x34 px, width matches drawn pill yes, cell edges between names yes, HW height and padding yes, cell widths (DIP) 43 47 31 52 36
+pill layout at 1.25: {{283|281}}x43 px, width matches drawn pill yes, cell edges between names yes, HW height and padding yes, cell widths (DIP) 43 47 31 52 36
 config default: DEMO-PC/DE/local/-/Windows/0
 config Edit config creates: DEMO-PC/DE/local/-//0
 config 3 machines: Atlas/AT/local/-/Windows 11 Home/0, Talos/TA/unix/typhon-lan/Ubuntu 22.04/2, Build box/BU/unix/builder@build-1.test/Ubuntu 24.04/1
@@ -294,8 +295,8 @@ config refused: config.json: the name "A name that is far t…" is longer than 2
 config refused: config.json: "machines" lists 9; the pill has room for 8 (still using the last good config) | kept 3
 config example: parses to the sample fleet
 config local kind drops the ssh alias: Kronos/KR/local/-//0
-pill with 3 machines: codes KR NO N2, width 181 (compact 64), height 34, cells 3, last cell Node 2
-pill with 8 machines: codes KR NO N2 N3 N4 N5 N6 N7, width 460 (compact 144), height 34, cells 8, last cell Node 7
+pill with 3 machines: codes KR NO N2, width {{181|184}} (compact 64), height 34, cells 3, last cell Node 2
+pill with 8 machines: codes KR NO N2 N3 N4 N5 N6 N7, width {{460|466}} (compact 144), height 34, cells 8, last cell Node 7
 history rows: Forge 168 (a level change or every 5 min), Atlas 168, Nyx none (never checked), Selene none (late checks)
 history Forge days (UTC): - - - - - - - - - - - - 84.7 - 100 | total 88.1
 history Forge days (UTC-6): - - - - - - - - - - - - 84.7 - 100

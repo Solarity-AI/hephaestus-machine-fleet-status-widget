@@ -1,6 +1,7 @@
-# name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|late|-; gh; claude; disk %; mem %; macfree %|-; battery %|-; onAc; sessions (count changed 1 min ago, or @minutes for one older session); busy runners; claude -p runs|- => expected
-# green = working (reachable + fresh transcript or a claude -p run), yellow = idle (reachable), red = offline (not reachable)
+# name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|late|partial|-; gh; claude; disk %; mem %; macfree %|-; battery %|-; onAc; sessions (count changed 1 min ago, or @minutes for one older session); busy runners; claude -p runs|- => expected
+# green = working (reachable + fresh transcript or a claude -p run), yellow = reachable (idle or activity unknown), red = offline (not reachable)
 idle;            unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0 => yellow
+slow-scan;       win;   Windows 11 Pro;  none;    partial; -; -;   50; 40; -;  -;  -;     0;   0; - => yellow
 busy-session;    unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     2;   0; 0 => green
 headless-only;   win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 1 => green
 headless-unix;   unix;  macOS (M4);      1;       ok;   0;  true;  50; 99; 75; -;  -;     0;   0; 2 => green

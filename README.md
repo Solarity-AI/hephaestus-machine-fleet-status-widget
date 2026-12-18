@@ -25,13 +25,14 @@ as its name or score. Without scores the name takes the value row.
 
 ## Colours
 
-Each machine has exactly 3 states. The shape repeats the colour, so the state reads even where the colour is hard to
-see: working is solid with a soft glow, idle is solid, offline is dashed (and its name is dimmed).
+Each machine uses 1 of 3 colours. Working has a solid mark with a soft glow. Idle and activity unknown have a solid
+mark. Offline has a dashed mark and a dimmed name.
 
 | Colour | State | Meaning |
 | --- | --- | --- |
 | green | working | reachable, and Claude Code is doing work there: a session transcript (or one of its subagents') under `~/.claude/projects` changed in the last 5 min, or a headless `claude -p` / `claude --print` run (work-hours and other scripted runs) is going |
 | yellow | idle | reachable, with no such work |
+| yellow | activity unknown | ssh replied during this check, but the session scan timed out. A complete process-count line or a successful parallel Windows check confirms reachability. Incomplete session and sign-in results are discarded. |
 | red | offline | ssh fails, the check did not answer within the 45 s round, or it has not been checked yet |
 
 The `local` machine is this PC, so it is never red. The desktop app's own Claude Code processes run without `-p`, so an open but
@@ -242,7 +243,7 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\uninstall.ps1"
 
 | File | What |
 | --- | --- |
-| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state, problems, hardware, sessions (with each one's masked `lastPrompt`), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) and `claudeUsage` (5-hour and weekly limits, reset times, account, sync time) (no secrets) |
+| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle, activity unknown or offline), `activityUnknown`, state, problems, hardware, sessions (with each one's masked `lastPrompt`), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) and `claudeUsage` (5-hour and weekly limits, reset times, account, sync time) (no secrets) |
 | `%USERPROFILE%\.local\state\machines-widget\usage.json` | the last Claude Code usage reading per machine, so a restarted widget shows it at once |
 | `%USERPROFILE%\.local\state\machines-widget\widget.log` | one line per refresh (changes in full, otherwise "unchanged"), plus a "slow round" line with each part's start and duration when a round takes over 15 s; rotates to `widget.log.1` at 512 KB |
 | `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position, the refresh interval, compact pill, every taskbar, alerts on or off, the alert time and the snooze end |
