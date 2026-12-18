@@ -354,7 +354,8 @@ if (Test-Section 'package') {
         $wfYml = [IO.File]::ReadAllText($wf.FullName)
         $wfOn = [regex]::Match($wfYml, '(?ms)^on:(.*?)(?=^\S|\z)').Groups[1].Value
         if ($wfOn -notmatch 'pull_request') { continue }
-        $selfHosted = @([regex]::Matches($wfYml, '(?m)^\s*runs-on:.*self-hosted.*$') | ForEach-Object { $_.Value.Trim() })
+        # runs-on on 1 line, as a [list] or as a block list (runs-on: then - self-hosted lines)
+        $selfHosted = @([regex]::Matches($wfYml, '(?m)^([ \t]*)runs-on:(.*(?:\r?\n\1[ \t]+-.*)*)') | Where-Object { $_.Groups[2].Value -match 'self-hosted' } | ForEach-Object { ($_.Value -replace '\s+', ' ').Trim() })
         Write-Result ($selfHosted.Count -eq 0) "$($wf.Name) (pull requests) runs on a GitHub-hosted image, never a self-hosted runner" "(found: $($selfHosted -join ' | '))"
         $checkouts = [regex]::Matches($wfYml, '(?m)^\s*-?\s*uses:\s*actions/checkout@').Count
         $noPersist = [regex]::Matches($wfYml, '(?m)^\s*persist-credentials:\s*false\s*$').Count
@@ -410,6 +411,14 @@ if (Test-Section 'package') {
             Write-Result ($LASTEXITCODE -eq 0 -and -not (Test-Path (Join-Path $ruHome 'machines-widget'))) 'the updater -Unregister (run by uninstall.ps1) removes it' "(exit $LASTEXITCODE)"
         } finally { $env:SOLARITY_WIDGET_UPDATE_HOME, $env:SOLARITY_WIDGET_UPDATE_NO_TASK, $env:PSModulePath = $saved }
     } else { Write-Result $false 'machines-widget.zip written' '' }
+}
+
+if (Test-Section 'ux') {
+    # Every clock time on screen goes through UsageInfo.Clock (UsageInfo.ClockZone), which the test modes fix to US
+    # Central: a ToLocalTime() formatted for display would make the expected output depend on the machine's zone.
+    $srcText = [IO.File]::ReadAllText((Join-Path $root 'src\MachinesWidget.cs'))
+    $localShown = @([regex]::Matches($srcText, 'ToLocalTime\(\)\s*\.\s*(DateTime|ToString|Hour)'))
+    Write-Result ($localShown.Count -eq 0) 'clock times on screen use UsageInfo.Clock, never ToLocalTime()' "($($localShown.Count) found)"
 }
 
 if (Test-Section 'agents') {
