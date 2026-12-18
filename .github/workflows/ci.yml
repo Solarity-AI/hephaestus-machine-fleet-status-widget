@@ -28,6 +28,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # The test fixtures (tests/fixtures/ux.expected) print local clock times written in US Central time, the zone of
+      # every machine this repo was tested on; the hosted image runs in UTC, so set Central first.
+      - name: Central time zone (the fixtures' zone)
+        shell: cmd
+        run: tzutil /s "Central Standard Time"
       - name: Verify (build and offline tests)
         # cmd, not powershell: -ExecutionPolicy Bypass on the command line works under any machine policy (a runner
         # service account's Restricted policy refuses the temp .ps1 a powershell step is wrapped in).
