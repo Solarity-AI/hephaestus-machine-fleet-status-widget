@@ -90,6 +90,8 @@ What it shows and why is in [README.md](README.md).
   call Olympus with the owner's token. Agents never run them (`.claude/settings.json` denies them); `--render-sample`
   is the offline one.
 - No keyboard shortcuts anywhere.
+- Clock times on screen go through `UsageInfo.Clock` (this PC's zone live; US Central in the test modes, the zone the
+  fixtures were written in), never `ToLocalTime()`, so the tests pass on a machine in any zone. The `ux` section checks it.
 - Data pages: a page whose list or table can grow past about 20 items ships with every data operation that fits its data: search, filters, sorting, grouping, paging or "show more", a count ("12 of 340"), bulk actions and filter state kept in the address; check this whenever such a page is built or changed.
 
 ## Shipping

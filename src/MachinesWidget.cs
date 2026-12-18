@@ -542,6 +542,10 @@ namespace MachinesWidget
         // The reset time comes in the machine's own zone; this PC's zone (HomeZone) is dropped, any other zone is kept.
         // Main sets HomeZone from Windows' zone at the widget's start; the test modes set a fixed one.
         public static Regex HomeZone;
+        // The zone every clock time on screen is shown in: this PC's zone in the widget and the live modes; the test modes
+        // set US Central (the zone tests/fixtures were written in), so their output is the same on every machine.
+        public static TimeZoneInfo ClockZone = TimeZoneInfo.Local;
+        public static DateTime Clock(DateTimeOffset t) { return TimeZoneInfo.ConvertTime(t, ClockZone).DateTime; }
         static readonly Dictionary<string, string> Zones = new Dictionary<string, string> {
             { "Eastern Standard Time", "America/(?:New_York|Detroit|Toronto|Indiana/Indianapolis|Kentucky/Louisville)|US/Eastern|EST5EDT" },
             { "Central Standard Time", "America/(?:Chicago|Winnipeg|North_Dakota/[^)]*|Indiana/(?:Knox|Tell_City)|Menominee)|US/Central|CST6CDT" },
@@ -649,7 +653,7 @@ namespace MachinesWidget
         public string Synced(DateTimeOffset now)
         {
             if (!ReadAt.HasValue) return "never synced";
-            DateTime t = ReadAt.Value.ToLocalTime().DateTime;
+            DateTime t = Clock(ReadAt.Value);
             return "synced " + t.ToString("h:mm", CultureInfo.InvariantCulture) + (t.Hour < 12 ? "am" : "pm") + " · " + Rules.Ago(Math.Max(0, (now - ReadAt.Value).TotalMinutes));
         }
 
@@ -672,7 +676,7 @@ namespace MachinesWidget
         static string Reset(double? unix)
         {
             if (!unix.HasValue) return "";
-            DateTime t = DateTimeOffset.FromUnixTimeMilliseconds((long)(unix.Value * 1000)).ToLocalTime().DateTime;
+            DateTime t = Clock(DateTimeOffset.FromUnixTimeMilliseconds((long)(unix.Value * 1000)));
             return t.ToString("MMM d, h:mm", CultureInfo.InvariantCulture) + (t.Hour < 12 ? "am" : "pm");
         }
 
@@ -3865,7 +3869,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (!string.IsNullOrEmpty(notice)) { Row nr = new Row("text", notice, ""); nr.Muted = true; rows.Add(nr); }
             rows.Add(new Row("button", DetailsLabel, "all work on every machine"));
             double age = (now - s.At).TotalMinutes;
-            string foot = (checking ? "Checking now… · last update " : "Updated ") + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
+            string foot = (checking ? "Checking now… · last update " : "Updated ") + UsageInfo.Clock(s.At).ToString("HH:mm", CultureInfo.InvariantCulture)
                 + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · " + Collector.EveryText(Collector.IntervalSec) + " · sign-in every 10 min"
                 + (focus >= 0 ? " · point at a machine" : "") + " · click the pill again to close · right-click for the menu";
             rows.Add(new Row("foot", foot, ""));
@@ -4155,7 +4159,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer") + "): hardware may be out of date", ""); a.Level = "yellow"; rows.Add(a); }
             if (s.ConfigError.Length > 0) { Row a = new Row("alert", s.ConfigError, ""); a.Level = "yellow"; rows.Add(a); }
             double age = (now - s.At).TotalMinutes;
-            rows.Add(new Row("foot", (checking ? "Checking now… · last update " : "Updated ") + s.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
+            rows.Add(new Row("foot", (checking ? "Checking now… · last update " : "Updated ") + UsageInfo.Clock(s.At).ToString("HH:mm", CultureInfo.InvariantCulture)
                 + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · " + Collector.EveryText(Collector.IntervalSec) + " while this view is open · scroll for more", ""));
             return rows;
         }
@@ -8450,7 +8454,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             // output never depends on this PC's config.json, name or zone. The widget and the live modes read the real ones.
             bool live = args.Length == 0 || args[0] == "--replace" || args[0] == "--render" || args[0] == "--render-focus" || args[0] == "--render-details";
             if (live) UsageInfo.HomeZone = UsageInfo.ZoneFor(TimeZoneInfo.Local.Id);
-            else { MachineConfig.HostName = "DEMO-PC"; MachineConfig.Current = SampleConfig(); UsageInfo.HomeZone = UsageInfo.ZoneFor("Eastern Standard Time"); }
+            else { MachineConfig.HostName = "DEMO-PC"; MachineConfig.Current = SampleConfig(); UsageInfo.HomeZone = UsageInfo.ZoneFor("Eastern Standard Time");
+                UsageInfo.ClockZone = TimeZoneInfo.FindSystemTimeZoneById("Central Standard Time"); }
             if (args.Length == 3 && args[0] == "--test-levels") return TestLevels(args[1], args[2]);
             if (args.Length == 3 && args[0] == "--test-plan") return TestPlan(args[1], args[2]);
             if ((args.Length == 1 || args.Length == 2) && args[0] == "--save-score-token")
