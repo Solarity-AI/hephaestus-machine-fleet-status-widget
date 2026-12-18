@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A machine that replies while its session scan times out now shows “activity unknown” and avoids a false offline alert.
+
 ## 1.7.0 (2026-12-11)
 
 - The widget now checks GitHub for a newer release every hour (was once a day at 00:00) and installs it; the first check runs 1 hour after the install, and a check missed while the PC was off or asleep runs when it is back. An installed widget switches to hourly checks when its next release installs.

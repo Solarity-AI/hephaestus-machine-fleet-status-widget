@@ -3,7 +3,7 @@
 // Machines widget: a narrow capsule above the Windows taskbar that shows the computers listed in config.json in the
 // data folder (live-reloaded; with none, this PC alone) as cells, each the machine's full name over a state bar (and its
 // score for today when set up), at the System Stats widget's size, with exactly 3 states: green = working (reachable, and a Claude Code
-// transcript changed in the last 5 min or a headless `claude -p` run is going); yellow = idle (reachable, no such work);
+// transcript changed in the last 5 min or a headless `claude -p` run is going); yellow = reachable (idle or activity unknown);
 // red = offline (ssh fails, the check did not answer in time, or it has not been checked yet; this PC is never red).
 // Problems (signed out, old heartbeat, full disk) are listed in the card but do not change the colour.
 // A left click shows a card (the next click on the pill, or a click outside, closes it; hover never opens it) with each machine's state, hardware, Claude Code sessions with
@@ -699,6 +699,9 @@ namespace MachinesWidget
         public int DockerRunners, DockerRunnersUp;
         // ssh probe (or the local scan on this PC)
         public bool? ProbeOk;
+        public bool ActivityUnknown; // SSH replied, but the session scan timed out
+        public bool SessionsKnown { get { return ProbeOk == true && !ActivityUnknown; } }
+        public string UnknownReason { get { return ActivityUnknown ? "scan timed out" : "unknown while offline"; } }
         public string ProbeError = "";
         public int? ClaudeProcs;
         public int? Headless;   // running `claude -p` / `claude --print` processes (work-hours and other scripted runs)
@@ -717,7 +720,7 @@ namespace MachinesWidget
         public int CiTotal, CiOnline, CiBusy;
         public List<string> CiBusyNames = new List<string>();
         // result
-        // Level is "green" (working), "yellow" (idle) or "red" (offline); nothing else.
+        // Level is "green" (working), "yellow" (idle or activity unknown) or "red" (offline); nothing else.
         public string Level = "red", State = "offline · not checked yet";
         public List<string> Problems = new List<string>();
         // A missing or late Olympus heartbeat while ssh works: 1 small badge on the machine's head row ("no heartbeat",
@@ -1405,6 +1408,7 @@ namespace MachinesWidget
         public const double WorkingMinutes = 5;
 
         // The state in plain words, for the card, the tooltip and screen readers.
+        public static string Word(Machine m) { return m.ActivityUnknown ? "activity unknown" : Word(m.Level); }
         public static string Word(string level) { return level == "green" ? "working" : level == "yellow" ? "idle" : "offline"; }
 
         public static bool Working(Machine m)
@@ -1459,6 +1463,7 @@ namespace MachinesWidget
 
             // A missing or late heartbeat while the machine answers is a collector matter, not a machine problem: 1 badge.
             m.HbBadge = HbBadge(hbAge);
+            if (m.ActivityUnknown) m.Problems.Add("SSH replied, but the session scan timed out");
             if (local && m.Late) m.Problems.Add("The session scan did not finish in time");
             if (m.GhExit.HasValue && m.GhExit.Value > 0) m.Problems.Add("GitHub CLI (gh) is signed out");
             if (m.ClaudeIn == false) m.Problems.Add("Claude Code is signed out");
@@ -1474,8 +1479,8 @@ namespace MachinesWidget
 
             // The rules above compare the rounded value the card shows (Pct), so "90 %" is always full and "30 %" never low.
             // Problems are shown in the card but no longer change the colour: reachable is green or yellow only.
-            m.Level = Working(m) ? "green" : "yellow";
-            m.State = Word(m.Level) + " · " + seen;
+            m.Level = !m.ActivityUnknown && Working(m) ? "green" : "yellow";
+            m.State = Word(m) + " · " + seen;
         }
 
         // The head-row badge for a heartbeat age in minutes (null: Olympus not reached, so nothing is known).
@@ -2474,20 +2479,47 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             ProcResult r = Proc.Run(ssh, args, input, timeout);
             if (wt != null) { try { wt.Wait(30000); } catch { } }
             if (xt != null) { try { xt.Wait(20000); } catch { } }
-            if (r.TimedOut) { m.ProbeOk = false; m.ProbeError = "no answer in " + (timeout / 1000) + " s"; return; }
-            if (r.Out.IndexOf("@@END", StringComparison.Ordinal) < 0)
+            ApplyRemote(m, r, xr, wr, timeout, auth, work);
+        }
+
+        // Each result belongs to this round and host. Only a complete, successful side probe can
+        // establish reachability on its own. A banner or an echoed command is not a protocol line.
+        static bool Complete(ProcResult r, string marker)
+        {
+            return r != null && !r.Failed && !r.TimedOut && r.Exit == 0 &&
+                Regex.IsMatch(r.Out, @"(?m)^" + Regex.Escape(marker) + @"\r?\n?\z");
+        }
+
+        internal static void ApplyRemote(Machine m, ProcResult r, ProcResult xr, ProcResult wr, int timeout, bool auth, bool work)
+        {
+            bool extras = m.Kind == "win" && Complete(xr, "@@XEND");
+            bool winWork = m.Kind == "win" && work && Complete(wr, "@@WEND");
+            if (auth) { m.GhExit = null; m.ClaudeIn = null; m.AuthAt = null; }
+            if (r.TimedOut)
+            {
+                // Both scripts print a process count before walking the transcripts. A slow scan
+                // must not discard that reply or turn incomplete activity or sign-in data into a result.
+                if (r.Failed || !(extras || winWork || Regex.IsMatch(r.Out, @"(?m)^@@PROCS [0-9]{1,9}\r?\n")))
+                {
+                    m.ProbeOk = false; m.ProbeError = "no answer in " + (timeout / 1000) + " s"; return;
+                }
+                m.ProbeOk = true;
+                m.ActivityUnknown = true;
+            }
+            else if (!Complete(r, "@@END"))
             {
                 m.ProbeOk = false;
                 string why = Proc.FirstLine(r.Err);
                 m.ProbeError = why.Length > 0 ? why : "exit code " + r.Exit;
                 return;
             }
-            ParseProbe(m, r.Out, DateTimeOffset.Now);
-            if (xr != null && xr.Out.IndexOf("@@XEND", StringComparison.Ordinal) >= 0) ParseExtras(m, xr.Out);
+            else ParseProbe(m, r.Out, DateTimeOffset.Now);
+            if (extras) ParseExtras(m, xr.Out);
             if (!work) return;
             // A failed work check never marks the machine offline: the extended view says the work could not be read.
-            string wo = m.Kind == "win" ? (wr != null ? wr.Out : "") : r.Out;
-            if (wo.IndexOf("@@WEND", StringComparison.Ordinal) >= 0) m.Work = WorkInfo.Parse(wo, m.Sessions);
+            if (winWork) m.Work = WorkInfo.Parse(wr.Out, m.Sessions);
+            else if (m.Kind != "win" && !r.TimedOut && r.Out.IndexOf("@@WEND", StringComparison.Ordinal) >= 0)
+                m.Work = WorkInfo.Parse(r.Out, m.Sessions);
             else
             {
                 m.Work = new WorkInfo();
@@ -2859,13 +2891,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         work = w;
                     }
                     Dictionary<string, object> o = new Dictionary<string, object>();
-                    o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["status"] = Rules.Word(m.Level); o["state"] = m.State;
+                    o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["status"] = Rules.Word(m); o["state"] = m.State;
                     o["problems"] = m.Problems;
                     o["lastSeenAt"] = m.LastSeen.HasValue ? m.LastSeen.Value.ToString("o") : null;
                     o["cpuPercent"] = m.Cpu; o["memPercent"] = Rules.MemPercent(m);
                     List<object> disks = new List<object>(); foreach (double[] d in m.Disks) disks.Add(Math.Round(d[0] / d[1] * 100, 1));
                     o["diskPercent"] = disks; o["onAc"] = m.OnAc; o["batteryPercent"] = m.Battery;
-                    o["probeOk"] = m.ProbeOk; o["probeError"] = m.ProbeError; o["claudeProcesses"] = m.ClaudeProcs; o["headlessRuns"] = m.Headless;
+                    o["probeOk"] = m.ProbeOk; o["activityUnknown"] = m.ActivityUnknown; o["probeError"] = m.ProbeError; o["claudeProcesses"] = m.ClaudeProcs; o["headlessRuns"] = m.Headless;
                     o["sessions"] = ss;
                     o["ghSignedIn"] = m.GhExit.HasValue ? (object)(m.GhExit.Value == 0) : null; o["claudeSignedIn"] = m.ClaudeIn;
                     o["signInCheckedAt"] = m.AuthAt.HasValue ? m.AuthAt.Value.ToString("o") : null;
@@ -3356,7 +3388,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         // HW's font: Segoe UI Variable Display when installed, else Segoe UI, bold.
         static string pillFontName;
-        static string PillFontName
+        internal static string PillFontName
         {
             get
             {
@@ -3634,7 +3666,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public static string ClaudeLine(Machine m)
         {
             string signed = m.ClaudeIn == true ? "signed in" : m.ClaudeIn == false ? "signed out" : "sign-in not checked yet";
-            string act = m.ProbeOk == true ? (m.Sessions.Count == 0 ? "no active session" : N(m.Sessions.Count, "active session", "active sessions")) : "sessions unknown";
+            string act = m.SessionsKnown ? (m.Sessions.Count == 0 ? "no active session" : N(m.Sessions.Count, "active session", "active sessions")) : "sessions unknown";
             string runs = m.Headless.HasValue && m.Headless.Value > 0 ? " · " + N(m.Headless.Value, "claude -p run", "claude -p runs") : "";
             string procs = m.ClaudeProcs.HasValue ? " · " + N(m.ClaudeProcs.Value, "process", "processes") : "";
             return "Claude Code: " + signed + " · " + act + runs + procs;
@@ -3810,11 +3842,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     if (limAge.Length > 0) { Row la = new Row("text", limAge, ""); la.Muted = true; la.Icon = IcClock; la.M = m; rows.Add(la); }
                 }
                 // Every session with its plan step; cut only when the screen is too short for all of them.
-                bool known = m.ProbeOk == true;
+                bool known = m.SessionsKnown;
                 bool isRich = full && rich != null && mi < rich.Length && rich[mi];
                 // claude -p runs are sessions without a window: counted on the same line.
                 string runs = known && m.Headless.HasValue && m.Headless.Value > 0 ? " · " + N(m.Headless.Value, "claude -p run", "claude -p runs") : "";
-                { Row sh = new Row("sect", "Sessions", !known ? "unknown while offline" : (m.Sessions.Count == 0 ? (runs.Length > 0 ? "no windows" : "none in the last 15 min") : m.Sessions.Count.ToString(CultureInfo.InvariantCulture) + " active") + runs); sh.Icon = IcSessions; rows.Add(sh); }
+                { Row sh = new Row("sect", "Sessions", !known ? m.UnknownReason : (m.Sessions.Count == 0 ? (runs.Length > 0 ? "no windows" : "none in the last 15 min") : m.Sessions.Count.ToString(CultureInfo.InvariantCulture) + " active") + runs); sh.Icon = IcSessions; rows.Add(sh); }
                 for (int i = 0; i < m.Sessions.Count && i < cap; i++)
                 {
                     SessionInfo x = m.Sessions[i];
@@ -3869,18 +3901,19 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public static List<string[]> Totals(Snapshot s)
         {
             List<string[]> l = new List<string[]>();
-            int work = 0, idle = 0, off = 0, on = 0, tot = 0, sess = 0, heads = 0; bool ci = false;
+            int work = 0, idle = 0, unknown = 0, off = 0, on = 0, tot = 0, sess = 0, heads = 0; bool ci = false;
             foreach (Machine m in s.Machines)
             {
-                if (m.Level == "green") work++; else if (m.Level == "yellow") idle++; else off++;
+                if (m.ActivityUnknown) unknown++; else if (m.Level == "green") work++; else if (m.Level == "yellow") idle++; else off++;
                 if (m.CiKnown) { ci = true; on += m.CiOnline; tot += m.CiTotal; }
                 sess += m.Sessions.Count; heads += m.Headless ?? 0;
             }
             if (work > 0) l.Add(new string[] { "working", work + " working", "green" });
             if (idle > 0) l.Add(new string[] { "idle", idle + " idle", "yellow" });
+            if (unknown > 0) l.Add(new string[] { "unknown", unknown + " activity unknown", "yellow" });
             if (off > 0) l.Add(new string[] { "offline", off + " offline", "red" });
             if (ci && tot > 0) l.Add(new string[] { "runners", on + "/" + tot + " runners online", on == tot ? "green" : on == 0 ? "red" : "yellow" });
-            l.Add(new string[] { "sessions", N(sess, "session", "sessions") + " running", sess > 0 ? "green" : "muted" });
+            l.Add(new string[] { "sessions", unknown > 0 && sess == 0 ? "Sessions unknown" : N(sess, "session", "sessions") + " running", sess > 0 ? "green" : "muted" });
             if (heads > 0) l.Add(new string[] { "runs", N(heads, "claude -p run", "claude -p runs"), "green" });
             return l;
         }
@@ -3987,14 +4020,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (u != null && u.Ok) r.Cells.Add(Idle5(m) ? new string[] { "5-hour", "0%", "muted" } : new string[] { "5-hour", Pct(u.Session ?? 0), UsageInfo.Level(u.Session ?? 0) });
             string[] pc = PaceCell(m); if (pc != null) r.Cells.Add(pc);
             if (m.PoolJobs.Count > 0) r.Cells.Add(new string[] { "Job", PoolText(m), "green" });
-            else if (m.ProbeOk == true && m.Sessions.Count > 0)
+            else if (m.SessionsKnown && m.Sessions.Count > 0)
             {
                 SessionInfo x = m.Sessions[0];
                 string t = x.HasPlan && x.Step.Trim().Length > 0 ? x.Step.Trim() : x.Project;
                 t = Text.Cut(t, 60, "…");
                 r.Cells.Add(new string[] { "Task", t, x.AgeMinutes <= Rules.WorkingMinutes ? "green" : "yellow" });
             }
-            else if (m.ProbeOk == true) r.Cells.Add(new string[] { "Sessions", "none", "muted" });
+            else if (m.ProbeOk == true) r.Cells.Add(new string[] { "Sessions", m.ActivityUnknown ? "unknown" : "none", "muted" });
             KvText(r);
             return r;
         }
@@ -4061,9 +4094,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 UsageRows(rows, m, now);
 
                 // Claude Code sessions
-                bool known = m.ProbeOk == true;
+                bool known = m.SessionsKnown;
                 // Offline, sessions and runs are both unknown: 1 heading says so, not 2 (issue 162: a shorter offline tile).
-                if (!known) rows.Add(new Row("sect", "Sessions and runs", "unknown while offline"));
+                if (!known) rows.Add(new Row("sect", "Sessions and runs", m.UnknownReason));
                 else rows.Add(new Row("sect", "Claude Code sessions", m.Sessions.Count.ToString(CultureInfo.InvariantCulture)));
                 if (known && m.Sessions.Count == 0) { Row n = new Row("text", "None active in the last 15 min", ""); n.Muted = true; rows.Add(n); }
                 foreach (SessionInfo x in m.Sessions)
@@ -4942,9 +4975,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     string[] lv = new string[] { "red", "yellow", "green" };
                     foreach (string l in lv)
                     {
-                        int n = 0; foreach (Machine m in s.Machines) if (m.Level == l) n++;
+                        int n = 0; bool partial = false;
+                        foreach (Machine m in s.Machines) if (m.Level == l) { n++; partial |= m.ActivityUnknown; }
                         if (n == 0) continue;
-                        string t = n + " " + Rules.Word(l);
+                        string t = n + " " + (partial ? "reachable" : Rules.Word(l));
                         float tw = g.MeasureString(t, f).Width;
                         using (SolidBrush ib = new SolidBrush(l == "green" ? text : Palette.Ink(l, dark))) g.DrawString(t, f, ib, new RectangleF(x - tw, y, tw, rh), far);
                         x -= tw + 1 * scale;
@@ -5807,10 +5841,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             List<Machine> list = new List<Machine>();
             foreach (Machine m in ms)
             {
-                if (level.Length > 0 && m.Level != level) continue;
+                if (level.Length > 0 && (m.Level != level || m.ActivityUnknown)) continue;
                 if (!string.IsNullOrEmpty(os) && !string.Equals(OsFamily(m), os, StringComparison.OrdinalIgnoreCase)) continue;
                 StringBuilder hay = new StringBuilder();
-                hay.Append(m.Name + " " + m.Code + " " + m.Os + " " + OsFamily(m) + " " + m.State + " " + Rules.Word(m.Level) + " " + m.ProbeError + " " + string.Join(" ", m.Problems.ToArray()) + " " + string.Join(" ", m.CiBusyNames.ToArray()));
+                hay.Append(m.Name + " " + m.Code + " " + m.Os + " " + OsFamily(m) + " " + m.State + " " + Rules.Word(m) + " " + m.ProbeError + " " + string.Join(" ", m.Problems.ToArray()) + " " + string.Join(" ", m.CiBusyNames.ToArray()));
                 foreach (SessionInfo x in m.Sessions) hay.Append(" " + x.Project + " " + x.Title + " " + x.Step + " " + x.Prompt);
                 string h = hay.ToString().ToLowerInvariant();
                 bool all = true;
@@ -5855,7 +5889,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return new string[] {
                 m.Name + (m.Kind == "local" ? " (this PC)" : ""), m.State, m.Os,
                 Seen(m).HasValue ? Rules.Ago((now - Seen(m).Value).TotalMinutes) : "no heartbeat",
-                m.ProbeOk == true || m.Kind == "local" ? m.Sessions.Count.ToString(CultureInfo.InvariantCulture) : "unknown",
+                m.SessionsKnown || m.Kind == "local" ? m.Sessions.Count.ToString(CultureInfo.InvariantCulture) : "unknown",
                 m.Hb && m.Cpu.HasValue ? Rules.Pct(m.Cpu.Value) : "", disk.HasValue ? Rules.Pct(disk.Value) : "",
                 UptimeText(m), string.Join("; ", Notes(m).ToArray()) };
         }
@@ -6120,7 +6154,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             List<string> p = new List<string>();
             foreach (Machine m in shown.Machines)
-                p.Add(m.Name + " " + Rules.Word(m.Level) + (m.Score == null ? "" : ", score " + (m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "not available")));
+                p.Add(m.Name + " " + Rules.Word(m) + (m.Score == null ? "" : ", score " + (m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "not available")));
             return "Machines: " + string.Join(", ", p.ToArray());
         }
 
@@ -6978,6 +7012,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 m.ProbeOk = f[4] == "ok" ? true : f[4] == "fail" ? (bool?)false : null;
                 if (f[4] == "fail") m.ProbeError = "Connection timed out";
                 if (f[4] == "late") Rules.MarkLate(m, 45);
+                if (f[4] == "partial") { m.ProbeOk = true; m.ActivityUnknown = true; }
                 if (f[5] != "-") m.GhExit = int.Parse(f[5], CultureInfo.InvariantCulture);
                 if (f[6] != "-") m.ClaudeIn = f[6] == "true";
                 m.Disks.Add(new double[] { double.Parse(f[7], CultureInfo.InvariantCulture), 100 });
@@ -7074,6 +7109,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             he.ProbeOk = false; he.ProbeError = "Connection timed out";
             foreach (Machine m in s.Machines) Rules.Classify(m, now);
             StringBuilder sb = new StringBuilder();
+            sb.Append("pill font: " + Painter.PillFontName + "\n");
             Action<string, List<Row>> dump = delegate(string name, List<Row> rows)
             {
                 sb.Append("## " + name + "\n");
@@ -8357,6 +8393,56 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return x;
         }
 
+        // Replay the exact SSH results used by Remote without contacting a machine.
+        static string TestReachability()
+        {
+            DateTimeOffset now = DateTimeOffset.Now;
+            ProcResult extra = new ProcResult { Exit = 0, Out = "@@DOCKER none\r\n@@XEND\r\n" };
+            ProcResult work = new ProcResult { Exit = 0, Out = "@@WEND\r\n" };
+            ProcResult silent = new ProcResult { TimedOut = true };
+            foreach (string kind in new string[] { "win", "unix" })
+            {
+                string nl = kind == "win" ? "\r\n" : "\n";
+                string prefix = "@@PROCS 0" + nl + "@@HEADLESS 0" + nl + "@@AUTH gh=0 claude=true" + nl;
+                Machine m = new Machine { Kind = kind, GhExit = 0, ClaudeIn = true, AuthAt = now.AddMinutes(-20) };
+                Collector.ApplyRemote(m, new ProcResult { TimedOut = true, Out = prefix }, null, null, 20000, true, false);
+                Rules.Classify(m, now);
+                if (m.ProbeOk != true || m.Level != "yellow" || !m.State.StartsWith("activity unknown") || m.Problems.Count == 0)
+                    return kind + " partial activity";
+                if (m.AuthAt.HasValue || m.GhExit.HasValue || m.ClaudeIn.HasValue || m.Headless.HasValue)
+                    return kind + " incomplete sign-in";
+                Snapshot s = new Snapshot(); s.Machines.Add(m);
+                foreach (string[] t in Painter.Totals(s)) if (t[0] == "idle" || t[0] == "offline") return kind + " totals";
+                if (MachineFilter.Apply(s.Machines, "", "idle", "", "").Count != 0) return kind + " filter";
+                foreach (ProcResult fail in new ProcResult[] { silent, new ProcResult { TimedOut = true, Out = "bad @@PROCS 1\n@@PROCS -1\n@@PROCS 0" },
+                    new ProcResult { Exit = 255, Out = prefix, Err = "connection lost" } })
+                {
+                    m = new Machine { Kind = kind, HbKnown = true, LastSeen = now };
+                    Collector.ApplyRemote(m, fail, null, null, 10000, false, false);
+                    Rules.Classify(m, now);
+                    if (m.ProbeOk != false || m.Level != "red" || m.ProbeError.Length == 0) return kind + " offline";
+                }
+                m = new Machine { Kind = kind };
+                Collector.ApplyRemote(m, new ProcResult { Exit = 0, Out = prefix + "@@END" + nl }, null, null, 20000, true, false);
+                Rules.Classify(m, now);
+                if (m.ProbeOk != true || !m.State.StartsWith("idle") || m.GhExit != 0 || m.ClaudeIn != true) return kind + " complete";
+            }
+            Machine win = new Machine { Kind = "win" };
+            Collector.ApplyRemote(win, silent, extra, null, 10000, false, false);
+            if (win.ProbeOk != true || win.ProbeDocker != "none") return "extras reply";
+            win = new Machine { Kind = "win" };
+            Collector.ApplyRemote(win, silent, null, work, 10000, false, true);
+            if (win.ProbeOk != true || win.Work == null || !win.Work.Ok) return "work reply";
+            foreach (ProcResult bad in new ProcResult[] { new ProcResult { Exit = 0, Out = "bad @@XEND\n" },
+                new ProcResult { Exit = 255, Out = extra.Out }, new ProcResult { TimedOut = true, Out = extra.Out } })
+            {
+                win = new Machine { Kind = "win" };
+                Collector.ApplyRemote(win, silent, bad, null, 10000, false, false);
+                if (win.ProbeOk != false) return "invalid extras";
+            }
+            return "passed";
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
@@ -8389,7 +8475,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 // The ssh command lines for the Windows probe: cmd.exe on the far side refuses more than 8191 characters.
                 File.WriteAllText(args[1], "win " + Probes.WinCommand.Length + "\nwin-auth " + Probes.WinCommandAuth.Length + "\nwin-work " + Probes.WinWorkCommand.Length + "\n");
-                return 0;
+                string result = TestReachability();
+                File.AppendAllText(args[1], "reachability " + result + "\n");
+                return result == "passed" ? 0 : 1;
             }
 
             try

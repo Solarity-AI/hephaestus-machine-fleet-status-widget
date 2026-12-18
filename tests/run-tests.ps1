@@ -66,11 +66,13 @@ if (Test-Section 'levels') {
 
 if (Test-Section 'probe') {
     Write-Host ''
-    Write-Host 'Windows probe size' -ForegroundColor Cyan
+    Write-Host 'SSH reachability and Windows probe size' -ForegroundColor Cyan
     $res = Join-Path $out 'probe.txt'
     $p = Start-Process -FilePath $exe -ArgumentList @('--test-probe', "`"$res`"") -Wait -PassThru -WindowStyle Hidden
     $lens = if (Test-Path $res) { @(Get-Content $res -Encoding UTF8 | Where-Object { $_ -match '^\S+ \d+$' }) } else { @() }
-    Write-Result ($p.ExitCode -eq 0 -and $lens.Count -eq 3) 'probe lengths written' "(got $($lens.Count) lines)"
+    Write-Result ($lens.Count -eq 3) 'probe lengths written' "(got $($lens.Count) lines)"
+    $reach = if (Test-Path $res) { Get-Content $res -Encoding UTF8 | Where-Object { $_ -like 'reachability *' } }
+    Write-Result ($p.ExitCode -eq 0 -and $reach -eq 'reachability passed') 'SSH replies survive a slow session scan' "$reach"
     # The remote cmd.exe allows 8191 characters, including its own `cmd.exe /c "..."` around the command.
     foreach ($l in $lens) { $kv = $l -split ' '; Write-Result ([int]$kv[1] -le 8000) "$($kv[0]) command $($kv[1]) characters <= 8000" '' }
 }
@@ -82,6 +84,10 @@ if (Test-Section 'ux') {
     $p = Start-Process -FilePath $exe -ArgumentList @('--test-ux', "`"$res`"") -Wait -PassThru -WindowStyle Hidden
     $want = (Get-Content (Join-Path $fx 'ux.expected') -Encoding UTF8) -join "`n"
     $got = if (Test-Path $res) { (Get-Content $res -Encoding UTF8) -join "`n" } else { '(no output)' }
+    # The fixture gives exact {{Variable Display|Segoe UI}} values. Select 1 column for
+    # the entire snapshot using the font the widget actually chose for its pill.
+    $column = if ($got.StartsWith("pill font: Segoe UI`n")) { '$2' } else { '$1' }
+    $want = $want -creplace '\{\{([^|}\n]+)\|([^|}\n]+)\}\}', $column
     Write-Result ($p.ExitCode -eq 0 -and $got -eq $want) 'focused card rows, footer, menu and pill cells match ux.expected' ("`n    diff: " + ((Compare-Object ($want -split "`n") ($got -split "`n") | ForEach-Object { $_.SideIndicator + ' ' + $_.InputObject }) -join ' | '))
     # --save-score-token as the owner runs it (a token piped in), to a test file: saved encrypted, a bad one refused.
     $tok = Join-Path $out 'score-token-test.dat'
