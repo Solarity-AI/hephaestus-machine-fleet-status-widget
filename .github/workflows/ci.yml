@@ -19,15 +19,18 @@ concurrency:
 
 jobs:
   windows:
-    # Repo runner on the owner's PC, a Windows service under NETWORK SERVICE (no sign-ins, no access to the owner's
-    # files): hosted Windows is not available to this private repo.
-    runs-on: [self-hosted, Windows, machines-widget]
-    timeout-minutes: 10
+    # GitHub-hosted on purpose: this repo is public, so a pull request can carry an outside contributor's code, and it
+    # must never run on an owner machine (security audit A-01). Hosted minutes are free for public repos. Only
+    # release.yml (pushes to main and tags) uses the repo's self-hosted runner. tests/run-tests.ps1 checks both.
+    runs-on: windows-2025
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Verify (build and offline tests)
-        # cmd, not powershell: the runner wraps a powershell step in a temp .ps1 that NETWORK SERVICE's Restricted
-        # execution policy refuses ("running scripts is disabled"); -ExecutionPolicy Bypass on the command line works.
+        # cmd, not powershell: -ExecutionPolicy Bypass on the command line works under any machine policy (a runner
+        # service account's Restricted policy refuses the temp .ps1 a powershell step is wrapped in).
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1
       # Renders only help when a check failed. Never fail the job on the upload: the account's artifact storage
