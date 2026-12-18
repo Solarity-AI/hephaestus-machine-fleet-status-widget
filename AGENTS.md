@@ -59,8 +59,9 @@ What it shows and why is in [README.md](README.md).
 ## CI and release
 
 - `.github/workflows/ci.yml` runs the verify command on every pull request that changes more than Markdown or
-  `docs/`, on a self-hosted Windows runner on the owner's PC (it waits while that PC sleeps). Still run it locally
-  first.
+  `docs/`, on a GitHub-hosted Windows image (`windows-2025`): the repo is public, so pull request code never runs on
+  an owner machine, and checkout keeps no token (`persist-credentials: false`). Only `release.yml` (pushes to main
+  and tags) uses the self-hosted runner. The `package` section checks both. Still run the verify locally first.
 - Release: the project skill `.claude/skills/release-machines-widget/SKILL.md` has every step (the version lives in
   `Program.Version`, `.github/ISSUE_TEMPLATE/bug.yml` and `tests/fixtures/ux.expected`). The release files come from
   `powershell -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1 -Version <x.y.z>`.
