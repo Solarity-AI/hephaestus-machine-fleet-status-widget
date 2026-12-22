@@ -91,7 +91,7 @@ namespace MachinesWidget
         [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
 
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-        public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, GW_HWNDPREV = 3;
+        public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, GW_HWNDPREV = 3;
         public const int GWL_EXSTYLE = -20, WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x8000000;
 
         [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; public int Width { get { return Right - Left; } } public int Height { get { return Bottom - Top; } } }
@@ -7497,13 +7497,19 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 using (DetailsForm f = new DetailsForm())
                 {
                     f.Opacity = 0; f.ShowInTaskbar = false; f.Now = Sample().At;
-                    f.Bounds = new Rectangle(0, 0, (int)(900 * sc), (int)(600 * sc));
-                    f.Show();
+                    // Windows cuts a window to the screen (1024 x 768 on the CI machine) unless its MaximumSize allows more.
+                    Action<int, int> size = delegate(int w, int h)
+                    {
+                        Size want = new Size((int)(w * sc), (int)(h * sc)); f.MaximumSize = want;
+                        Native.SetWindowPos(f.Handle, IntPtr.Zero, 0, 0, want.Width, want.Height, Native.SWP_NOMOVE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE); Application.DoEvents();
+                        if (f.Size != want) sb.Append("(the screen cut the window to " + f.Width + " x " + f.Height + ") ");
+                    };
+                    f.Location = Point.Empty; f.Show(); size(900, 600);
                     f.Display(Sample(), sc != 1f, sc, false); Application.DoEvents();
                     sb.Append("details window at " + sc.ToString(CultureInfo.InvariantCulture) + ": " + f.Check());
-                    f.Size = new Size((int)(640 * sc), (int)(500 * sc)); Application.DoEvents();
+                    size(640, 500);
                     sb.Append("; after a resize: " + f.Check() + "\n");
-                    f.Size = new Size((int)(1300 * sc), (int)(860 * sc)); Application.DoEvents();
+                    size(1300, 860);
                     sb.Append("details window, larger: " + f.Check());
                     f.Toggle(0); sb.Append("; Atlas opened: " + f.Check()); f.Toggle(0); sb.Append("; closed again: " + f.Check() + "\n");
                     Snapshot alone = Sample(); alone.Machines.RemoveRange(1, 3);
