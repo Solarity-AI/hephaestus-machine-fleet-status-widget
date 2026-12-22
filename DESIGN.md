@@ -38,7 +38,9 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   plan is opened or a card would be lower than 264 DIP.
 - **Extended view, colours:** an active account is filled in the link colour, a ready one has a muted outline, one that
   needs a sign-in an amber outline. A job's state has its own mark and colour: running a dot in the link colour, waiting
-  a muted ring, succeeded a green check, failed a red cross; the last 24 hours are 1 bar, green then red.
+  a muted ring, succeeded a green check, failed a red cross; the last 24 hours are 1 bar, green then red. An offline
+  card has no wash and every badge is an outline. While the plan data is old, its running jobs are grey and its active
+  accounts only outlined; a machine no check has reached yet is grey, not red. Percentages have no space ("78%").
 - **Content shorter than the card** leaves its room at the bottom of the tile columns (each tile keeps its own height, never
   stretched to match a taller neighbour; the foot sits at the card's bottom), never between the header and the tiles;
   content that is taller shrinks with the ladder below, jobs last as "+N more".
@@ -98,6 +100,7 @@ Colours are roles in `src/MachinesWidget.cs` (`Palette`); components never use r
 | Working (mark / text) | #34D399 / #34D399 | #34D399 / #047857 |
 | Idle, near a limit (mark / text) | #FBBF24 / #FBBF24 | #FBBF24 / #92400E |
 | Offline, over a limit (mark / text) | #F87171 / #FF9494 | #F87171 / #B91C1C |
+| Extended view: amber text; red mark / text | #FBBF24; #F87171 / #F87171 | #C2410C; #B91C1C / #B91C1C |
 | Link, focus outline | #93C5FD | #1D4ED8 |
 | CPU / RAM / disk meters | #60A5FA / #2DD4BF / #818CF8 | #2563EB / #0D9488 / #4F46E5 |
 

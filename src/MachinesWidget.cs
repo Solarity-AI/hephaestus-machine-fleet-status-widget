@@ -2883,6 +2883,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (level == "yellow") return Color.FromArgb(146, 64, 14);
             return Color.FromArgb(185, 28, 28);
         }
+        // The extended view's state words, and its marks, bars and outlines: there the red above reads salmon on the dark
+        // theme and the amber brown on the light one, and the light theme's marks need the deeper red.
+        public static Color DayInk(string level, bool dark) { return level == "red" && dark ? Dot(level) : level == "yellow" && !dark ? Color.FromArgb(194, 65, 12) : Ink(level, dark); }
+        public static Color DayMark(string level, bool dark) { return level == "red" && !dark ? Ink(level, dark) : Dot(level); }
         public static Color Link(bool dark) { return dark ? Color.FromArgb(147, 197, 253) : Color.FromArgb(29, 78, 216); }
         // Per-metric accents for the hardware bars: CPU blue, RAM teal, disks indigo (the family's accent set).
         public static Color Metric(string label, bool dark)
@@ -2931,7 +2935,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public static List<Color> All(bool dark)
         {
             List<Color> l = new List<Color>();
-            foreach (string lv in new string[] { "green", "yellow", "red" }) { l.Add(Dot(lv)); l.Add(Ink(lv, dark)); }
+            foreach (string lv in new string[] { "green", "yellow", "red" }) { l.Add(Dot(lv)); l.Add(Ink(lv, dark)); l.Add(DayInk(lv, dark)); l.Add(DayMark(lv, dark)); }
             foreach (string mt in new string[] { "CPU", "RAM", "Disk" }) l.Add(Metric(mt, dark));
             l.Add(Link(dark)); l.Add(Text(dark)); l.Add(Muted(dark)); l.Add(Card(dark)); l.Add(CardTop(dark)); l.Add(CardBottom(dark));
             l.Add(Tile(dark)); l.Add(TileTop(dark)); l.Add(TileBottom(dark));
@@ -3524,11 +3528,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
         }
 
-        // A rounded badge with the machine's monogram, tinted by its state; offline is an outline.
-        internal static void Badge(Graphics g, Machine m, RectangleF r, bool dark, float scale)
+        // A rounded badge with the machine's monogram, tinted by its state; offline is an outline. line: an outline of this
+        // colour in every state (the extended view, where the amber tint reads brown).
+        internal static void Badge(Graphics g, Machine m, RectangleF r, bool dark, float scale, Color? line = null)
         {
-            Color c = Palette.Dot(m.Level);
-            if (m.Level == "red")
+            Color c = line ?? Palette.Dot(m.Level);
+            if (line.HasValue || m.Level == "red")
             {
                 Outline(g, Palette.Alpha(c, 210), RectangleF.Inflate(r, -0.7f * scale, -0.7f * scale), 7 * scale, 1.3f * scale);
                 Glyph(g, m, Palette.Muted(dark), r.X + r.Width * 0.19f, r.Y + r.Height * 0.19f, r.Width * 0.62f);
@@ -5521,10 +5526,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return "+" + (jobs.Count - from) + " more" + (p.Count > 0 ? ": " + string.Join(" · ", p.ToArray()) : "");
         }
 
-        static Color StateInk(string state, bool dark)
+        // An old feed's running jobs are grey: they may have ended since.
+        Color StateInk(string state)
         {
-            return state == "running" ? Palette.Link(dark) : state == "succeeded" ? Palette.Ink("green", dark) : state == "failed" ? Palette.Ink("red", dark) : Palette.Muted(dark);
+            return state == "running" && !old ? Palette.Link(dark) : state == "succeeded" || state == "failed" ? Palette.DayInk(state == "failed" ? "red" : "green", dark) : Palette.Muted(dark);
         }
+
+        // No check has reached this machine yet, so its card claims no state.
+        static bool Unseen(Machine m) { return m.Kind == "local" ? m.State.EndsWith("not checked yet", StringComparison.Ordinal) : !m.ProbeOk.HasValue; }
 
         // ---------------------------------------------------------------- what a drawing leaves behind
         public Rectangle[] Rects = new Rectangle[0];
@@ -5535,29 +5544,36 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public readonly List<int> Hidden = new List<int>();                           // per card, the jobs behind "+N more"
         public float Zoom = 1, Smallest = float.MaxValue;                             // Smallest: the smallest text in px at 100 %
 
-        Graphics g; bool dark, paint, low; float u, scale;                             // low: a card is low
+        Graphics g; bool dark, paint, low, old; float u, scale, lh; int chipLines;     // low: a card is low; old: the card's plan data is; lh: a line's height
         Font name, bold, body; StringFormat one; List<string> line; int hiddenNow;
         // The day plan's table: its width, its job column's, the 5 after it and the gap between them, alike on every card.
         float room, jobW, colGap; readonly float[] colW = new float[5];
 
         // The window's picture. scale: the monitor's DPI; open: the machines whose whole plan is shown. The content is drawn
-        // up to 1.5x larger while every job and text still fits and no card is low.
+        // up to 1.5x larger while every job and text still fits, no card is low and no account chip moves to a further line.
         public static DayView Draw(Snapshot s, bool dark, float scale, int width, int height, bool[] open, DateTimeOffset now, out Bitmap bmp)
         {
-            for (int step = 10; ; step--)
+            Func<int, DayView> at = delegate(int step)
             {
                 DayView v = new DayView(); v.Zoom = 1 + step * 0.05f; v.dark = dark; v.scale = scale; v.u = scale * v.Zoom;
                 using (Bitmap probe = new Bitmap(1, 1)) using (Graphics mg = Graphics.FromImage(probe)) { v.Run(mg, s, width, height, open, now, false); }
-                if (step > 0 && (v.low || v.Cuts.Count > 0 || v.Content.Height > height || v.Hidden.Exists(delegate(int h) { return h > 0; }))) continue;
-                bmp = new Bitmap(Math.Max(1, v.Content.Width), Math.Max(1, v.Content.Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                using (Graphics bg = Graphics.FromImage(bmp)) v.Run(bg, s, width, height, open, now, true);
                 return v;
+            };
+            DayView plain = at(0), view = plain;
+            for (int step = 10; step > 0 && view == plain; step--)
+            {
+                DayView v = at(step);
+                if (!v.low && v.Cuts.Count == 0 && v.Content.Height <= height && v.chipLines <= plain.chipLines && !v.Hidden.Exists(delegate(int h) { return h > 0; })) view = v;
             }
+            bmp = new Bitmap(Math.Max(1, view.Content.Width), Math.Max(1, view.Content.Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (Graphics bg = Graphics.FromImage(bmp)) view.Run(bg, s, width, height, open, now, true);
+            return view;
         }
 
         void Run(Graphics to, Snapshot s, int width, int height, bool[] open, DateTimeOffset now, bool painting)
         {
             g = to; paint = painting; low = false; Painter.Setup(g);
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;   // drawn exactly as wide as measured, so texts end and join where they should
             using (name = new Font("Segoe UI Semibold", Painter.NamePx * u, FontStyle.Regular, GraphicsUnit.Pixel))
             using (bold = new Font("Segoe UI Semibold", Painter.TextPx * u, FontStyle.Regular, GraphicsUnit.Pixel))
             using (body = new Font("Segoe UI", Painter.TextPx * u, FontStyle.Regular, GraphicsUnit.Pixel))
@@ -5569,7 +5585,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 // An opened plan makes every card as tall as it needs, so the cards stay equal and the view scrolls.
                 float need = MinCardH * scale; Rectangle[] probe = Cards(n, cols, width, height, gut, 1);
                 for (int i = 0; i < n; i++) if (open != null && i < open.Length && open[i]) need = Math.Max(Math.Max(need, LowH * u), Card(s.Machines[i], i, probe[i], true, now, false));
-                Toggles.Clear(); Said.Clear(); Cuts.Clear(); Hidden.Clear();
+                Toggles.Clear(); Said.Clear(); Cuts.Clear(); Hidden.Clear(); chipLines = 0;
                 Rects = Cards(n, cols, width, height, gut, (int)Math.Ceiling(need));
                 Content = new Size(width, Math.Max(height, n == 0 ? height : Rects[n - 1].Bottom + gut));
                 if (paint) using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, -1, Content.Width, Content.Height + 2), Palette.CardTop(dark), Palette.CardBottom(dark), LinearGradientMode.Vertical)) g.FillRectangle(br, 0, 0, Content.Width, Content.Height);
@@ -5597,13 +5613,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // ---------------------------------------------------------------- the pieces of a card
-        float Wide(string t, Font f) { return g.MeasureString(t, f, PointF.Empty, one).Width; }
+        float Wide(string t, Font f) { return g.MeasureString(Percent(t), f, PointF.Empty, one).Width; }
+        // "78%", as the day's lines have it: the texts shared with the hover card say "78 %".
+        static string Percent(string t) { return t.Replace(" %", "%"); }
 
         // 1 line of text from x, at most to right, centred on y..y+h; returns where it ends.
         float Say(string t, Font f, Color c, float x, float right, float y, float h)
         {
             float w = Wide(t, f), room = Math.Max(0, right - x);
-            line.Add(t);
+            line.Add(t = Percent(t));
             Smallest = Math.Min(Smallest, f.Size / scale);
             if (w > room + 0.5f) Cuts.Add(t);
             if (paint) using (SolidBrush b = new SolidBrush(c)) g.DrawString(t, f, b, new RectangleF(x, y, w > room ? room : w + 2 * scale, h), one);
@@ -5644,62 +5662,67 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             bool painting = paint; paint = paint && count;
             line = new List<string>(); int cutsBefore = Cuts.Count;
             Color text = Palette.Text(dark), muted = Palette.Muted(dark);
-            bool off = m.Level == "red", tight = !open && box.Height < LowH * u;
+            bool off = m.Level == "red", unseen = Unseen(m), tight = !open && box.Height < LowH * u;
+            Color mark = unseen ? muted : Palette.DayMark(m.Level, dark);
             if (tight) low = true;
-            RectangleF r = box; float edge = (tight ? 6 : 10) * u, lh = (tight ? 22 : LineH) * u, x = r.X + Pad * u, right = r.Right - Pad * u, y = r.Y + edge;
-            if (paint) Surface(m, r);
+            old = m.DayWarning.Length > 0;
+            lh = (tight ? 22 : LineH) * u;
+            RectangleF r = box; float edge = (tight ? 6 : 10) * u, x = r.X + Pad * u, right = r.Right - Pad * u, y = r.Y + edge;
+            if (paint) Surface(r, mark, off || unseen ? "" : m.Level);
 
             // The head: badge, name and state, then what the machine is, as far as it fits; on a low card its gauges.
-            if (paint) Painter.Badge(g, m, new RectangleF(x, y + 3 * u, 24 * u, 24 * u), dark, u);
-            float hx = Say(m.Name, name, text, x + 34 * u, right, y, HeadH * u) + 12 * u;
-            float dot = 9 * u;
-            if (paint) Painter.Mark(g, m.Level, new RectangleF(hx + 2 * u, y + (HeadH * u - dot) / 2, dot, dot), u);
-            hx = Say(char.ToUpperInvariant(m.State[0]) + m.State.Substring(1), bold, Palette.Ink(m.Level, dark), hx + 23 * u, right, y, HeadH * u) + 14 * u;
+            if (paint) Painter.Badge(g, m, new RectangleF(x, y + 3 * u, 24 * u, 24 * u), dark, u, mark);
+            float hx = Say(m.Name, name, text, x + 34 * u, right, y, HeadH * u) + 12 * u, dot = 9 * u;
+            RectangleF spot = new RectangleF(hx + 2 * u, y + (HeadH * u - dot) / 2, dot, dot);
+            if (paint && (off || unseen)) Painter.Outline(g, mark, RectangleF.Inflate(spot, -0.7f * u, -0.7f * u), dot / 2, 1.4f * u);
+            else if (paint) Painter.Mark(g, m.Level, spot, u);
+            string state = unseen ? "Not checked yet" + (m.State.EndsWith("not checked yet", StringComparison.Ordinal) ? "" : m.State.Substring(m.State.IndexOf(" · ", StringComparison.Ordinal))) : char.ToUpperInvariant(m.State[0]) + m.State.Substring(1);
+            hx = Say(state, bold, unseen ? muted : Palette.DayInk(m.Level, dark), hx + 23 * u, right, y, HeadH * u) + 14 * u;
             if (tight) Gauges(m, hx, right, y, off, true);
             else
             {
                 List<string> what = new List<string>(); what.Add(m.Os); if (m.Kind == "local") what.Add("this PC");
-                if (m.HbBadge.Length > 0) what.Add(m.HbBadge);
                 if (m.Hb && Painter.PowerAndUptime(m).Length > 0) what.Add(Painter.PowerAndUptime(m));
                 string sub = Fit(what, body, right - hx);
                 if (sub.Length > 0) SayRight(sub, body, muted, hx, right, y, HeadH * u);
             }
-            y += (tight ? HeadH + 2 : HeadH) * u;
+            y += (tight ? HeadH + 5 : HeadH) * u;
 
             // Its problems in 1 line; what does not fit is counted.
-            if (m.Problems.Count > 0)
+            if (m.Problems.Count > 0 && !unseen)
             {
-                Color warn = Palette.Ink(off ? "red" : "yellow", dark);
-                if (paint) Painter.Icon(g, Painter.IcWarn, warn, new RectangleF(x, y, 16 * u, LineH * u), 14.5f * u);
+                Color warn = Palette.DayInk(off ? "red" : "yellow", dark);
+                if (paint) Painter.Icon(g, Painter.IcWarn, warn, new RectangleF(x, y, 16 * u, lh), 14.5f * u);
                 string p = Fit(m.Problems, body, right - x - 90 * u);
                 int left = m.Problems.Count - (p.Length == 0 ? 0 : p.Split(new string[] { " · " }, StringSplitOptions.None).Length);
                 if (p.Length == 0) { p = m.Problems[0]; left--; }
-                Say(p + (left > 0 ? " · +" + left + " more" : ""), body, warn, x + 24 * u, right, y, LineH * u);
-                y += LineH * u;
+                Say(p + (left > 0 ? " · +" + left + " more" : ""), body, warn, x + 24 * u, right, y, lh);
+                y += lh;
             }
             if (!tight) { Gauges(m, x, right, y, off, false); Facts(m, x, right, y + GaugeH * u, off); y += (GaugeH + LineH) * u; }
 
-            // Its AI accounts.
+            // Its AI accounts. The labels of a card share 1 column, its values the next.
             FeedMachine d = m.Day;
             List<FeedJob> jobs = Today(m, now);
-            float ay = y + 3 * u;
-            if (d == null || d.Accounts == null) { float ax = Say("AI accounts", bold, text, x, right, ay, ChipH * u); Say(d == null ? NoData : "unknown", body, muted, ax + 12 * u, right, ay, ChipH * u); }
+            bool none = d == null || d.Accounts == null;
+            float ay = y + 3 * u, lx = 0;
+            foreach (string t in new string[] { "Today:", "Last 24 h:", "Day plan:", none ? "AI accounts:" : "" }) lx = Math.Max(lx, x + Wide(t, bold) + 12 * u);
+            if (none) { Say("AI accounts:", bold, text, x, right, ay, ChipH * u); Say(d == null ? NoData : "unknown", body, muted, lx, right, ay, ChipH * u); }
             else
             {
                 float first = Say(AccountsTitle(m), bold, text, x, right, ay, ChipH * u) + 12 * u, ax = first;
-                float stop = m.DayWarning.Length > 0 ? SayRight(m.DayWarning, body, Palette.Ink("yellow", dark), ax, right, ay, ChipH * u) - 12 * u : right;
+                float stop = m.DayWarning.Length > 0 ? SayRight(m.DayWarning, body, Palette.DayInk("yellow", dark), ax, right, ay, ChipH * u) - 12 * u : right;
                 foreach (FeedAccount a in d.Accounts)
                 {
                     string t = AccountText(m, a); float w = Wide(t, body) + 20 * u;
-                    if (ax + w > stop && ax > first) { ay += ChipLine * u; ax = first; stop = right; }
+                    if (ax + w > stop && ax > first) { ay += ChipLine * u; ax = first; stop = right; chipLines++; }
                     AccountChip(a, t, new RectangleF(ax, ay, Math.Min(w, right - ax), ChipH * u));
                     ax += w + 8 * u;
                 }
             }
             y = ay + ChipLine * u - 3 * u;
 
-            // Today's results and the last 24 hours, each with its label in the same column.
-            float lx = x + Math.Max(Wide("Today:", bold), Wide("Last 24 h:", bold)) + 12 * u;
+            // Today's results and the last 24 hours.
             Say("Today:", bold, text, x, right, y, lh);
             if (d == null) Say(NoData, body, muted, lx, right, y, lh);
             else
@@ -5708,38 +5731,37 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (string[] c in DayCounts(d))
                 {
                     if (tx > lx) tx = Say(" · ", body, muted, tx, right, y, lh);
-                    tx = Say(c[0], bold, StateInk(c[1], dark), tx, right, y, lh);
+                    tx = Say(c[0], bold, StateInk(c[1]), tx, right, y, lh);
                 }
             }
             y += lh;
             Say("Last 24 h:", bold, text, x, right, y, lh);
             string[] last = d == null ? new string[] { NoData, "" } : LastDay(d);
-            float ex = Say(last[0], last[1].Length > 0 ? bold : body, last[1].Length > 0 ? StateInk("succeeded", dark) : muted, lx, right, y, lh);
+            float ex = Say(last[0], last[1].Length > 0 ? bold : body, last[1].Length > 0 ? StateInk("succeeded") : muted, lx, right, y, lh);
             if (last[1].Length > 0)
             {
-                ex = Say(last[1], bold, StateInk("failed", dark), Say(" · ", body, muted, ex, right, y, lh), right, y, lh) + 14 * u;
+                ex = Say(last[1], bold, StateInk("failed"), Say(" · ", body, muted, ex, right, y, lh), right, y, lh) + 14 * u;
                 if (paint) Split(d.DaySucceeded.Value, d.DayFailed.Value, new RectangleF(ex, y + lh / 2 - 4 * u, Math.Min(right, x + room) - ex, 8 * u));
             }
             y += lh + 4 * u;
 
             // The day plan takes the height left.
-            float whole = Plan(m, index, jobs, open, x, right, y, r.Bottom - edge);
+            float whole = Plan(m, index, jobs, open, x, lx, right, y, r.Bottom - edge);
             if (count) { Said.Add(line); Hidden.Add(hiddenNow); }
             else Cuts.RemoveRange(cutsBefore, Cuts.Count - cutsBefore);
             paint = painting;
             return whole - r.Y + edge;
         }
 
-        // The card's surface, as a tile of the hover card: a shadow, a gradient, a wash and a rail in the state's colour.
-        void Surface(Machine m, RectangleF r)
+        // The card's surface, as a tile of the hover card: a shadow, a gradient, a rail and (working, idle) a wash in the state's colour.
+        void Surface(RectangleF r, Color rail, string level)
         {
-            Color rail = Palette.Dot(m.Level), wash = Palette.Surface(m.Level, dark);
-            using (GraphicsPath p = Painter.Round(new RectangleF(r.X, r.Y + 2 * scale, r.Width, r.Height + 1 * scale), 12 * u)) using (SolidBrush b = new SolidBrush(Palette.Alpha(Palette.Shadow(dark), 60))) g.FillPath(b, p);
+            using (GraphicsPath p = Painter.Round(new RectangleF(r.X, r.Y + 2 * scale, r.Width, r.Height + 1 * scale), 12 * u)) using (SolidBrush b = new SolidBrush(Palette.Alpha(Palette.Shadow(dark), dark ? 60 : 18))) g.FillPath(b, p);
             using (GraphicsPath p = Painter.Round(r, 12 * u))
             {
                 using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), Palette.TileTop(dark), Palette.TileBottom(dark), LinearGradientMode.Vertical)) g.FillPath(b, p);
                 g.SetClip(p);
-                using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, 62 * u), Palette.Alpha(wash, Palette.Wash(m.Level, dark)), Palette.Alpha(wash, 0), LinearGradientMode.Vertical)) g.FillRectangle(b, r.X, r.Y, r.Width, 60 * u);
+                if (level.Length > 0) using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, 62 * u), Palette.Alpha(rail, Palette.Wash(level, dark)), Palette.Alpha(rail, 0), LinearGradientMode.Vertical)) g.FillRectangle(b, r.X, r.Y, r.Width, 60 * u);
                 using (SolidBrush b = new SolidBrush(Palette.Alpha(rail, 220))) g.FillRectangle(b, r.X, r.Y, 4 * u, r.Height);
                 g.ResetClip();
                 using (Pen pen = new Pen(Palette.TileEdge(dark), 1f)) g.DrawPath(pen, p);
@@ -5752,7 +5774,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             List<Painter.Meter> l = m.Hb ? Painter.Meters(m) : new List<Painter.Meter>();
             UsageInfo us = m.Usage; bool read = us != null && us.Ok; double five = read ? us.Session ?? 0 : 0;
-            l.Add(new Painter.Meter { Label = tight ? "5-hour" : "5-hour limit", Value = us == null ? "checking" : read ? Rules.Pct(five) : "not read", Suffix = "", Pct = read ? (double?)five : null });
+            l.Add(new Painter.Meter { Label = tight ? "5-h limit" : "5-hour limit", Value = us == null ? "checking" : read ? Rules.Pct(five) : "not read", Suffix = "", Pct = read ? (double?)five : null });
             float gap = 16 * u, th = (tight ? HeadH : 21) * u, w = 0, cx = x;
             Func<Painter.Meter, float> wide = delegate(Painter.Meter t) { return Wide(t.Label, body) + 6 * u + Wide(t.Value, bold) + 1 * u; };
             if (tight)
@@ -5761,28 +5783,28 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 while (l.Count > 1 && all > right - x) { all -= wide(l[0]) + gap; l.RemoveAt(0); }
                 cx = right - all;
             }
-            else { int n = m.Hb ? l.Count : 4; w = (right - x - (n - 1) * gap) / n; if (!m.Hb) cx = right - w; }
+            else { int n = m.Hb ? l.Count : 4; w = (right - x - (n - 1) * gap) / n; if (!m.Hb && !read) w = wide(l[0]); if (!m.Hb) cx = right - w; }
             if (!m.Hb && (!tight || Wide(Painter.Hardware(m), body) <= cx - gap - x)) SayRight(Painter.Hardware(m), body, Palette.Muted(dark), x, tight ? cx - gap : x + Wide(Painter.Hardware(m), body) + 1 * u, y, th);
             foreach (Painter.Meter t in l)
             {
                 if (tight) w = wide(t);
                 bool limit = t == l[l.Count - 1]; string lev = !t.Pct.HasValue ? "" : limit ? UsageInfo.Level(t.Pct.Value) : t.Label != "CPU" && t.Pct.Value >= 90 ? "yellow" : "";
                 float vx = Say(t.Label, body, Palette.Muted(dark), cx, cx + w, y, th) + 6 * u;
-                vx = Say(t.Value, bold, lev == "yellow" || lev == "red" ? Palette.Ink(lev, dark) : Palette.Text(dark), vx, cx + w, y, th);
+                vx = Say(t.Value, bold, lev == "yellow" || lev == "red" ? Palette.DayInk(lev, dark) : Palette.Text(dark), vx, cx + w, y, th);
                 if (!tight && t.Suffix.Length > 0 && vx + Wide(t.Suffix, body) <= cx + w) Say(t.Suffix, body, Palette.Muted(dark), vx, cx + w, y, th);
                 if (paint && t.Pct.HasValue)
                 {
                     RectangleF track = new RectangleF(cx, y + (tight ? 27 : 22) * u, w, (tight ? 4 : 5) * u);
                     Painter.Fill(g, Palette.Track(dark), track, track.Height / 2);
                     float frac = (float)Math.Max(0, Math.Min(1, t.Pct.Value / 100));
-                    Color c = off ? Palette.Alpha(Palette.Muted(dark), 150) : lev == "yellow" || lev == "red" ? Palette.Dot(lev) : limit ? Palette.Dot("green") : Palette.Metric(t.Label.StartsWith("Disk", StringComparison.Ordinal) ? "Disk" : t.Label, dark);
+                    Color c = off ? Palette.Alpha(Palette.Muted(dark), 150) : lev == "yellow" || lev == "red" ? Palette.DayMark(lev, dark) : limit ? Palette.Dot("green") : Palette.Metric(t.Label.StartsWith("Disk", StringComparison.Ordinal) ? "Disk" : t.Label, dark);
                     if (frac > 0) Painter.GradientBar(g, c, new RectangleF(track.X, track.Y, Math.Max(track.Height, w * frac), track.Height), track.Height / 2);
                 }
                 cx += w + gap;
             }
         }
 
-        // 1 quiet line with the rest: the limit's reset, Docker, CI, runs, score; the 15-day uptime bars at its end.
+        // 1 quiet line with the rest: the limit's reset, score, Docker, CI, runs; the 15-day uptime bars at its end.
         void Facts(Machine m, float x, float right, float y, bool off)
         {
             Color muted = Palette.Muted(dark); float h = LineH * u, stop = right;
@@ -5799,25 +5821,25 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             List<string> l = new List<string>();
             if (m.Usage != null && m.Usage.Ok && m.Usage.SessionReset.Length > 0) l.Add("5-hour limit resets " + ResetClock(m.Usage.SessionReset));
+            if (m.Score != null && m.Score.Value.HasValue) l.Add("score " + m.Score.Value.Value);
             foreach (string[] c in Painter.Facts(m, off).Cells) if (c[0] != "5-hour") l.Add(c[0] + " " + c[1]);
             if (m.PoolJobs.Count > 0) l.Add("pool " + Painter.PoolText(m));
             if (m.Headless > 0) l.Add(Painter.N(m.Headless.Value, "claude -p run", "claude -p runs"));
             if (m.Work != null && m.Work.Ok && m.Work.Runs.Count > 0) l.Add(Painter.N(m.Work.Runs.Count, "work-hours run", "work-hours runs"));
-            if (m.Score != null && m.Score.Value.HasValue) l.Add("score " + m.Score.Value.Value);
             string fit = Fit(l, body, stop - x);
             if (fit.Length > 0) Say(fit, body, muted, x, stop, y, h);
         }
 
-        // Active: filled, with its running jobs. Ready: a neutral outline. Not ready: a warning outline.
+        // Active: filled, with its running jobs (an old feed: only outlined). Ready: a neutral outline. Not ready: a warning outline.
         void AccountChip(FeedAccount a, string t, RectangleF r)
         {
-            bool on = a.Active == true, need = !on && a.Ready == false;
+            bool active = a.Active == true, on = active && !old, need = !active && a.Ready == false;
             if (paint)
             {
                 if (on) Painter.Fill(g, Palette.Link(dark), r, r.Height / 2);
-                else Painter.Outline(g, need ? Palette.Dot("yellow") : Palette.Alpha(Palette.Muted(dark), 150), RectangleF.Inflate(r, -0.6f * scale, -0.6f * scale), r.Height / 2, 1.2f * scale);
+                else Painter.Outline(g, need ? Palette.DayMark("yellow", dark) : Palette.Alpha(active ? Palette.Link(dark) : Palette.Muted(dark), 150), RectangleF.Inflate(r, -0.6f * scale, -0.6f * scale), r.Height / 2, 1.2f * scale);
             }
-            Color ink = on ? (dark ? Palette.ChipInk : Color.White) : need ? Palette.Ink("yellow", dark) : Palette.Text(dark);
+            Color ink = on ? (dark ? Palette.ChipInk : Color.White) : need ? Palette.DayInk("yellow", dark) : Palette.Text(dark);
             Say(t, on ? bold : body, ink, r.X + 10 * u, r.Right - 2 * u, r.Y, r.Height);
         }
 
@@ -5828,13 +5850,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             float gap = ok > 0 && bad > 0 ? 2 * u : 0, a = (r.Width - gap) * ok / (ok + bad);
             if (ok > 0 && bad > 0) a = Math.Max(r.Height, Math.Min(r.Width - gap - r.Height, a));
             if (ok > 0) Painter.Fill(g, Palette.Dot("green"), new RectangleF(r.X, r.Y, a, r.Height), r.Height / 2);
-            if (bad > 0) Painter.Fill(g, Palette.Dot("red"), new RectangleF(r.X + a + gap, r.Y, r.Width - a - gap, r.Height), r.Height / 2);
+            if (bad > 0) Painter.Fill(g, Palette.DayMark("red", dark), new RectangleF(r.X + a + gap, r.Y, r.Width - a - gap, r.Height), r.Height / 2);
         }
 
         // A job's state as a shape, so it never depends on colour alone.
         void StateMark(string state, RectangleF r)
         {
-            Color c = StateInk(state, dark); float w = 1.8f * u;
+            Color c = StateInk(state); float w = 1.8f * u;
             if (state == "running") { Painter.Fill(g, Palette.Alpha(c, 70), RectangleF.Inflate(r, 2 * u, 2 * u), r.Width); Painter.Fill(g, c, r, r.Width / 2); return; }
             if (state == "waiting") { Painter.Outline(g, c, RectangleF.Inflate(r, -w / 2, -w / 2), r.Width / 2, w); return; }
             using (Pen p = new Pen(c, w) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
@@ -5847,16 +5869,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         // The day plan: 1 table, or on a card 2 columns wide 2 side by side, each with half the rows. Returns where the whole
         // plan would end.
-        float Plan(Machine m, int index, List<FeedJob> jobs, bool open, float x, float right, float y, float bottom)
+        float Plan(Machine m, int index, List<FeedJob> jobs, bool open, float x, float lx, float right, float y, float bottom)
         {
             hiddenNow = 0;
             Color text = Palette.Text(dark), muted = Palette.Muted(dark); float rh = RowH * u, step = NextLine * u;
             Rule(x, right, y); y += 2 * u;
             if (jobs.Count == 0)
             {
-                float px = Say("Day plan", bold, text, x, right, y, LineH * u) + 12 * u;
-                Say(m.Day == null ? NoData : m.Day.Jobs == null ? "unknown" : "no job today", body, muted, px, right, y, LineH * u);
-                return y + LineH * u;
+                Say("Day plan:", bold, text, x, right, y, lh);
+                Say(m.Day == null ? NoData : m.Day.Jobs == null ? "unknown" : "no job today", body, muted, lx, right, y, lh);
+                return y + lh;
             }
             // Each job's title and result in lines, its repo after the title or on a line of its own: its row's height.
             int n = jobs.Count, shown = n, left; bool two = right - x > 1.5f * room, more;
@@ -5874,7 +5896,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 left = two ? (shown + 1) / 2 : shown; more = open || shown < n;
                 float[] tall = new float[2]; for (int i = 0; i < shown; i++) tall[i < left ? 0 : 1] += h[i];
                 if (more) tall[shown > left ? 1 : 0] += rh;
-                float end = y + LineH * u + Math.Max(tall[0], tall[1]);
+                float end = y + lh + Math.Max(tall[0], tall[1]);
                 if (shown == n) whole = end;
                 if (open || shown == 0 || end <= bottom + 0.5f) break;
             }
@@ -5883,9 +5905,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             for (int k = 0, i = 0; k < tables; k++)
             {
                 float tx = k == 0 ? x : right - room, jx = tx + 20 * u, jr = jx + jobW, ty = y, cx = jr + colGap;
-                Say(k == 0 ? "Day plan" : "Day plan, continued", bold, text, tx, jr, ty, LineH * u);
-                for (int c = 0; c < 5; c++) { Say(Titles[c], body, muted, cx, cx + colW[c], ty, LineH * u); cx += colW[c] + colGap; }
-                ty += LineH * u;
+                Say(k == 0 ? "Day plan" : "Day plan, continued", bold, text, tx, jr, ty, lh);
+                for (int c = 0; c < 5; c++) { Say(Titles[c], body, muted, cx, cx + colW[c], ty, lh); cx += colW[c] + colGap; }
+                ty += lh;
                 for (; i < (k == 0 ? left : shown); ty += h[i++])
                 {
                     FeedJob j = jobs[i]; float s = 9 * u, end = jx, ly = ty;
@@ -5897,7 +5919,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     string[] cells = Cells(j); cx = jr + colGap;
                     for (int c = 0; c < 4; c++) { Say(cells[c], body, text, cx, cx + colW[c], ty, rh); cx += colW[c] + colGap; }
                     ly = ty;
-                    foreach (string t in result[i]) { Say(t, bold, StateInk(j.State, dark), cx, cx + colW[4], ly, rh); ly += step; }
+                    foreach (string t in result[i]) { Say(t, bold, StateInk(j.State), cx, cx + colW[4], ly, rh); ly += step; }
                 }
                 if (!more || k < tables - 1) continue;
                 Rule(tx, tx + room, ty);
@@ -7800,7 +7822,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 }
             }
             // Issue 149: today's productivity score per machine (company dashboard): colours, parsing, a missing API ("–",
-            // never 0), the pill's score row, the extended view's parts and the DPAPI-saved read token.
+            // never 0), the pill's score row, the 6 parts and the DPAPI-saved read token.
             {
                 List<string> lv = new List<string>();
                 foreach (int? v in new int?[] { null, 0, 49, 50, 79, 80, 100 }) lv.Add((v.HasValue ? v.Value.ToString(CultureInfo.InvariantCulture) : "none") + " => " + Scores.Text(v) + " " + Scores.Level(v));
@@ -7809,7 +7831,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (string id in new string[] { "kronos", "okeanos", "hyperion" })
                 {
                     DayScore d = got[id]; List<string> pl = new List<string>();
-                    foreach (ScorePart p in d.Parts) pl.Add(p.Key + " " + (p.Lost.HasValue ? p.Lost.Value.ToString(CultureInfo.InvariantCulture) + " lost" : "not measured"));
+                    foreach (ScorePart p in d.Parts) pl.Add(p.Key + " " + (!p.Lost.HasValue ? "not measured" : p.Lost.Value == 0 ? "full points" : "\u2212" + p.Lost.Value + " pts"));
                     sb.Append("score parse " + id + ": " + Scores.Text(d.Value) + ", weakest " + (d.Weakest.Length > 0 ? d.Weakest : "none") + ", " + string.Join(", ", pl.ToArray()) + "\n");
                 }
                 Func<int, string, string> read = delegate(int st, string body)
@@ -7979,7 +8001,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Machine tm = new Machine(); tm.Day = two;
             sb.Append("chips: " + string.Join(" | ", Array.ConvertAll(new string[] { "A", "B", "C" }, a => DayView.AccountText(tm, new FeedAccount { Name = a, Ready = true, Active = true })))
                 + " | " + DayView.AccountText(tm, new FeedAccount { Name = "D", Ready = false, Active = false }) + " | " + DayView.AccountText(tm, new FeedAccount { Name = "E" }) + "\n");
-            sb.Append("5-hour reset: " + string.Join(", ", Array.ConvertAll(new string[] { "Nov 22, 4:20pm", "Nov 22, 5am", "Nov 22, 12:05am", "Nov 22, 4:20pm (Europe/Paris)", "" }, t => "\"" + DayView.ResetClock(t).Replace(":", ".") + "\"")) + "\n");
+            sb.Append("5-hour reset: " + string.Join(", ", Array.ConvertAll(new string[] { "Nov 22, 4:20pm", "Nov 22, 5am", "Nov 22, 12:05am", "Nov 22, 4:20pm (Europe/Rome)", "" }, t => "\"" + DayView.ResetClock(t).Replace(":", ".") + "\"")) + "\n");
             foreach (int?[] c in new int?[][] { new int?[] { 0, 0 }, new int?[] { 7, 2 }, new int?[] { 1, 0 }, new int?[] { 0, 3 }, new int?[] { 299, 1 }, new int?[] { 1, 299 }, new int?[] { null, 2 }, new int?[] { 2, null } })
             {
                 FeedMachine d = new FeedMachine(); d.DaySucceeded = c[0]; d.DayFailed = c[1]; string[] l = DayView.LastDay(d);
@@ -8254,6 +8276,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     Color[] bgs = { Palette.Tile(d2), Palette.TileTop(d2), Palette.TileBottom(d2), Palette.CardTop(d2), Palette.CardBottom(d2) };
                     Color[] fgs = { Palette.Text(d2), Palette.Muted(d2), Palette.Ink("green", d2), Palette.Ink("yellow", d2), Palette.Ink("red", d2), Palette.Link(d2) };
                     foreach (Color bg in bgs) foreach (Color fg in fgs) if (Palette.Contrast(fg, bg) < 4.5) return false;
+                    // The extended view's state words stand a tenth down its cards or lower.
+                    Color high = Palette.Over(Palette.Alpha(Palette.TileBottom(d2), 26), Palette.TileTop(d2));
+                    foreach (string lv in new string[] { "green", "yellow", "red" }) if (Palette.Contrast(Palette.DayInk(lv, d2), high) < 4.5) return false;
                     // State ink (and sub text) on every tinted surface it is drawn on: header and head chips (over the
                     // tile's state wash), facts panels, limits panels at their strongest end, problem bands.
                     foreach (string lv in new string[] { "green", "yellow", "red", "link", "muted" })
@@ -8471,7 +8496,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return s;
         }
 
-        // The sample with a 5th machine: Forge, a Linux server, between Atlas and Iris.
+        // The sample with a 5th machine: Forge, a Linux server, on the last, wide card with a long plan.
         internal static Snapshot Sample5()
         {
             Snapshot s = Sample(); Machine f = TestFleet()[1]; DateTimeOffset now = s.At;
@@ -8479,7 +8504,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             f.Cpu = 61; f.MemTotal = 68719476736; f.MemUsed = 30064771072; f.Disks.Add(new double[] { 700e9, 2000e9 }); f.OnAc = true; f.Uptime = 21 * 86400;
             f.ClaudeProcs = 2; f.Headless = 0; f.DockerState = "running"; f.Containers = 3;
             f.Usage = UsageInfo.Parse("Current session: 42% used · resets Nov 22, 3:10pm (America/New_York)\n@@UEND\n", now);
-            s.Machines.Insert(1, f);
+            s.Machines.Add(f);
             PlanFeed.Apply(s.Machines, SampleFeed(now), now);
             foreach (Machine m in s.Machines) Rules.Classify(m, now);
             return s;
@@ -8502,14 +8527,20 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             "forge|Build the nightly sample|demo-app|D|Opus 5.6|max|05:30|06:20||running|2/3|",
             "forge|Load test the sample API|demo-api|B|Sonnet 5.6|high|02:00|04:00|03:41|failed|1/4|3 checks failed",
             "forge|Clean the sample cache|demo-app|A|Haiku 5.5|low||11:00||waiting|0/1|",
+            "forge|Check the sample backups|demo-api|D|Opus 5.6|high|05:05|07:15||running|1/2|",
+            "forge|Sort the sample photos|website|A|Haiku 5.5|low||08:45||waiting|0/2|",
+            "forge|Compare the sample prices|website|B|Sonnet 5.6|medium||09:30||waiting|0/3|",
+            "forge|Import the sample orders|demo-api|D|Opus 5.6|max|00:40|02:00|01:31|succeeded|4/4|",
+            "forge|Shrink the sample images|website|A|Haiku 5.5|medium|03:00|03:45|03:20|succeeded|2/2|",
+            "forge|Rename the sample tables|demo-api|B|Sonnet 5.6|high|04:10|05:00|04:44|succeeded|3/3|",
             "iris|Write the sample report|docs-site|A|Opus 5.6|high||07:45||waiting|0/3|",
             "iris|Publish the sample package|demo-api|A|Sonnet 5.6|max|04:40|05:15|05:02|failed|2/3|the package name is taken",
             "iris|Test the sample form|website|B|Opus 5.6|max|03:50|04:30|04:05|succeeded|3/3|",
             "iris|Translate the sample page|website|B|Haiku 5.5|medium|02:10|03:00|02:48|succeeded|2/2|",
             "selene|Record the sample demo|demo-app|A|Opus 5.6|max|02:00|02:45|02:20|succeeded|2/2|",
             "selene|Build the sample Mac app|demo-app|B|Sonnet 5.6|high||08:00||waiting|0/4|" };
-        // Per machine: its id, last24h succeeded/failed, its accounts (+ active, ! not ready).
-        static readonly string[] SampleMachines = { "atlas 7/2 A+ B+ C+ D E! F", "forge 2/1 A B D+", "iris 2/1 A B F!", "selene 1/0 A B", "nyx 0/0 A" };
+        // Per machine: its id, last24h succeeded/failed, its accounts (! not ready; active = a job of it still runs there).
+        static readonly string[] SampleMachines = { "atlas 7/2 A B C D E! F", "forge 4/1 A B D", "iris 2/1 A B F!", "selene 1/0 A B", "nyx 0/0 A" };
 
         internal static string SampleFeedJson(DateTimeOffset at, params string[] more)
         {
@@ -8522,7 +8553,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 string[] w = line.Split(' '), last = w[1].Split('/');
                 List<object> accounts = new List<object>(), jobs = new List<object>(); int[] n = new int[4];
                 for (int i = 2; i < w.Length; i++)
-                    accounts.Add(new Dictionary<string, object> { { "name", "Account " + w[i][0] }, { "ready", !w[i].EndsWith("!", StringComparison.Ordinal) }, { "active", w[i].EndsWith("+", StringComparison.Ordinal) } });
+                    accounts.Add(new Dictionary<string, object> { { "name", "Account " + w[i][0] }, { "ready", !w[i].EndsWith("!", StringComparison.Ordinal) }, { "active", all.Exists(delegate(string j) { string[] x = j.Split('|'); return x[0] == w[0] && x[3][0] == w[i][0] && (x[9] == "running" || x[11].EndsWith("still running", StringComparison.Ordinal)); }) } });
                 foreach (string j in all)
                 {
                     string[] x = j.Split('|'); if (x[0] != w[0]) continue;
