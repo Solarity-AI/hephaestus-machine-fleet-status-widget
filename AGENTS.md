@@ -29,9 +29,9 @@ What it shows and why is in [README.md](README.md).
     machine from the company dashboard (`--save-score-token`, the DPAPI read token, the pill's value row and the 6 parts).
   - `MachineConfig`: the machine list, runner sources, scores address and plan feed file from `config.json` (live-reloaded; this PC
     alone when there is none; nothing built in); `UptimeHistory`: `history.json` and the 15-day uptime bars.
-  - `Painter`, `Palette`: drawing the pill, card, menu and extended view, and their colours; `Widget`: the window,
-    hover, menu and timers; `DetailsForm`: the extended view window; `AllMachinesForm` and `MachineFilter`: the Show
-    all machines list.
+  - `Painter`, `Palette`: drawing the pill, card and menu, and every colour; `DayView`: the extended view's cards (their
+    places, their drawing and the words the tests read); `DetailsForm`: its window; `Widget`: the pill's window, hover,
+    menu and timers; `AllMachinesForm` and `MachineFilter`: the Show all machines list.
   - `Settings`: `settings.txt`; `OfflineAlerts` and `Toast`: the offline notifications and their snooze;
     `StartupTask`: the Start with Windows scheduled task; `HangGuard`: restarts a hung widget; `Log`: `widget.log`.
   - `Program`: `Main`, `Program.Version`, the test modes, `SampleConfig()` (the made-up fleet every test mode uses)

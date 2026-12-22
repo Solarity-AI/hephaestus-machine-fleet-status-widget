@@ -74,36 +74,40 @@ footer says "Checking now…" while a round runs (also right after Refresh now) 
 "Updated 14:02 (7 min ago)", once it is 3 min old. The card and the right-click menu follow the Windows light or dark
 theme, and the card shrinks the list of running jobs to fit the screen.
 
-## Show more details: all work on every machine
+## Show more details: every machine's day
 
 The **Show more details** button at the bottom of the card (also the first item of the right-click menu) opens the
-extended view: a resizable window above the taskbar, up to 900 × 1000 (scaled by the screen's DPI), that scrolls
-inside when the list is longer. It lists every machine in full, nothing summarised:
+extended view: a window, maximized on the pill's monitor, with 1 card per machine in 2 columns. The cards have 1 size and
+fill the window; with an odd number of machines the last card takes its whole row. A card shows, from top to bottom:
 
-- **Running jobs:** every job the plan feed says runs there now, with title, repo, ETA, account, model, thinking mode and
-  passed checks
-- **claude -p and work-hours runs:** each `claude -p` run and how long it has run, and each open work-hours run
-  (`node ~/.claude/hooks/work-hours.js status <id>`): run id, status, tasks done of total, time left and the next task
-- **CI runners and containers:** GitHub runners online and busy (with names), the Docker heartbeat line, and every
-  running container with its status (`docker ps`)
-- **Sign-in and processes:** Claude Code and gh sign-in, running job and process counts
-- **Claude Code usage:** the 5-hour limit as a tinted panel with its percentage in big coloured digits, a thick bar with marks at 70 % and 90 % (green
-  under 70 %, yellow from 70 %, red from 90 %) and its reset time. It comes from each machine's own
-  `claude -p "/usage" --no-session-persistence` (a local command: no model request, no quota), re-read every 5 min
-  per machine with a 40 s timeout, all the time (also while the view is closed, so it opens on current numbers),
-  and kept in `usage.json` next to `status.json` across restarts; the section header says when it was last synced
-  ("synced 10:05am · 2 min ago"). On a Mac, where that command over ssh prints only a
-  cost summary, it reads the Claude usage widget's
-  `~/Library/Application Support/ClaudeUsageWidget/reading.json` instead. A failed read keeps the last numbers and
-  shows the error. A row under the header names the signed-in Claude account in large text (e-mail and organization, from
-  `~/.claude.json`). This check's own `claude -p /usage` is never counted as a `claude -p` run.
+- **Head:** name, state, operating system, power and uptime; its problems in 1 line; then CPU, RAM, disks and the
+  5-hour limit of its Claude account as bars (the limit green under 70 %, yellow from 70 %, red from 90 %)
+- **1 line of facts:** when the 5-hour limit resets, Docker, CI runners, pool jobs, `claude -p` and work-hours runs,
+  today's score and the uptime of the last 15 days
+- **AI accounts:** 1 chip per account, filled with the number of its running jobs while it is active ("1 late" for a job
+  past its ETA), an outline when it is ready, "sign-in needed" when it is not
+- **Today** and **Last 24 h:** the jobs that succeeded, failed, run and wait, then the success and failure rate
+- **Day plan:** today's jobs, running first, then waiting, failed and succeeded, each by ETA: title, repo, account, model,
+  thinking mode, ETA and result ("3 of 5 checks", "passed 14:02", "failed: late, still running"). Jobs that do not fit
+  stand behind a "+N more" row; a click on it opens the whole plan, and the view then scrolls
 
-The work-hours runs, run times and containers are collected only while the view is open (every 60 s, over the same
-ssh path: the Unix probe gets a `work` argument, Windows machines a second `-EncodedCommand` call beside the main probe,
-since the main one has no room left under cmd.exe's limit). A failed work check shows a warning in the view and never
-marks the machine offline.
+The accounts, counts and jobs come from the [plan feed](#plan-feed); without one these parts say "No plan data". The view
+is drawn up to 1.5 times larger while every job still fits. On a low card (5 machines on a small screen) the bars move
+into the head and the line of facts is left out, so more jobs show.
 
-The extended view also has **Uptime, last 15 days** per machine: 15 bars, one per day (oldest left, today right),
+The 5-hour limit comes from each machine's own `claude -p "/usage" --no-session-persistence` (a local command: no model
+request, no quota), re-read every 5 min per machine with a 40 s timeout, all the time (also while the view is closed, so
+it opens on current numbers), and kept in `usage.json` next to `status.json` across restarts. On a Mac, where that
+command over ssh prints only a cost summary, it comes from the Claude usage widget's
+`~/Library/Application Support/ClaudeUsageWidget/reading.json`. A failed read keeps the last numbers. This check's own
+`claude -p /usage` is never counted as a `claude -p` run.
+
+The work-hours runs (`node ~/.claude/hooks/work-hours.js status <id>`), run times and containers are collected only while
+the view is open (every 60 s, over the same ssh path: the Unix probe gets a `work` argument, Windows machines a second
+`-EncodedCommand` call beside the main probe, since the main one has no room left under cmd.exe's limit). A failed work
+check never marks the machine offline.
+
+The card and the extended view show the **uptime of the last 15 days** per machine: 15 bars, one per day (oldest left, today right),
 each filled to the share of that day the machine was reachable (green from 95 %, yellow from 80 %, red below; grey
 when unknown), with the 15-day total. The widget writes a row to `history.json` when a machine's state changes and
 at most every 5 min otherwise; a row counts for at most 15 min, so time with the widget closed or this PC asleep is
@@ -233,9 +237,9 @@ The probe writes nothing on the remote machines.
 
 Once a read token is saved, the pill's value row shows each machine's 0–100 productivity score for today, under its
 name and over its state bar, in the score's colour (80 and up green, 50–79 amber, under 50 red), and the card's tile head shows
-"Score N". Show more details lists the 6 parts (shipped work, busy time, AI pace, quality, CI service, health) with
-the points each lost and why. A machine the dashboard has no score for, a refused token, a failed read or a score
-older than 15 minutes shows "–", never 0; the reason is in the extended view and `widget.log`.
+"Score N"; the company dashboard lists its 6 parts (shipped work, busy time, AI pace, quality, CI service, health). A
+machine the dashboard has no score for, a refused token, a failed read or a score older than 15 minutes shows "–", never
+0; the reason is in `widget.log`.
 
 Save the dashboard's read token on this PC; it is encrypted for this Windows user (DPAPI)
 in `score-token.dat` and never logged:
@@ -305,7 +309,7 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\tests\run-tests.ps1"
 
 It builds a test copy into `tests\out` and checks the plan replay (`--test-plan`) and the 3-state colour rules
 (`--test-levels`), and the card rows with a machine in focus, the footer, the right-click menu, the work-check parse
-and the extended view's rows, the alert and snooze rules, config.json and plan feed parsing, the uptime history, the all-machines
+and the extended view's cards, the alert and snooze rules, config.json and plan feed parsing, the uptime history, the all-machines
 filters and sort and the menu (`--test-ux`), the strip and other-taskbar
 placement (`--test-strip`), against the synthetic fixtures in `tests\fixtures`. It also runs `--render-sample` and
 checks that each pill (the compact one too) fits the taskbar and each card fits the screen, runs the installer's

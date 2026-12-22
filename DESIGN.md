@@ -5,12 +5,12 @@
 - **Who:** the owner, watching a small fleet of their own computers (4 built in, more from `config.json`).
 - **When:** at a glance, many times a day, from the taskbar pill; the details card (a click on the pill) when something looks off.
 - **Decision it helps make:** which machine is working, idle or offline, and is any of them near a limit (disk, RAM,
-  Claude Code 5-hour or weekly limit)?
-- **Next action:** go to the machine that is offline or full, or open "Show more details" for every session's prompt.
+  Claude Code 5-hour limit), and is its day plan on track (jobs that succeeded, failed or run late)?
+- **Next action:** go to the machine that is offline, full or behind its plan, or open "Show more details" for every machine's accounts and jobs.
 - **Evidence they need:** the state verdict per machine, its hardware, every disk, Docker, CI runners, its Claude Code
-  limits and every session with its plan step.
+  5-hour limit, its AI accounts and every job with its ETA and result.
 
-Hardest screen: the details card on the 14" laptop (1536 x 960 DIP screen, 1536 x 872 DIP work area under the top strip) with 5 machines and several sessions each.
+Hardest screen: the details card on the 14" laptop (1536 x 960 DIP screen, 1536 x 872 DIP work area under the top strip) with 5 machines and several jobs each.
 
 ## Direction: "Solarity widget family"
 
@@ -29,25 +29,33 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   the 1536 x 960 laptop, 2560 x 1352 on the 2560 x 1440 monitor), whatever the content, so the taskbar and the pill stay
   visible for the click that closes it; drawn 1.1x larger than the DPI alone (`CardZoom`), so the text, rows and spacing
   read easily; recomputed for the monitor and DPI it opens on.
-- **Extended view (Show more details):** a window maximized on the pill's monitor, drawn with the same 1.1x zoom and the
-  card's grid: the machine tiles in 2 columns from 760 DIP, 3 above 1600 DIP, as tall as their content (it scrolls). Content that is shorter leaves its room at the
-  bottom of the tile columns (each tile keeps its own height, never stretched to match a taller neighbour; the foot sits
-  at the card's bottom), never between the header and the tiles; content that is taller shrinks with the ladder below, sessions last as "+N more".
+- **Extended view (Show more details):** a window maximized on the pill's monitor: 1 card per machine in 2 columns (1
+  under 1000 DIP), all of 1 size, filling the window with a 16 DIP gutter around and between them; an odd last card takes
+  its whole row and shows its plan as 2 tables side by side. A card's order: head, problems, gauges, facts, AI accounts,
+  today, last 24 hours, day plan (the height left). Its text is 14.7 px at 100 % and grows up to 1.5x while every job
+  fits. The plan's columns are alike on every card; a long title or result wraps, and the rows that do not fit stand
+  behind "+N more". A card under 360 DIP holds its gauges in its head and drops the facts. The view scrolls only while a
+  plan is opened or a card would be lower than 264 DIP.
+- **Extended view, colours:** an active account is filled in the link colour, a ready one has a muted outline, one that
+  needs a sign-in an amber outline. A job's state has its own mark and colour: running a dot in the link colour, waiting
+  a muted ring, succeeded a green check, failed a red cross; the last 24 hours are 1 bar, green then red.
+- **Content shorter than the card** leaves its room at the bottom of the tile columns (each tile keeps its own height, never
+  stretched to match a taller neighbour; the foot sits at the card's bottom), never between the header and the tiles;
+  content that is taller shrinks with the ladder below, jobs last as "+N more".
 - **Grid:** 1 tile per machine, 2 columns from 760 DIP (the laptop included), 3 above 1600 DIP, with 16 px between
   tiles across and down at 100% scale (`TileGap`, scaled by the DPI, not by `CardZoom`). Tiles are split across the
   columns so the tallest column is as short as possible, keeping the machines' order down each column; each column's
   free room sits only at its bottom and is never taller than 1 tile row (a self-test checks both screens; `--test-ux`
-  prints the extended view's columns and the room under each). An offline tile folds its unknown sessions and runs into
-  1 heading, "Sessions and runs · unknown while offline" (issue 162).
+  prints the extended view's card rectangles).
 - **Closed and open tiles:** a closed tile shows its head (name, heartbeat badge, state chip), the verdict line and 2 to
-  4 numbers (CPU, RAM, disk, the 5-hour and weekly limits as "5-hour 0%"); a click on the tile opens or closes it. An
+  4 numbers (CPU, RAM, disk, the 5-hour limit as "5-hour 0%"); a click on the tile opens or closes it. An
   offline machine is 1 line (name, "offline · seen …"), wrapping to a 2nd line only when its error does not fit.
-  Long text never ends in "…" when it fits in 2 or 3 lines: score-part reasons wrap to 3 lines, problems, the
+  Long text never ends in "…" when it fits in 2 or 3 lines: problems, the
   offline line and the Containers line to 2 (issue 162). The card opens tiles to fill its room in this order: the
   machine in focus and the user's clicks, then working machines, then idle ones, each kept open only if the card still
   fits without shrinking anything else. Room still left then makes open tiles rich in the same order (last prompt,
   work-hours runs, containers, 15-day uptime, Claude usage and gh sign-in), and after that the content is drawn up to
-  1.5x larger (`FillZoom`, in 5% steps) while the columns, the rich tiles and every session still fit; the gaps stay
+  1.5x larger (`FillZoom`, in 5% steps) while the columns, the rich tiles and every job still fit; the gaps stay
   16 px.
 - **Heartbeat badge:** a stale or missing Olympus heartbeat is 1 small chip in the tile's head ("heartbeat 9 min old",
   "no heartbeat"), not a problem line.
@@ -58,24 +66,24 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   target and its seat ("Iris · okeanos@ seat").
 - **Header:** the title and 1 hero verdict line beside it, 18 px on a soft chip of its state's surface (a warning icon
   and "Selene and Nyx offline · Iris needs a look", or "All 4 machines reachable" in green), then the totals: the
-  state chips (working, idle, offline) tinted, and the activity totals (runners online, sessions running, claude -p
+  state chips (working, idle, offline) tinted, and the activity totals (runners online, jobs running, claude -p
   runs) quiet, with a small mark and muted words (a runner state that is not green keeps its ink). A faint wash of the card's state colour (slate when red) fades down the header.
 - **Tile surface:** a soft 4-layer shadow, a vertical gradient (lighter at the top), a top highlight, a 4-DIP state rail
   on the left that fades out, and a faint state wash across the head; the machine glyph sits in a rounded badge.
 - **Icons:** Segoe Fluent Icons (Segoe MDL2 Assets as fallback, a dot when neither exists): box for Docker, gears for CI
-  runners and busy runners, command prompt for Sessions, clock for the Claude limits, warning for the hero line,
+  runners and busy runners, command prompt for Running jobs, clock for the Claude limit, warning for the hero line,
   chevron on the footer button.
-- **Groups inside a tile:** the meters, the Docker and CI panels, the limits and the sessions each start 8 DIP below
+- **Groups inside a tile:** the meters, the Docker and CI panels, the limit and the running jobs each start 8 DIP below
   the row before (none on a tight card), twice the gap inside a group.
 - **Tile, top to bottom:** name and state chip (the verdict first); OS, power, uptime and when it was seen; problems
   (yellow, red when offline); CPU, RAM and every disk as meters (label and value over a bar); Docker and CI runners as
-  small panels; the Claude Code 5-hour and weekly limits side by side with 70% and 90% marks; every session with its
-  plan step and progress, the claude -p run count on the Sessions line.
+  small panels; the Claude Code 5-hour limit with 70% and 90% marks; every running job with its
+  ETA and passed checks, the claude -p run count on the Running jobs line.
 - **Shrinking for short screens:** spacing tightens first, then the busy-runner names go, then tiles drop their meters,
   panels and limits one at a time (offline first, then idle; never the machine in focus), keeping their verdict,
-  problems and sessions; only then are sessions cut per tile as "+N more" (machines out of focus first), and any room
-  left is given back 1 session at a time. Lists are cut only after everything else.
-- **Focus:** pointing at a pill cell outlines that machine's tile in the link colour and protects its sessions from cuts.
+  problems and jobs; only then are jobs cut per tile as "+N more" (machines out of focus first), and any room
+  left is given back 1 job at a time. Lists are cut only after everything else.
+- **Focus:** pointing at a pill cell outlines that machine's tile in the link colour and protects its jobs from cuts.
 - The heartbeat has no GPU or temperature reading, so the card shows neither.
 
 ## Tokens
@@ -114,6 +122,6 @@ Colours are roles in `src/MachinesWidget.cs` (`Palette`); components never use r
 ## Do and don't
 
 - Do say what each number is ("4/4 up · 1 busy", "30 % of 931 GB"), with units.
-- Do keep every session visible when the screen has room; "+N more" is the last resort.
+- Do keep every running job visible when the screen has room; "+N more" is the last resort.
 - Don't add keyboard shortcuts, modes or settings nobody asked for.
 - Don't put real machine names, hosts or users in screenshots: renders use the invented sample data.
