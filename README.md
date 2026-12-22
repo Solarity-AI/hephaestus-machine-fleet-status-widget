@@ -10,7 +10,9 @@ A narrow taskbar pill (Windows 11) that shows the state of your computers at a g
 Click a machine on it for a card with that machine's details. The machines come from your own `config.json`: nothing
 about a real machine is built in.
 
-![The card, drawn by --render-sample from fixed sample data](docs/card.png)
+**Show more details** opens every machine's day in 1 window:
+
+![Show more details with 4 machines, drawn by --render-sample from fixed sample data](docs/details.png)
 
 ```
 ( ATLAS | IRIS | SELENE | NYX )
@@ -34,11 +36,11 @@ mark. Offline has a dashed mark and a dimmed name.
 | yellow | idle | reachable, with no running job, or no fresh plan feed to know it from |
 | red | offline | ssh fails, the check did not answer within the 45 s round, or it has not been checked yet |
 
-The `local` machine is this PC, so it is never red. Problems (gh or Claude Code signed out, a heartbeat more than 6 min old, a disk or
-memory at 90 % or more, battery under 30 % off AC) are listed in the card but do not change the colour. Busy GitHub
-Actions runners are shown in the card and do not count as working.
-On a Mac the memory rule uses macOS's own free-memory level (`kern.memorystatus_level`), because the
-heartbeat counts the file cache as used memory.
+The `local` machine is this PC, so it is never red. Show more details draws a machine no check has reached yet in grey.
+Problems (gh or Claude Code signed out, a heartbeat more than 6 min old, a disk or memory at 90 % or more, battery under
+30 % off AC) are listed in the card but do not change the colour. Busy GitHub Actions runners are shown in the card and
+do not count as working. On a Mac the memory rule uses macOS's own free-memory level (`kern.memorystatus_level`),
+because the heartbeat counts the file cache as used memory.
 
 ## The card
 
@@ -82,8 +84,8 @@ fill the window; with an odd number of machines the last card takes its whole ro
 
 - **Head:** name, state, operating system, power and uptime; its problems in 1 line; then CPU, RAM, disks and the
   5-hour limit of its Claude account as bars (the limit green under 70 %, yellow from 70 %, red from 90 %)
-- **1 line of facts:** when the 5-hour limit resets, Docker, CI runners, pool jobs, `claude -p` and work-hours runs,
-  today's score and the uptime of the last 15 days
+- **1 line of facts:** when the 5-hour limit resets, today's score, Docker, CI runners, pool jobs, `claude -p` and
+  work-hours runs, and the uptime of the last 15 days
 - **AI accounts:** 1 chip per account, filled with the number of its running jobs while it is active ("1 late" for a job
   past its ETA), an outline when it is ready, "sign-in needed" when it is not
 - **Today** and **Last 24 h:** the jobs that succeeded, failed, run and wait, then the success and failure rate
@@ -91,9 +93,10 @@ fill the window; with an odd number of machines the last card takes its whole ro
   thinking mode, ETA and result ("3 of 5 checks", "passed 14:02", "failed: late, still running"). Jobs that do not fit
   stand behind a "+N more" row; a click on it opens the whole plan, and the view then scrolls
 
-The accounts, counts and jobs come from the [plan feed](#plan-feed); without one these parts say "No plan data". The view
-is drawn up to 1.5 times larger while every job still fits. On a low card (5 machines on a small screen) the bars move
-into the head and the line of facts is left out, so more jobs show.
+The accounts, counts and jobs come from the [plan feed](#plan-feed); without one these parts say "No plan data", and
+with one older than 15 min running jobs turn grey and active accounts are only outlined. The view is drawn up to 1.5
+times larger while every job still fits. On a low card (5 machines on a small screen) the bars move into the head and
+the line of facts is left out, so more jobs show.
 
 The 5-hour limit comes from each machine's own `claude -p "/usage" --no-session-persistence` (a local command: no model
 request, no quota), re-read every 5 min per machine with a 40 s timeout, all the time (also while the view is closed, so
