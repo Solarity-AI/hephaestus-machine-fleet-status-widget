@@ -19,13 +19,15 @@ What it shows and why is in [README.md](README.md).
   (`%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`), no .NET SDK, so C# 5 only. Its header comment lists
   every command-line mode. Jump to a class with `git grep -n "class <Name>" src/MachinesWidget.cs` and read that
   range, not the whole file. Where things live, by class name:
-  - `Rules`: the 3 states and the problem rules (working within 5 min, stale heartbeat, full disk, low battery).
+  - `Rules`: the 3 states and the problem rules (working = a job running there in a fresh plan feed, stale heartbeat, full disk, low battery).
   - `Probes`: the read-only ssh probe scripts sent to each machine; `Collector`: one collection round, parsing the
     probe output and the Olympus heartbeats; `Proc`: child processes with timeouts, never with a console window.
+  - `PlanFeed`, `FeedMachine`, `FeedJob`, `FeedAccount`: each machine's AI accounts, jobs and results from the plan feed,
+    the JSON file README.md "Plan feed" defines (`SampleFeedJson` is the made-up one); the widget never decides a result.
   - `SessionParser`, `Plan`, `Prompts`: reading a Claude Code transcript (task step, last prompt); `WorkInfo`,
     `UsageInfo`: the extended view's work-hours runs and Claude usage; `Scores`, `DayScore`: today's 0–100 score per
     machine from the company dashboard (`--save-score-token`, the DPAPI read token, the pill's value row and the 6 parts).
-  - `MachineConfig`: the machine list, runner sources and scores address from `config.json` (live-reloaded; this PC
+  - `MachineConfig`: the machine list, runner sources, scores address and plan feed file from `config.json` (live-reloaded; this PC
     alone when there is none; nothing built in); `UptimeHistory`: `history.json` and the 15-day uptime bars.
   - `Painter`, `Palette`: drawing the pill, card, menu and extended view, and their colours; `Widget`: the window,
     hover, menu and timers; `DetailsForm`: the extended view window; `AllMachinesForm` and `MachineFilter`: the Show

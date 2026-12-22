@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- A machine that replies while its session scan times out now shows “activity unknown” and avoids a false offline alert.
+- A machine counts as working when the new plan feed (a JSON file `config.json` names in `planFeed`) has a job running there. The card and the Show all machines list show those jobs instead of Claude Code sessions; the session scan, its timeouts and the weekly limit are gone.
+- A machine that replies while a slow sign-in check times out counts as reachable, so it causes no false offline alert.
 
 ## 1.7.0 (2026-12-11)
 
