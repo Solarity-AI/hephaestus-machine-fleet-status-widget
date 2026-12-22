@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.8.0 (2026-12-22)
+
 - A machine counts as working when the new plan feed (a JSON file `config.json` names in `planFeed`) has a job running there. The card and the Show all machines list show those jobs instead of Claude Code sessions; the session scan, its timeouts and the weekly limit are gone.
 - Show more details is a new view: 1 card per machine, all the same size and filling the screen, with its AI accounts (which are active, which need a sign-in), today's results, the success and failure rate of the last 24 hours and the day plan: every job with its account, model, thinking mode, ETA and result. A plan too long for its card opens with a click on "+N more".
 - A machine that replies while a slow sign-in check times out counts as reachable, so it causes no false offline alert.
