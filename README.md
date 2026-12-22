@@ -25,18 +25,16 @@ as its name or score. Without scores the name takes the value row.
 
 ## Colours
 
-Each machine uses 1 of 3 colours. Working has a solid mark with a soft glow. Idle and activity unknown have a solid
+Each machine uses 1 of 3 colours. Working has a solid mark with a soft glow. Idle has a solid
 mark. Offline has a dashed mark and a dimmed name.
 
 | Colour | State | Meaning |
 | --- | --- | --- |
-| green | working | reachable, and Claude Code is doing work there: a session transcript (or one of its subagents') under `~/.claude/projects` changed in the last 5 min, or a headless `claude -p` / `claude --print` run (work-hours and other scripted runs) is going |
-| yellow | idle | reachable, with no such work |
-| yellow | activity unknown | ssh replied during this check, but the session scan timed out. A complete process-count line or a successful parallel Windows check confirms reachability. Incomplete session and sign-in results are discarded. |
+| green | working | reachable, and at least 1 job runs there now in a [plan feed](#plan-feed) at most 15 min old |
+| yellow | idle | reachable, with no running job, or no fresh plan feed to know it from |
 | red | offline | ssh fails, the check did not answer within the 45 s round, or it has not been checked yet |
 
-The `local` machine is this PC, so it is never red. The desktop app's own Claude Code processes run without `-p`, so an open but
-idle desktop session stays yellow. Problems (gh or Claude Code signed out, a heartbeat more than 6 min old, a disk or
+The `local` machine is this PC, so it is never red. Problems (gh or Claude Code signed out, a heartbeat more than 6 min old, a disk or
 memory at 90 % or more, battery under 30 % off AC) are listed in the card but do not change the colour. Busy GitHub
 Actions runners are shown in the card and do not count as working.
 On a Mac the memory rule uses macOS's own free-memory level (`kern.memorystatus_level`), because the
@@ -45,8 +43,8 @@ heartbeat counts the file cache as used memory.
 ## The card
 
 The card opens when you click the pill (never on hover) on the machine you clicked; while it is open it follows the
-machine under the pointer: that machine is shown in full, with every active session, and the other 4 show only their name line, any problems and
-their freshest session ("+2 more" when there are others).
+machine under the pointer: that machine is shown in full, with every running job, and the other 4 show only their name line, any problems and
+their first running job ("+2 more" when there are others).
 Click the pill again, or anywhere outside the card, to close it.
 
 A title row with the count per state and a strip with one segment per machine, then one tile per machine, with a rail
@@ -56,12 +54,12 @@ in its state colour (an offline tile's stale numbers are dimmed):
   first letter) tinted by the state, name, OS, battery or AC, uptime, when Olympus last heard from it ("seen 2 min ago") and the state as a chip
 - any problem in plain words, as a tinted callout (shown for every machine, in focus or not)
 - CPU, RAM and disk as small meters (a meter turns yellow at the 90 % problem level for RAM and disks)
-- Claude Code: signed in or out, the number of active sessions, of running `claude -p` runs and of `claude` processes
-- each active session: project, title, how long since it last changed, running subagents, and its current task step
-  with a progress bar and "k/n done" (replayed from the session's `update_plan`, `wrap_up` and `TodoWrite` tool calls)
+- Claude Code: signed in or out, the number of running `claude -p` runs and of `claude` processes
+- each running job of the plan feed: title, repo, ETA ("late" once it has passed), account, model and thinking mode, and
+  its passed checks with a progress bar ("3 of 5 checks")
 - gh signed in or out, Docker containers and runners (from the ssh probe's `docker ps` when Olympus has no Docker
   line), GitHub runners online and busy
-- compute pool: the job it runs (repo#issue or idle), its weekly pace against the target and its seat
+- compute pool: the job it runs (repo#issue or idle), its pace against the target and its seat
 - a stale or missing heartbeat as 1 small badge in the head
 
 A machine renamed in `config.json` keeps its past: list the old name under `former`, and heartbeats, history and
@@ -71,10 +69,10 @@ uptime rows are ignored until they age out.
 Each tile is closed (its verdict and 2 to 4 numbers) or open (everything); click a tile to switch it. The card opens as
 many as fit, working machines first, and an offline machine takes 1 line.
 
-A session without a task list takes 1 line. When Olympus does not answer, a callout above the footer says so. The
+When Olympus does not answer, a callout above the footer says so. The
 footer says "Checking now…" while a round runs (also right after Refresh now) and adds the result's age, as in
 "Updated 14:02 (7 min ago)", once it is 3 min old. The card and the right-click menu follow the Windows light or dark
-theme, and the card shrinks the session list to fit the screen.
+theme, and the card shrinks the list of running jobs to fit the screen.
 
 ## Show more details: all work on every machine
 
@@ -82,15 +80,14 @@ The **Show more details** button at the bottom of the card (also the first item 
 extended view: a resizable window above the taskbar, up to 900 × 1000 (scaled by the screen's DPI), that scrolls
 inside when the list is longer. It lists every machine in full, nothing summarised:
 
-- **Claude Code sessions:** every session active in the last 15 min with project, title, age, running subagents, its
-  last typed prompt (slash commands as typed; hook feedback, tool results and injected text skipped; token shapes and
-  `password=`-style values shown as `[hidden]`), and its task step with progress, or "no task list"
+- **Running jobs:** every job the plan feed says runs there now, with title, repo, ETA, account, model, thinking mode and
+  passed checks
 - **claude -p and work-hours runs:** each `claude -p` run and how long it has run, and each open work-hours run
   (`node ~/.claude/hooks/work-hours.js status <id>`): run id, status, tasks done of total, time left and the next task
 - **CI runners and containers:** GitHub runners online and busy (with names), the Docker heartbeat line, and every
   running container with its status (`docker ps`)
-- **Sign-in and processes:** Claude Code and gh sign-in, session and process counts
-- **Claude Code usage:** the 5-hour limit and the weekly limit (all models), each as a tinted panel with its percentage in big coloured digits, a thick bar with marks at 70 % and 90 % (green
+- **Sign-in and processes:** Claude Code and gh sign-in, running job and process counts
+- **Claude Code usage:** the 5-hour limit as a tinted panel with its percentage in big coloured digits, a thick bar with marks at 70 % and 90 % (green
   under 70 %, yellow from 70 %, red from 90 %) and its reset time. It comes from each machine's own
   `claude -p "/usage" --no-session-persistence` (a local command: no model request, no quota), re-read every 5 min
   per machine with a 40 s timeout, all the time (also while the view is closed, so it opens on current numbers),
@@ -115,8 +112,8 @@ unknown, not offline, and a day with less than 15 min on record shows grey.
 ## Show all machines
 
 **Show all machines** (right-click menu) opens a resizable list window with one row per machine: name, state, OS,
-last seen, Claude Code sessions, CPU, disk, 15-day uptime and problems. Search matches the name, code, OS, state,
-problems, sessions and busy runners; the State filter keeps working, idle or offline machines, the OS filter Windows, Linux or macOS; a column
+last seen, running jobs, CPU, disk, 15-day uptime and problems. Search matches the name, code, OS, state,
+problems, running jobs and busy runners; the State filter keeps working, idle or offline machines, the OS filter Windows, Linux or macOS; a column
 title sorts by it (names A to Z; numbers largest first, missing ones last). It says how many match ("3 of 5
 machines"), updates with every round, and keeps the search, filters and sort in settings.txt. Double-click a machine to open a terminal on it.
 
@@ -134,7 +131,8 @@ PC alone, under its Windows name. **Edit config** (right-click menu) creates it 
     { "name": "Build box", "ssh": "build-box", "kind": "unix", "os": "Ubuntu 24.04" }
   ],
   "runnerSources": ["orgs/example-org", "repos/example-org/demo-app"],
-  "scoresUrl": "https://dashboard.example.com/api/scores/today"
+  "scoresUrl": "https://dashboard.example.com/api/scores/today",
+  "planFeed": { "machine": "Build box", "path": "~/plan-feed.json" }
 }
 ```
 
@@ -142,8 +140,8 @@ Each machine needs a `name` (up to 20 characters, shown in full on the pill) and
 at most 1), an `ssh` host alias. `code` (1 to 3 letters or digits, used in the log) defaults to the first 2 letters,
 `kind` (`local`, `win` or `unix`) to `unix`. `seat` is the compute-pool seat (the dashboard's id for its score),
 `former` the names it had before, `icon` its badge mark and `runners` the name prefixes of its GitHub and Docker
-runners. `runnerSources` lists the GitHub runner lists to read (`orgs/<org>` or `repos/<owner>/<repo>`) and
-`scoresUrl` the dashboard's day-score address; leave either out to skip it. 1 to 8 machines fit the pill. The widget
+runners. `id` and `host` (both optional) are other names the plan feed may use for it. `runnerSources` lists the GitHub runner lists to read (`orgs/<org>` or `repos/<owner>/<repo>`) and
+`scoresUrl` the dashboard's day-score address, `planFeed` the [plan feed](#plan-feed)'s file; leave any out to skip it. 1 to 8 machines fit the pill. The widget
 checks the file every 5 s and before each round and uses a saved change at once. A file it cannot read or parse keeps
 the last good list and shows the reason in the card, for example "config.json: … (still using the last good config)".
 
@@ -160,6 +158,53 @@ says "Alerts snoozed until …"). **Compact pill** shows only the state dots. **
 puts a copy of the pill on each other monitor's taskbar; a click and the menu work there too, but only the main
 pill can be dragged. All of these are saved in settings.txt.
 
+## Plan feed
+
+Each machine's AI accounts, its jobs of today and their results come from 1 JSON file, the plan feed. Any job of yours can
+write it; the widget only reads it. This section is the 1 place that defines it (version 1).
+
+`planFeed` in `config.json` says where it is: `{ "path": "<file on this PC>" }`, or
+`{ "machine": "<a machine of the list>", "path": "<file on that machine>" }`, read inside that machine's normal ssh check.
+A path may start with `~` (the home folder) and, on Windows, hold `%NAME%` variables.
+
+```json
+{
+  "schema": 1,
+  "generatedAt": "2026-11-22T05:57:00-06:00",
+  "machines": [
+    {
+      "id": "atlas",
+      "accounts": [ { "name": "Account A", "ready": true, "active": true } ],
+      "jobs": [
+        { "id": "J1", "title": "Plain words, at most 60 characters", "repo": "demo-app",
+          "account": "Account A", "model": "Model name", "effort": "max",
+          "start": "2026-11-22T05:20:00-06:00", "eta": "2026-11-22T07:00:00-06:00", "end": null,
+          "state": "running", "checksPassed": 3, "checksTotal": 5, "note": "" }
+      ],
+      "day": { "planned": 9, "succeeded": 3, "failed": 1, "running": 2, "waiting": 3 },
+      "last24h": { "succeeded": 7, "failed": 2 }
+    }
+  ]
+}
+```
+
+- `id`: the feed machine is the one whose `id`, `name` or `host` in `config.json` is the same, upper or lower case (its
+  ssh alias counts as its host).
+- `accounts`: `ready` = the account can start a job on that machine now; `active` = it runs at least 1 job there now.
+- `state` is 1 of `waiting`, `running`, `succeeded` and `failed`. The feed decides it and the widget shows it as it is:
+  - succeeded: every acceptance check passed and `end` is at or before `eta`;
+  - failed: a check failed, the job ended blocked or in error, or `eta` passed before every check passed. A job that passes
+    later stays failed, with the `note` "passed late HH:mm"; a job still running past its `eta` is failed, with the `note`
+    "late, still running", and still counts as running there.
+- `day` counts the jobs whose `eta` falls on today's local date; `last24h` counts the finished jobs whose `eta` fell in the
+  last 24 hours.
+- Times are ISO 8601 with an offset. Unknown fields are ignored; a missing field shows as "unknown", never as 0.
+
+Without the key, with a file that cannot be read or is not a version 1 feed, or for a machine the feed does not list, the
+widget says "no plan data" and everything else works as before. A feed older than 15 minutes keeps its last rows, says
+"plan data is N min old" and no longer makes a machine count as working. While the feed's machine does not answer, the
+last feed stays and grows old.
+
 ## Data sources
 
 Collected inside the widget on a background thread every 60 seconds (or the Refresh every setting), all machines in parallel, so no console window
@@ -168,10 +213,9 @@ held each probe's start up by 5 to 35 seconds):
 
 1. **Olympus heartbeats** (hardware, Docker): the `olympus_machines` MCP tool at the address and with the Bearer
    header Claude Code already keeps in `~/.claude.json` (`mcpServers.olympus`). The token stays in memory; it is never logged or written.
-2. **Claude Code activity**: a read-only probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on
-   every other machine, and a local scan on this PC. It reads `~/.claude/projects/*/*.jsonl` files that changed in
-   the last 15 minutes (subagent files count too) and sends back only the title, working folder, plan lines and a few user lines (for the last prompt, masked by the widget), plus
-   the number of running `claude` processes whose arguments include `-p` or `--print`.
+2. **Process counts and the plan feed**: a read-only probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on
+   every other machine, and a local check on this PC: the number of `claude` processes and of those whose arguments
+   include `-p` or `--print`, and on the `planFeed` machine the feed's file. No transcript is read.
    Windows machines get the whole probe inside `powershell -EncodedCommand` (never on stdin: Windows OpenSSH
    sometimes never passed on the end of stdin, and PowerShell then waited for it forever); Unix machines get it on
    stdin through `sh -s`.
@@ -243,7 +287,7 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\uninstall.ps1"
 
 | File | What |
 | --- | --- |
-| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle, activity unknown or offline), `activityUnknown`, state, problems, hardware, sessions (with each one's masked `lastPrompt`), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) and `claudeUsage` (5-hour and weekly limits, reset times, account, sync time) (no secrets) |
+| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state, problems, hardware, `runningJobs` and `planWarning` (null: no fresh plan feed), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) and `claudeUsage` (5-hour and weekly limits, reset times, account, sync time) (no secrets) |
 | `%USERPROFILE%\.local\state\machines-widget\usage.json` | the last Claude Code usage reading per machine, so a restarted widget shows it at once |
 | `%USERPROFILE%\.local\state\machines-widget\widget.log` | one line per refresh (changes in full, otherwise "unchanged"), plus a "slow round" line with each part's start and duration when a round takes over 15 s; rotates to `widget.log.1` at 512 KB |
 | `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position, the refresh interval, compact pill, every taskbar, alerts on or off, the alert time and the snooze end |
@@ -261,7 +305,7 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\tests\run-tests.ps1"
 
 It builds a test copy into `tests\out` and checks the plan replay (`--test-plan`) and the 3-state colour rules
 (`--test-levels`), and the card rows with a machine in focus, the footer, the right-click menu, the work-check parse
-and the extended view's rows, the alert and snooze rules, config.json parsing, the uptime history, the all-machines
+and the extended view's rows, the alert and snooze rules, config.json and plan feed parsing, the uptime history, the all-machines
 filters and sort and the menu (`--test-ux`), the strip and other-taskbar
 placement (`--test-strip`), against the synthetic fixtures in `tests\fixtures`. It also runs `--render-sample` and
 checks that each pill (the compact one too) fits the taskbar and each card fits the screen, runs the installer's

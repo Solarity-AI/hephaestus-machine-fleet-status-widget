@@ -1,107 +1,112 @@
 pill font: {{Segoe UI Variable Display|Segoe UI}}
 ## focus Kronos
-title | Machines | 1 working · 3 idle · 1 offline · 6 sessions running
+title | Machines | 2 working · 2 idle · 1 offline · 4 jobs running
 head | Atlas | working
 text | Windows 11 Home · kronos@ seat · seen just now · this PC
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | 6 active
-sess | p1 | 1 min ago
-step | Run the checks | 2/5 done
-sess | p2 (automated) | 2 min ago
-sess | p3 | 3 min ago
-sess | p4 | 4 min ago
-sess | p5 | 5 min ago
-sess | p6 | 6 min ago
-head | Forge | idle
+sect | Running jobs | 3
+sess | Make the landing page faster · website | ETA hh:mm
+step | Account B · Opus 5.6 · high | 1 of 4 checks
+sess | Run the sample checks · demo-app | ETA hh:mm
+step | Account A · Opus 5.6 · max | 3 of 5 checks
+sess | Move the sample data to the new tables · demo-api | late · ETA hh:mm
+step | Account C · Sonnet 5.6 · max | 2 of 6 checks
+head | Forge | working
 text | Ubuntu 22.04 · forge@ seat · seen just now
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
+sect | Running jobs | 1
+sess | Build the nightly sample · demo-app | ETA hh:mm
+step | Account D · Opus 5.6 · max | 2 of 3 checks
 head | Iris | idle
 text | Windows 11 Pro · okeanos@ seat · seen just now
 warn | GitHub CLI (gh) is signed out
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
+sect | Running jobs | none
 head | Selene | offline
 text | macOS (M4) · hyperion@ seat · seen just now
 warn | Offline: ssh failed (Connection timed out)
-sect | Sessions | unknown while offline
+sect | Running jobs | none
 head | Nyx | idle
 text | Windows 10 Pro · krios@ seat · seen just now
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
+sect | Running jobs | none
 button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
 ## focus Okeanos, pinned
-title | Machines | 1 working · 3 idle · 1 offline · 6 sessions running
+title | Machines | 2 working · 2 idle · 1 offline · 4 jobs running
 head | Atlas | working
 text | Windows 11 Home · kronos@ seat · seen just now · this PC
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | 6 active
-sess | p1 | 1 min ago
-step | Run the checks | 2/5 done
-sess | p2 (automated) | 2 min ago
-sess | p3 | 3 min ago
-sess | p4 | 4 min ago
-sess | p5 | 5 min ago
-sess | p6 | 6 min ago
-head | Forge | idle
+sect | Running jobs | 3
+sess | Make the landing page faster · website | ETA hh:mm
+step | Account B · Opus 5.6 · high | 1 of 4 checks
+sess | Run the sample checks · demo-app | ETA hh:mm
+step | Account A · Opus 5.6 · max | 3 of 5 checks
+sess | Move the sample data to the new tables · demo-api | late · ETA hh:mm
+step | Account C · Sonnet 5.6 · max | 2 of 6 checks
+head | Forge | working
 text | Ubuntu 22.04 · forge@ seat · seen just now
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
+sect | Running jobs | 1
+sess | Build the nightly sample · demo-app | ETA hh:mm
+step | Account D · Opus 5.6 · max | 2 of 3 checks
 head | Iris | idle
 text | Windows 11 Pro · okeanos@ seat · seen just now
 warn | GitHub CLI (gh) is signed out
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
+sect | Running jobs | none
 head | Selene | offline
 text | macOS (M4) · hyperion@ seat · seen just now
 warn | Offline: ssh failed (Connection timed out)
-sect | Sessions | unknown while offline
+sect | Running jobs | none
 head | Nyx | idle
 text | Windows 10 Pro · krios@ seat · seen just now
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
+sect | Running jobs | none
 button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
 ## all, cap 2
-title | Machines | 1 working · 3 idle · 1 offline · 6 sessions running
+title | Machines | 2 working · 2 idle · 1 offline · 4 jobs running
 head | Atlas | working
 text | Windows 11 Home · kronos@ seat · seen just now · this PC
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | 6 active
-sess | p1 | 1 min ago
-step | Run the checks | 2/5 done
-sess | p2 (automated) | 2 min ago
-sess | +4 more
-head | Forge | idle
+sect | Running jobs | 3
+sess | Make the landing page faster · website | ETA hh:mm
+step | Account B · Opus 5.6 · high | 1 of 4 checks
+sess | Run the sample checks · demo-app | ETA hh:mm
+step | Account A · Opus 5.6 · max | 3 of 5 checks
+sess | +1 more
+head | Forge | working
 text | Ubuntu 22.04 · forge@ seat · seen just now
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
+sect | Running jobs | 1
+sess | Build the nightly sample · demo-app | ETA hh:mm
+step | Account D · Opus 5.6 · max | 2 of 3 checks
 head | Iris | idle
 text | Windows 11 Pro · okeanos@ seat · seen just now
 warn | GitHub CLI (gh) is signed out
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
+sect | Running jobs | none
 head | Selene | offline
 text | macOS (M4) · hyperion@ seat · seen just now
 warn | Offline: ssh failed (Connection timed out)
-sect | Sessions | unknown while offline
+sect | Running jobs | none
 head | Nyx | idle
 text | Windows 10 Pro · krios@ seat · seen just now
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
+sect | Running jobs | none
 button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · click the pill again to close · right-click for the menu
 checking: Checking now… · last update hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
@@ -151,9 +156,37 @@ compact pill at 1: width 96 of {{226|225}}, matches drawn True, cell edges betwe
 compact pill at 1.25: width 120 of {{283|281}}, matches drawn True, cell edges between dots True, cells AT FG NY
 card notice: Alerts snoozed until today hh:mm / then button
 footers: every 60 s / every 2 min / every 10 min; labels 1 minute, 2 minutes, 5 minutes, 10 minutes
-work parse: ok True, runs 1, run 2026-11-23-01-07-0708 running 26/32 left 1 h 20 min, next task 27 "Add the export test", headless 70.2;62.1, containers 2, prompt Fix the login bug, key [hidden]
+work parse: ok True, runs 1, run 2026-11-23-01-07-0708 running 26/32 left 1 h 20 min, next task 27 "Add the export test", headless 70.2;62.1, containers 2
 work parse cut off: ok False, runs 1, error the work check's answer was cut off
-command prompt: /my-work-hours mixed until hh:mm go api
+feed, 4 machines: AT 3 (working), IR none (idle), SE none (idle), NY none (idle)
+feed, 5 machines: AT 3 (working), FG 1 (working), IR none (idle), SE none (idle), NY none (idle)
+feed with a byte order mark and other keys: AT 3 (working), IR none (idle), SE none (idle), NY none (idle)
+feed refused, no file: AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed refused, : AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed refused, not json: AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed refused, []: AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed refused, {"schema":1,"machines":[: AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed refused, {"schema":2,"machines":[]}: AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed refused, {"machines":[]}: AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed without a machine: AT none (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed 15 min old: AT 3 (working)
+feed 15.9 min old: AT plan data is 15 min old (idle)
+feed 16 min old: AT plan data is 16 min old (idle)
+feed 90 min old: AT plan data is 90 min old (idle)
+feed -30 min old: AT plan data is dated in the future (idle)
+feed without its time: AT plan data has no time (idle)
+feed ids: ON 1 (working), MA 1 (working), TH 1 (working), FO 1 (working), M2 no plan data (idle)
+job Past its ETA: failed, late, still running, ETA hh:mm, end unknown, 2 of 5 checks, unknown · unknown · unknown, runs now True
+job After its ETA: failed, passed late hh:mm, ETA hh:mm, end hh:mm, 5 of 5 checks, unknown · unknown · unknown, runs now False
+job On time: succeeded, ETA hh:mm, end hh:mm, 5 of 5 checks, unknown · unknown · unknown, runs now False
+job Another state: paused, ETA unknown, end unknown, checks unknown, unknown · unknown · unknown, runs now False
+job Only a title: unknown, ETA unknown, end unknown, checks unknown, unknown · unknown · unknown, runs now False
+config planFeed {"path":"C:/demo/plan-feed.json"}: path C:/demo/plan-feed.json, read on this PC
+config planFeed {"machine":"box","path":"~/plan-feed.json"}: path ~/plan-feed.json, read on Box
+config planFeed {"machine":"Here","path":"~/plan-feed.json"}: path ~/plan-feed.json, read on this PC
+config planFeed "plan-feed.json": config.json: "planFeed" needs the "path" of its file (at most 260 characters) (showing this PC only)
+config planFeed {}: config.json: "planFeed" needs the "path" of its file (at most 260 characters) (showing this PC only)
+config planFeed {"machine":"gone","path":"x"}: config.json: "planFeed": "gone" is not 1 of the "machines" (showing this PC only)
 details button at 1.25: inside the card
 details window at 1.25: picture fits the width yes, taller than the view yes, scrolls yes; after a resize: picture fits the width yes, taller than the view yes, scrolls yes
 details button at 1: inside the card
@@ -168,44 +201,29 @@ meter |
 sect | Claude Code usage | synced 6:00am · just now
 acct | owner@example.com | Example Labs
 usage | 5-hour limit · resets Nov 23, 10:20am | 18% used
-usage | Weekly limit · resets Nov 25, 3pm | 96% used
-sect | Claude Code sessions | 6
-sess | p1 | 1 min ago
-prompt | Last prompt: “prompt for p1”
-step | Run the checks | 2/5 done
-sess | p2 (automated) | 2 min ago
-prompt | Last prompt: “prompt for p2”
-step | no task list
-sess | p3 | 3 min ago
-prompt | Last prompt: “prompt for p3”
-step | no task list
-sess | p4 | 4 min ago
-prompt | Last prompt: “prompt for p4”
-step | no task list
-sess | p5 | 5 min ago
-prompt | Last prompt: “prompt for p5”
-step | no task list
-sess | p6 | 6 min ago
-prompt | Last prompt: “prompt for p6”
-step | no task list
+sect | Running jobs | 3
+sess | Make the landing page faster · website | ETA hh:mm
+step | Account B · Opus 5.6 · high | 1 of 4 checks
+sess | Run the sample checks · demo-app | ETA hh:mm
+step | Account A · Opus 5.6 · max | 3 of 5 checks
+sess | Move the sample data to the new tables · demo-api | late · ETA hh:mm
+step | Account C · Sonnet 5.6 · max | 2 of 6 checks
 sect | claude -p and work-hours runs | 0 claude -p runs
 text | Collecting work-hours runs, run times and containers…
 sect | CI runners and containers | runner list unavailable
 text | GitHub runners: list unavailable
 text | Docker: unknown (no heartbeat)
 sect | Sign-in and processes
-text | Claude Code: signed in · 6 active sessions · 1 process
+text | Claude Code: signed in · 3 running jobs · 1 process
 text | GitHub CLI (gh): signed in
-head | Forge | idle · seen just now
+head | Forge | working · seen just now
 meter | 
 sect | Claude Code usage | synced 5:40am · 20 min ago
 usage | 5-hour limit · resets Nov 23, 11:59am | 0% used
-usage | Weekly limit · resets Nov 26, 7:59pm (America/Los_Angeles) | 72.5% used
 text | The latest check failed: no answer in 40 s
-sect | Claude Code sessions | 1
-sess | api (automated) | 1 min ago
-prompt | Last prompt: “Fix the login bug, key [hidden]”
-step | no task list
+sect | Running jobs | 1 · 1 claude -p run
+sess | Build the nightly sample · demo-app | ETA hh:mm
+step | Account D · Opus 5.6 · max | 2 of 3 checks
 sect | claude -p and work-hours runs | 2 claude -p runs · 1 work-hours run
 sess | claude -p run | running 1 h 10 min
 sess | claude -p run | running 1 h 02 min
@@ -218,50 +236,47 @@ text | Docker: unknown (no heartbeat)
 sess | forge-01 | Up 3 hours
 sess | old-db | Exited (0) 2 days ago
 sect | Sign-in and processes
-text | Claude Code: signed in · 1 active session · 1 claude -p run · 1 process
+text | Claude Code: signed in · 1 running job · 1 claude -p run · 1 process
 text | GitHub CLI (gh): signed in
 head | Iris | idle · seen just now
 warn | GitHub CLI (gh) is signed out
 meter | 
 sect | Claude Code usage | not read
 warn | Usage not read: Claude Code printed no limits (signed out?)
-sect | Claude Code sessions | 0
-text | None active in the last 15 min
+sect | Running jobs | none
 sect | claude -p and work-hours runs | 0 claude -p runs
 warn | Work check failed: the work check's answer was cut off
 sect | CI runners and containers | runner list unavailable
 text | GitHub runners: list unavailable
 text | Docker: unknown (no heartbeat)
 sect | Sign-in and processes
-text | Claude Code: signed in · no active session · 1 process
+text | Claude Code: signed in · no running job · 1 process
 text | GitHub CLI (gh): signed out
 head | Selene | offline · seen just now
 warn | Offline: ssh failed (Connection timed out)
 meter | 
 sect | Claude Code usage | synced 5:47am · 12 min ago
 usage | 5-hour limit · nothing used yet | 0% used
-usage | Weekly limit | 91% used
 text | From the Mac's Claude usage widget
-sect | Sessions and runs | unknown while offline
+sect | Running jobs | none
 sect | CI runners and containers | runner list unavailable
 text | GitHub runners: list unavailable
 text | Docker: unknown (no heartbeat)
 sect | Sign-in and processes
-text | Claude Code: signed in · sessions unknown · 1 process
+text | Claude Code: signed in · no running job · 1 process
 text | GitHub CLI (gh): signed in
 head | Nyx | idle · seen just now
 meter | 
 sect | Claude Code usage | checking…
-text | Reading the 5-hour and weekly limits…
-sect | Claude Code sessions | 0
-text | None active in the last 15 min
+text | Reading the 5-hour limit…
+sect | Running jobs | none
 sect | claude -p and work-hours runs | 0 claude -p runs
 text | Collecting work-hours runs, run times and containers…
 sect | CI runners and containers | runner list unavailable
 text | GitHub runners: list unavailable
 text | Docker: unknown (no heartbeat)
 sect | Sign-in and processes
-text | Claude Code: signed in · no active session · 1 process
+text | Claude Code: signed in · no running job · 1 process
 text | GitHub CLI (gh): signed in
 foot | Updated hh:mm · every 60 s while this view is open · scroll for more
 cells: AT AT FG NY NY
@@ -345,15 +360,15 @@ sort name: AT IR NY SE
 sort state: AT IR SE NY
 sort os: SE NY AT IR
 sort seen: AT SE IR NY
-sort sessions: AT IR SE NY
+sort jobs: AT IR SE NY
 sort cpu: AT IR SE NY
 sort disk: IR AT SE NY
 sort uptime: IR SE AT NY
 filter offline windows: NY
-list row AT: Atlas (this PC) | working · seen 2 min ago | Windows 11 Home | 2 min ago | 2 | 23 % | 30 % | 100 % | 
+list row AT: Atlas (this PC) | working · seen 2 min ago | Windows 11 Home | 2 min ago | 3 | 23 % | 30 % | 100 % | 
 list row IR: Iris | idle · seen 9 min ago | Windows 11 Pro | 9 min ago | 0 | 23 % | 93 % | 93.5 % | Heartbeat 9 min old; GitHub CLI (gh) is signed out; Disk is 93 % full
-list row SE: Selene | offline · seen 2 min ago | macOS (M4) | 2 min ago | unknown | 23 % | 30 % | 99 % | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
-list row NY: Nyx | offline · Olympus not reached | Windows 10 Pro | no heartbeat | unknown |  |  | no history yet | Offline: not checked yet
+list row SE: Selene | offline · seen 2 min ago | macOS (M4) | 2 min ago | 0 | 23 % | 30 % | 99 % | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
+list row NY: Nyx | offline · Olympus not reached | Windows 10 Pro | no heartbeat | 0 |  |  | no history yet | Offline: not checked yet
 view settings: search 'demo = api', state offline, os macos, sort cpu, alerts False, round trip True
 view settings damaged: state '', os '', sort '', search 200 characters
 card alert: Olympus not reached (timed out): hardware may be out of date
@@ -387,23 +402,26 @@ probe extras: docker up, containers runner-a,db, pool known True, jobs demo-app#
 probe extras without a pool: docker none, pool known False, pool text idle, pace cell none
 worker.json current: "current": { "repo": "Example/api", "issue": 9 } => api#9, idle ''
 ## closed tiles, Atlas open (sample)
-title | Machines | 1 working · 1 idle · 2 offline · 4/4 runners online · 2 sessions running · 1 claude -p run
+title | Machines | 1 working · 1 idle · 2 offline · 4/4 runners online · 3 jobs running · 1 claude -p run
 head | Atlas | working
 text | Windows 11 Home · kronos@ seat · seen 2 min ago · this PC · AC, battery 80 % · up 2 d
 bars | CPU 23 % · RAM 50 % of 32 GB · Disk 30 % of 931 GB
 kv | Docker: 5 up · CI: 4/4 up · 1 busy
-kv | Job: demo-app#147 · Pace: 64% · target 70%
-lims | 5-hour 18% used (resets Nov 22, 4:20pm) · Weekly 64% used (resets Nov 25, 3pm)
-sect | Sessions | 2 active · 1 claude -p run
-sess | demo-app · Demo app · sample session | +2 agents · now
-step | Run the sample checks | 2/6 done
-sess | website · Website · sample session | 3 min ago
+kv | Pool: demo-app#147 · Pace: 64% · target 70%
+lims | 5-hour 18% used (resets Nov 22, 4:20pm)
+sect | Running jobs | 3 · 1 claude -p run
+sess | Make the landing page faster · website | ETA hh:mm
+step | Account B · Opus 5.6 · high | 1 of 4 checks
+sess | Run the sample checks · demo-app | ETA hh:mm
+step | Account A · Opus 5.6 · max | 3 of 5 checks
+sess | Move the sample data to the new tables · demo-api | late · ETA hh:mm
+step | Account C · Sonnet 5.6 · max | 2 of 6 checks
 text | Busy runners: runner-1
 head | Iris | idle
 text | Windows 11 Pro · okeanos@ seat
 warn | GitHub CLI (gh) is signed out
 warn | Disk is 93 % full
-kv | Weekly: 31% · 5-hour: 0% · Pace: 31% · target 80% · Sessions: none
+kv | 5-hour: 0% · Pace: 31% · target 80% · Jobs: none
 head | Selene | offline
 text | seen 2 min ago · Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
 head | Nyx | offline
@@ -456,9 +474,9 @@ wrapped lines: 300 px: pace 3, problem 2, containers 2, busy 2, no wrap 1 | 420 
 containers at 420 px: Containers: build-runner-1, build-runner-2, build-runner-3, / buildkit-cache, postgres-dev, redis-queue
 containers at 560 px: Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, / postgres-dev, redis-queue
 containers at 690 px: Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, postgres-dev, / redis-queue
-details columns laptop: AT 1529 + NY 718 (room 0) | IR 1158 + SE 719 (room 370)
-details columns monitor: AT 1212 (room 0) | SE 572 + NY 571 (room 52) | IR 899 (room 313)
-details columns laptop, Iris offline: AT 1529 + NY 718 (room 0) | IR 1006 + SE 719 (room 522)
-details columns monitor, Iris offline: AT 1212 (room 0) | SE 572 + NY 571 (room 52) | IR 778 (room 434)
+details columns laptop: AT 1409 + NY 718 (room 0) | IR 1060 + SE 719 (room 348)
+details columns monitor: AT 1116 (room 44) | SE 572 + NY 571 (room 0) | IR 821 (room 339)
+details columns laptop, Iris offline: AT 1409 + NY 718 (room 0) | IR 940 + SE 719 (room 468)
+details columns monitor, Iris offline: AT 1116 (room 44) | SE 572 + NY 571 (room 0) | IR 725 (room 434)
 status.json scoreToday: AT 89, IR 40, SE null, NY null
 score token: round trip True, clear in the blob False, saved 0, clear in the file False, loads back True, bad shape refused 1 (kept True), empty removes 0 (file left False), damaged file reads as none True

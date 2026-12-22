@@ -70,9 +70,11 @@ if (Test-Section 'probe') {
     $res = Join-Path $out 'probe.txt'
     $p = Start-Process -FilePath $exe -ArgumentList @('--test-probe', "`"$res`"") -Wait -PassThru -WindowStyle Hidden
     $lens = if (Test-Path $res) { @(Get-Content $res -Encoding UTF8 | Where-Object { $_ -match '^\S+ \d+$' }) } else { @() }
-    Write-Result ($lens.Count -eq 3) 'probe lengths written' "(got $($lens.Count) lines)"
+    Write-Result ($lens.Count -eq 4) 'probe lengths written' "(got $($lens.Count) lines)"
     $reach = if (Test-Path $res) { Get-Content $res -Encoding UTF8 | Where-Object { $_ -like 'reachability *' } }
-    Write-Result ($p.ExitCode -eq 0 -and $reach -eq 'reachability passed') 'SSH replies survive a slow session scan' "$reach"
+    Write-Result ($p.ExitCode -eq 0 -and $reach -eq 'reachability passed') 'SSH replies survive a slow sign-in check' "$reach"
+    $feed = if (Test-Path $res) { Get-Content $res -Encoding UTF8 | Where-Object { $_ -like 'plan feed *' } }
+    Write-Result ($feed -eq 'plan feed passed') 'the plan feed is read inside a probe, and the last one stays while its machine does not answer' "$feed"
     # The remote cmd.exe allows 8191 characters, including its own `cmd.exe /c "..."` around the command.
     foreach ($l in $lens) { $kv = $l -split ' '; Write-Result ([int]$kv[1] -le 8000) "$($kv[0]) command $($kv[1]) characters <= 8000" '' }
 }

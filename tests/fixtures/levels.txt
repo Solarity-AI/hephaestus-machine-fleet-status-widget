@@ -1,14 +1,11 @@
-# name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|late|partial|-; gh; claude; disk %; mem %; macfree %|-; battery %|-; onAc; sessions (count changed 1 min ago, or @minutes for one older session); busy runners; claude -p runs|- => expected
-# green = working (reachable + fresh transcript or a claude -p run), yellow = reachable (idle or activity unknown), red = offline (not reachable)
+# name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|late|-; gh; claude; disk %; mem %; macfree %|-; battery %|-; onAc; running jobs (-: no fresh plan feed); busy runners; claude -p runs|- => expected
+# green = working (reachable + at least 1 job running there in a fresh plan feed), yellow = idle (reachable, no running job or no fresh feed; a claude -p run alone changes nothing), red = offline (not reachable)
 idle;            unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0 => yellow
-slow-scan;       win;   Windows 11 Pro;  none;    partial; -; -;   50; 40; -;  -;  -;     0;   0; - => yellow
-busy-session;    unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     2;   0; 0 => green
-headless-only;   win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 1 => green
-headless-unix;   unix;  macOS (M4);      1;       ok;   0;  true;  50; 99; 75; -;  -;     0;   0; 2 => green
-session-4min;    unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     @4;  0; 0 => green
-session-5min;    unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     @5;  0; 0 => green
-session-6min;    unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     @6;  0; 0 => yellow
-old-session-run; win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     @12; 0; 1 => green
+busy-jobs;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     2;   0; 0 => green
+headless-only;   win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 1 => yellow
+headless-unix;   unix;  macOS (M4);      1;       ok;   0;  true;  50; 99; 75; -;  -;     0;   0; 2 => yellow
+no-feed;         unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   0; 0 => yellow
+no-feed-run;     win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   0; 1 => yellow
 headless-unknown; win;  Windows 10 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; - => yellow
 busy-runner;     win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1; 0 => yellow
 gh-out;          win;   Windows 11 Pro;  1;       ok;   1;  true;  50; 40; -;  -;  -;     0;   0; 0 => yellow
@@ -26,11 +23,11 @@ mac-no-probe;    unix;  macOS (M4);      1;       -;    0;  true;  50; 99; -;  -
 local-old-hb;    local; Windows 11 Home; 30;      ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0 => yellow
 local-no-olympus; local; Windows 11 Home; unknown; ok;  0;  true;  50; 40; -;  -;  -;     1;   0; 0 => green
 disk-full;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  90; 40; -;  -;  -;     0;   0; 0 => yellow
-disk-full-busy;  unix;  Ubuntu 22.04;    1;       ok;   0;  true;  95; 40; -;  -;  -;     0;   0; 1 => green
+disk-full-busy;  unix;  Ubuntu 22.04;    1;       ok;   0;  true;  95; 40; -;  -;  -;     1;   0; 1 => green
 mem-full;        win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 95; -;  -;  -;     0;   0; 0 => yellow
 mac-low-free;    unix;  macOS (M4);      1;       ok;   0;  true;  50; 99; 8;  -;  -;     0;   0; 0 => yellow
 battery-low;     win;   Windows 11 Home; 1;       ok;   0;  true;  50; 40; -;  20; false; 0;   0; 0 => yellow
 late-remote;     unix;  Ubuntu 22.04;    1;       late; 0;  true;  50; 40; -;  -;  -;     0;   0; - => red
 late-old-hb;     win;   Windows 10 Pro;  20;      late; -;  -;     50; 40; -;  -;  -;     0;   0; - => red
 late-local;      local; Windows 11 Home; 1;       late; 0;  true;  50; 40; -;  -;  -;     0;   0; - => yellow
-late-local-run;  local; Windows 11 Home; 1;       late; 0;  true;  50; 40; -;  -;  -;     0;   0; 1 => green
+late-local-run;  local; Windows 11 Home; 1;       late; 0;  true;  50; 40; -;  -;  -;     1;   0; 1 => green
