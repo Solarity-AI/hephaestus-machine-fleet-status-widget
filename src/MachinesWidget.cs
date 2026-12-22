@@ -6127,6 +6127,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         readonly PictureBox pic = new PictureBox();
         readonly List<string> opened = new List<string>();   // the machines whose whole plan is shown
         Snapshot snap; DayView view; bool dark, checking; float scale = 1f; Size drawn;
+        internal DateTimeOffset? Now;                        // the tests' fixed time; null = this moment
 
         public DetailsForm()
         {
@@ -6186,7 +6187,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             if (snap == null) return;
             Point at = panel.AutoScrollPosition;
-            DateTimeOffset now = DateTimeOffset.Now;
+            DateTimeOffset now = Now ?? DateTimeOffset.Now;
             drawn = ClientSize; Text = Caption(snap, checking, now);
             bool[] open = snap.Machines.ConvertAll(delegate(Machine m) { return opened.Contains(m.Name); }).ToArray();
             Bitmap b;
@@ -7637,6 +7638,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 + ", containers " + ha.Work.Containers.Count + "\n");
             sb.Append("work parse cut off: ok " + cut.Ok + ", runs " + cut.Runs.Count + ", error " + cut.Error + "\n");
             FeedTests(sb, now);
+            ViewTests(sb, now);
             // The card's Show more details button, where a click opens the view, and the view's window itself.
             foreach (float sc in new float[] { 1.25f, 1f })
             {
@@ -7645,13 +7647,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     sb.Append("details button at " + sc.ToString(CultureInfo.InvariantCulture) + ": " + (!btn.IsEmpty && new Rectangle(Point.Empty, cb.Size).Contains(btn) ? "inside the card" : "missing") + "\n");
                 using (DetailsForm f = new DetailsForm())
                 {
-                    f.Opacity = 0; f.ShowInTaskbar = false;
+                    f.Opacity = 0; f.ShowInTaskbar = false; f.Now = Sample().At;
                     f.Bounds = new Rectangle(0, 0, (int)(900 * sc), (int)(600 * sc));
                     f.Show();
                     f.Display(Sample(), sc != 1f, sc, false); Application.DoEvents();
                     sb.Append("details window at " + sc.ToString(CultureInfo.InvariantCulture) + ": " + f.Check());
                     f.Size = new Size((int)(640 * sc), (int)(500 * sc)); Application.DoEvents();
                     sb.Append("; after a resize: " + f.Check() + "\n");
+                    f.Size = new Size((int)(1300 * sc), (int)(860 * sc)); Application.DoEvents();
+                    sb.Append("details window, larger: " + f.Check());
+                    f.Toggle(0); sb.Append("; Atlas opened: " + f.Check()); f.Toggle(0); sb.Append("; closed again: " + f.Check() + "\n");
+                    Snapshot alone = Sample(); alone.Machines.RemoveRange(1, 3);
+                    f.Display(alone, sc != 1f, sc, false); sb.Append("details window, 1 machine: " + f.Check() + "\n");
                     f.Close();
                 }
             }
@@ -7672,7 +7679,6 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             // The account line from ~/.claude.json text, and a personal default organization left out of the name.
             UsageInfo ua = UsageInfo.Parse(UsageInfo.AccountLine("{\"x\":1,\"oauthAccount\": {\"emailAddress\": \"a@b.c\", \"organizationName\": \"a@b.c's Organization\"}}") + "@@UEND\n", now);
             sb.Append("usage account: " + ua.Who + " | " + ze.Usage.Who + "\n");
-            dump("details", Painter.DetailRows(s, false, now));
             float[] ends = Painter.PillCellEnds(s.Machines, 1f);
             List<string> hits = new List<string>();
             foreach (float x in new float[] { 0, ends[0] - 1, ends[0] + 1, ends[3] + 1, 5000 }) hits.Add(s.Machines[Painter.PillCellAt(ends, x)].Code);
@@ -7867,7 +7873,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 // The extended view's uptime rows and the status file, from the sample.
                 Snapshot smp = Sample();
                 List<Row> up = new List<Row>();
-                foreach (Row r in Painter.DetailRows(smp, false, now)) if (r.Kind == "uptime" || (r.Kind == "sect" && r.Left.StartsWith("Uptime", StringComparison.Ordinal))) up.Add(r);
+                foreach (Machine m in smp.Machines) Painter.UptimeRows(up, m);
                 dump("uptime rows (sample)", up);
                 foreach (Machine m in smp.Machines) sb.Append("uptime " + m.Code + ": " + show(m.UptimeDays) + "\n");
                 // The all-machines list.
@@ -7890,7 +7896,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Snapshot ce = Sample(); ce.ConfigError = MachineConfig.FromText("{", good).Error;
                 List<Row> cr = Painter.CardRows(ce, 0, false, -1, false, now);
                 foreach (Row r in cr) if (r.Kind == "alert") sb.Append("card alert: " + r.Left + "\n");
-                foreach (Row r in Painter.DetailRows(ce, false, now)) if (r.Kind == "alert") sb.Append("details alert: " + r.Left + "\n");
+                sb.Append("extended view title: " + DetailsForm.Caption(ce, false, now) + "\nextended view title, checking 5 min later: " + DetailsForm.Caption(ce, true, now.AddMinutes(5)) + "\n");
                 // A machine taken out of config.json leaves no outage or sent alert behind.
                 OfflineAlerts pa = new OfflineAlerts();
                 List<Machine> five = TestFleet(); five[3].ProbeOk = false; five[4].ProbeOk = false;
@@ -8071,16 +8077,6 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     Row hc = new Row("text", "Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, postgres-dev, redis-queue", ""); hc.Icon = "x"; hc.Wrap = 2;
                     foreach (float span in new float[] { 420f, 560f, 690f })
                         sb.Append("containers at " + span.ToString(CultureInfo.InvariantCulture) + " px: " + Painter.WrapPreview(hc, span, 1f) + "\n");
-                    // The extended view at laptop (1920 px, 125 %) and monitor (2560 px, 100 %) size: no column leaves more room
-                    // under it than its shortest tile could fill (issue 162).
-                    Snapshot ds = Sample();
-                    sb.Append("details columns laptop: " + Painter.DetailColumns(ds, 1.25f * Painter.CardZoom, 1920, ds.At) + "\n");
-                    sb.Append("details columns monitor: " + Painter.DetailColumns(ds, Painter.CardZoom, 2560, ds.At) + "\n");
-                    // The live case in the issue, with 2 machines offline: Iris offline as well.
-                    Machine dh = Named(ds.Machines, "Iris"); dh.ProbeOk = false; dh.ProbeError = "Connection timed out"; dh.ClaudeProcs = null; dh.Headless = null; dh.Work = null;
-                    foreach (Machine m in ds.Machines) Rules.Classify(m, ds.At);
-                    sb.Append("details columns laptop, Iris offline: " + Painter.DetailColumns(ds, 1.25f * Painter.CardZoom, 1920, ds.At) + "\n");
-                    sb.Append("details columns monitor, Iris offline: " + Painter.DetailColumns(ds, Painter.CardZoom, 2560, ds.At) + "\n");
                 }
                 // status.json carries the score (null = "–"), never the token.
                 string spath = Path.Combine(Path.GetTempPath(), "mw-score-test-" + Guid.NewGuid().ToString("N") + ".json");
@@ -8153,6 +8149,58 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 MachineConfig c = MachineConfig.FromText("{\"machines\":[{\"name\":\"Here\",\"kind\":\"local\"},{\"name\":\"Box\",\"ssh\":\"box\"}],\"planFeed\":" + pf + "}", null);
                 sb.Append("config planFeed " + pf + ": " + (c.Error.Length > 0 ? c.Error : "path " + c.PlanPath + ", read on " + (c.PlanMachine.Length > 0 ? c.PlanMachine : "this PC")) + "\n");
             }
+        }
+
+        // The extended view: where its cards sit at the 2 screen sizes, every text on them, and what they say without a feed,
+        // with an old one and with parts of one missing.
+        static void ViewTests(StringBuilder sb, DateTimeOffset now)
+        {
+            foreach (int[] z in new int[][] { new int[] { 2560, 1387, 100 }, new int[] { 1920, 1080, 125 }, new int[] { 1920, 1080, 100 } })
+                foreach (Snapshot s in new Snapshot[] { Sample(), Sample5() })
+                {
+                    DayView v = Cards(s, z[2] / 100f, z[0], z[1]); int gut = (int)Math.Round(DayView.Gutter * z[2] / 100f), n = v.Rects.Length, same = 0;
+                    while (same < n && v.Rects[same].Size == v.Rects[0].Size) same++;
+                    Rectangle last = v.Rects[n - 1]; int gapX = v.Rects[1].X - v.Rects[0].Right, gapY = v.Rects[2].Y - v.Rects[0].Bottom;
+                    sb.Append("view of " + n + " machines at " + z[0] + "x" + z[1] + ", " + z[2] + "%: " + string.Join(" | ", Array.ConvertAll(v.Rects, r => r.X + "," + r.Y + " " + r.Width + "x" + r.Height)) + "\n  the first " + same + " equal"
+                        + (same < n ? ", the last " + (last.X == gut && last.Right == z[0] - gut ? "spans its row" : "does not span its row") : "") + ", bands " + v.Rects[0].X + " " + v.Rects[0].Y + " " + (z[0] - last.Right) + " " + (z[1] - last.Bottom) + ", gaps " + gapX + " " + gapY
+                        + " px (gutter " + gut + "), " + (v.Content == new Size(z[0], z[1]) ? "no scroll bar" : "scrolls to " + v.Content.Height) + ", smallest text " + v.Smallest.ToString("0.#", CultureInfo.InvariantCulture) + " px, texts cut: "
+                        + (v.Cuts.Count == 0 ? "none" : string.Join(" | ", v.Cuts.ToArray())) + ", jobs behind +N more: " + string.Join(" ", v.Hidden.ConvertAll(h => h.ToString(CultureInfo.InvariantCulture)).ToArray()) + "\n");
+                }
+            Snapshot five = Sample5(); DayView w = Cards(five, 1f, 2560, 1387);
+            for (int i = 0; i < five.Machines.Count; i++)
+            {
+                Machine m = five.Machines[i]; List<FeedJob> jobs = DayView.Today(m, now);
+                Func<string, int> rows = st => jobs.FindAll(j => j.State == st).Count;
+                sb.Append("card " + m.Name + ": " + string.Join(" | ", w.Said[i].FindAll(t => t != " · ").ToArray()) + "\n  rows: " + rows("succeeded") + " succeeded, " + rows("failed") + " failed, " + rows("running") + " running, " + rows("waiting") + " waiting\n");
+            }
+            // A busy fleet: the rows behind "+N more", then Atlas's whole plan.
+            Snapshot heavy = HeavySample();
+            foreach (string open in new string[] { "", "Atlas" })
+            {
+                DayView v = Cards(heavy, 1.25f, 1920, 1080, open);
+                sb.Append("busy view" + (open.Length > 0 ? ", " + open + " opened" : "") + ": cards " + v.Rects[0].Width + "x" + v.Rects[0].Height + (Array.TrueForAll(v.Rects, r => r.Size == v.Rects[0].Size) ? ", all equal" : ", not equal") + ", " + (v.Content.Height > 1080 ? "scrolls" : "no scroll bar")
+                    + ", hidden " + string.Join(" ", v.Hidden.ConvertAll(h => h.ToString(CultureInfo.InvariantCulture)).ToArray()) + ", rows to click " + v.Toggles.Count + ": " + string.Join(" | ", v.Said[0].FindAll(t => t.StartsWith("+", StringComparison.Ordinal) || t.StartsWith("Show", StringComparison.Ordinal)).ToArray()) + "\n");
+            }
+            // No feed, a broken one, 1 without the machine, an old one, 1 with parts missing.
+            foreach (string[] c in new string[][] { new string[] { "no feed", null }, new string[] { "broken feed", "{\"schema\":1," }, new string[] { "not in the feed", "{\"schema\":1,\"generatedAt\":\"2026-11-22T12:00:00Z\",\"machines\":[]}" },
+                new string[] { "42 min old", SampleFeedJson(now.AddMinutes(-42)) }, new string[] { "parts missing", "{\"schema\":1,\"generatedAt\":\"2026-11-22T12:00:00Z\",\"machines\":[{\"id\":\"atlas\",\"accounts\":[{\"name\":\"Account A\"},{\"name\":\"Account B\",\"ready\":true}],\"jobs\":[{\"title\":\"Only a title\"}],\"day\":{\"failed\":1},\"last24h\":{\"failed\":2}}]}" } })
+            {
+                Snapshot s = Sample(); s.Machines.RemoveRange(1, 3); PlanFeed.Apply(s.Machines, PlanFeed.Parse(c[1]), now); Rules.Classify(s.Machines[0], now);
+                List<string> said = Cards(s, 1f, 1400, 700).Said[0].FindAll(t => t != " · "); int from = Math.Max(0, said.FindIndex(t => t.StartsWith("AI accounts", StringComparison.Ordinal)));
+                sb.Append("card, " + c[0] + ": " + s.Machines[0].State + " | " + string.Join(" | ", said.GetRange(from, said.Count - from).ToArray()) + "\n");
+            }
+            foreach (int?[] c in new int?[][] { new int?[] { 0, 0 }, new int?[] { 7, 2 }, new int?[] { 1, 0 }, new int?[] { 0, 3 }, new int?[] { 299, 1 }, new int?[] { 1, 299 }, new int?[] { null, 2 }, new int?[] { 2, null } })
+            {
+                FeedMachine d = new FeedMachine(); d.DaySucceeded = c[0]; d.DayFailed = c[1]; string[] l = DayView.LastDay(d);
+                sb.Append("last 24 h, " + (c[0].HasValue ? c[0].ToString() : "?") + " and " + (c[1].HasValue ? c[1].ToString() : "?") + ": " + l[0] + (l[1].Length > 0 ? " · " + l[1] : "") + "\n");
+            }
+        }
+
+        // The extended view's drawing without its picture.
+        static DayView Cards(Snapshot s, float scale, int width, int height, params string[] opened)
+        {
+            Bitmap b; DayView v = DayView.Draw(s, true, scale, width, height, s.Machines.ConvertAll(m => Array.IndexOf(opened, m.Name) >= 0).ToArray(), s.At, out b); b.Dispose();
+            return v;
         }
 
         static ToolStripItem FindItem(ContextMenuStrip m, string text) { foreach (ToolStripItem it in m.Items) if (it.Text == text) return it; return null; }
@@ -8599,6 +8647,20 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             PlanFeed.Apply(s.Machines, PlanFeed.Parse(SampleFeedJson(s.At.AddMinutes(-3), more.ToArray())), s.At);
             Named(s.Machines, "Iris").ClaudeProcs = 3; ze.ClaudeProcs = 7;
             foreach (Machine m in s.Machines) Rules.Classify(m, s.At);
+            return s;
+        }
+
+        // The sample with a 5th machine: Forge, a Linux server, between Atlas and Iris.
+        internal static Snapshot Sample5()
+        {
+            Snapshot s = Sample(); Machine f = TestFleet()[1]; DateTimeOffset now = s.At;
+            f.HbKnown = true; f.Hb = true; f.LastSeen = now.AddMinutes(-1); f.ProbeOk = true; f.GhExit = 0; f.ClaudeIn = true;
+            f.Cpu = 61; f.MemTotal = 68719476736; f.MemUsed = 30064771072; f.Disks.Add(new double[] { 700e9, 2000e9 }); f.OnAc = true; f.Uptime = 21 * 86400;
+            f.ClaudeProcs = 2; f.Headless = 0; f.DockerState = "running"; f.Containers = 3;
+            f.Usage = UsageInfo.Parse("Current session: 42% used · resets Nov 22, 3:10pm (America/New_York)\n@@UEND\n", now);
+            s.Machines.Insert(1, f);
+            PlanFeed.Apply(s.Machines, SampleFeed(now), now);
+            foreach (Machine m in s.Machines) Rules.Classify(m, now);
             return s;
         }
 
