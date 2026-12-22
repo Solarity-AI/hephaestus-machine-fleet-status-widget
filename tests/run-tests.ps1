@@ -347,6 +347,7 @@ if (Test-Section 'package') {
     $relGroup = [regex]::Match($relYml, '(?m)^concurrency:\s*\r?\n\s+group:\s*(.+?)\s*$').Groups[1].Value
     Write-Result (($relGroup.Length -gt 0) -and ($relGroup -notmatch 'github\.(ref|ref_name|sha|run_id)')) 'release.yml has 1 concurrency group for main and tags' "(group '$relGroup')"
     Write-Result ($relYml -match '(?s)gh release create .*?gh release view \$tag') 'release.yml publish step accepts a release another run already made' ''
+    Write-Result ($relYml -match '\$title = "\$tag \$\(\[char\]0xB7\) \$day"[\s\S]*--title \$title ') 'release.yml titles the release with the tag and the Dallas date' ''
     # This repo is public: a pull request runs an outside contributor's code, so a workflow that pull requests trigger
     # runs on a GitHub-hosted image, never on a self-hosted runner (an owner machine), and its checkout leaves no job
     # token in .git/config. The release runs only on pushes to main and tags.
