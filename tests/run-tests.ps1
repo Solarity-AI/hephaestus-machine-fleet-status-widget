@@ -432,6 +432,10 @@ if (Test-Section 'agents') {
     # AGENTS.md is what every AI agent session loads first: each class it maps, section it lists and repo path it names
     # must exist, and .claude/settings.json must parse and keep the rules that stop live modes and shared-file edits.
     $agents = [IO.File]::ReadAllText((Join-Path $root 'AGENTS.md'))
+    # ReadAllText hides broken bytes; GitHub Pages stops at the first text file that is not valid UTF-8.
+    $utf8 = $true
+    try { [void](New-Object Text.UTF8Encoding($false, $true)).GetString([IO.File]::ReadAllBytes((Join-Path $root 'AGENTS.md'))) } catch { $utf8 = $false }
+    Write-Result $utf8 'AGENTS.md is valid UTF-8' ''
     $src = [IO.File]::ReadAllText((Join-Path $root 'src\MachinesWidget.cs'))
     $map = [regex]::Match($agents, '(?s)## Build and layout(.*?)\n## ').Groups[1].Value
     $classes = @([regex]::Matches($map, '`([A-Z][A-Za-z]+)`') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)

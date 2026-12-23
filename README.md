@@ -2,6 +2,8 @@
 
 # Machines widget
 
+**Live demo:** https://solarity-ai.github.io/hephaestus-machine-fleet-status-widget/
+
 <!-- solarity-loc:start -->
 ![~8,900 lines of code](.github/badges/lines-of-code.svg)
 <!-- solarity-loc:end -->
@@ -24,6 +26,16 @@ A capsule the size of the System Stats (HW) widget's pill: 34 DIP tall, 8 DIP si
 bar. Each cell is 1 machine: its full name in caps (HW's 8.6 px label), today's score (HW's 13 px value, in the
 score's colour; "–" when there is none) and its state bar, the cell softly tinted by the state. A cell is only as wide
 as its name or score. Without scores the name takes the value row.
+
+## Start with 1 command
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1 -Only render
+```
+
+On a fresh clone in Windows, this builds a test copy of the widget with Windows' own C# compiler, draws the pill, the card
+and the other views from fixed sample data into `tests/out/render` and checks their sizes. It does not install the widget.
+Which claims of this page have a test: [what is proven](docs/what-is-proven.md).
 
 ## Colours
 
@@ -98,8 +110,8 @@ with one older than 15 min running jobs turn grey and active accounts are only o
 times larger while every job still fits. On a low card (5 machines on a small screen) the bars move into the head and
 the line of facts is left out, so more jobs show.
 
-The 5-hour limit comes from each machine's own `claude -p "/usage" --no-session-persistence` (a local command: no model
-request, no quota), re-read every 5 min per machine with a 40 s timeout, all the time (also while the view is closed, so
+The 5-hour limit comes from each machine's own `claude -p "/usage" --no-session-persistence` (a command of
+Claude Code itself), re-read every 5 min per machine with a 40 s timeout, all the time (also while the view is closed, so
 it opens on current numbers), and kept in `usage.json` next to `status.json` across restarts. On a Mac, where that
 command over ssh prints only a cost summary, it comes from the Claude usage widget's
 `~/Library/Application Support/ClaudeUsageWidget/reading.json`. A failed read keeps the last numbers. This check's own
@@ -216,11 +228,11 @@ last feed stays and grows old.
 
 Collected inside the widget on a background thread every 60 seconds (or the Refresh every setting), all machines in parallel, so no console window
 ever appears. The widget runs at normal priority (Task Scheduler's default is below normal, which under full CPU load
-held each probe's start up by 5 to 35 seconds):
+held each probe's start up):
 
 1. **Olympus heartbeats** (hardware, Docker): the `olympus_machines` MCP tool at the address and with the Bearer
-   header Claude Code already keeps in `~/.claude.json` (`mcpServers.olympus`). The token stays in memory; it is never logged or written.
-2. **Process counts and the plan feed**: a read-only probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on
+   header Claude Code already keeps in `~/.claude.json` (`mcpServers.olympus`).
+2. **Process counts and the plan feed**: a probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on
    every other machine, and a local check on this PC: the number of `claude` processes and of those whose arguments
    include `-p` or `--print`, and on the `planFeed` machine the feed's file. No transcript is read.
    Windows machines get the whole probe inside `powershell -EncodedCommand` (never on stdin: Windows OpenSSH
@@ -234,8 +246,6 @@ held each probe's start up by 5 to 35 seconds):
    matched to each machine by its `seat`, else its name. See
    [Today's score](#todays-score).
 
-The probe writes nothing on the remote machines.
-
 ## Today's score
 
 Once a read token is saved, the pill's value row shows each machine's 0–100 productivity score for today, under its
@@ -245,7 +255,7 @@ machine the dashboard has no score for, a refused token, a failed read or a scor
 0; the reason is in `widget.log`.
 
 Save the dashboard's read token on this PC; it is encrypted for this Windows user (DPAPI)
-in `score-token.dat` and never logged:
+in `score-token.dat`:
 
 ```powershell
 node ~/.local/bin/read-secret.mjs | & "$env:USERPROFILE\.local\state\machines-widget\MachinesWidget.exe" --save-score-token
@@ -327,7 +337,6 @@ hovered) and the card, dark and light, at the laptop (`laptop-`, 125 %) and moni
 state (working, idle with problems, offline after a failed ssh, offline not checked yet, Olympus not answering), plus
 the first-run pill and card, a card squeezed by a short screen, the compact pill, the card while alerts are snoozed,
 the right-click menu, the all-machines window (all and filtered) and the pill and card from a 3-machine config.json.
-It needs no network.
 
 ## License
 

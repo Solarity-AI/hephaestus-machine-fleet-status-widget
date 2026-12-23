@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The project has a live demo page, a 1-command start and a page that lists which claims have a test.
+
 ## 1.8.0 (2026-12-22)
 
 - A machine counts as working when the new plan feed (a JSON file `config.json` names in `planFeed`) has a job running there. The card and the Show all machines list show those jobs instead of Claude Code sessions; the session scan, its timeouts and the weekly limit are gone.
