@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.9.0 (2026-12-23)
+
 - The project has a live demo page, a 1-command start and a page that lists which claims have a test.
 
 ## 1.8.0 (2026-12-22)

@@ -5084,7 +5084,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 if (vk == "view.search") { s.ViewSearch = Text.Head(vv, 200); continue; }
                 if (vk == "view.state") { if (vv == "working" || vv == "idle" || vv == "offline") s.ViewState = vv; continue; }
                 if (vk == "view.os") { if (vv == "windows" || vv == "linux" || vv == "macos") s.ViewOs = vv; continue; }
-                if (vk == "view.sort" && vv == "sessions") vv = "jobs";   // its name before 1.8.0
+                if (vk == "view.sort" && vv == "sessions") vv = "jobs";   // its name before 1.9.0
                 if (vk == "view.sort") { if (Array.IndexOf(MachineFilter.SortKeys, vv) >= 0) s.ViewSort = vv; continue; }
                 long v; string[] kv = l.Split('=');
                 if (kv.Length != 2 || !long.TryParse(kv[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) continue;
@@ -7234,7 +7234,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
     internal static class Program
     {
         // Shown in the menu's About line; bump with each release (the CHANGELOG's newest heading).
-        public const string Version = "1.8.0";
+        public const string Version = "1.9.0";
 
         // Identifies this sign-in: the session id and when its taskbar (explorer) started, so "Close until the next
         // sign-in" lasts until a sign-out, a restart or an explorer restart.
