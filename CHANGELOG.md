@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show more details: a click on "Show how the score was made" on a machine's card shows its value, method, sample, period, confidence and proof (when the dashboard sends them).
+
 ## 1.9.0 (2026-12-23)
 
 - The project has a live demo page, a 1-command start and a page that lists which claims have a test.
