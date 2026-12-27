@@ -101,6 +101,9 @@ fill the window; with an odd number of machines the last card takes its whole ro
 - **AI accounts:** 1 chip per account, filled with the number of its running jobs while it is active ("1 late" for a job
   past its ETA), an outline when it is ready, "sign-in needed" when it is not
 - **Today** and **Last 24 h:** the jobs that succeeded, failed, run and wait, then the success and failure rate
+- **Show how the score was made:** a click on these words shows 6 lines above the day plan (Value, Method, Sample,
+  Period, Confidence, Proof), a 2nd click hides them. The words are there when the dashboard sends all 6 texts with the
+  score (`detail`, each 1 to 400 characters)
 - **Day plan:** today's jobs, running first, then waiting, failed and succeeded, each by ETA: title, repo, account, model,
   thinking mode, ETA and result ("3 of 5 checks", "passed 14:02", "failed: late, still running"). Jobs that do not fit
   stand behind a "+N more" row; a click on it opens the whole plan, and the view then scrolls

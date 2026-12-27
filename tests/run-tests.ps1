@@ -141,7 +141,8 @@ if (Test-Section 'render') {
         }
     }
     foreach ($n in 'first-run-pill-laptop-dark', 'first-run-card-laptop-dark', 'squeezed-card-laptop-dark', 'menu-laptop-dark', 'menu-monitor-light',
-                   'details-5-laptop-dark', 'details-5-monitor-dark', 'details-busy-laptop-dark', 'details-opened-laptop-dark', 'details-no-feed-laptop-dark', 'details-old-feed-laptop-dark', 'details-first-run-laptop-dark') {
+                   'details-5-laptop-dark', 'details-5-monitor-dark', 'details-busy-laptop-dark', 'details-opened-laptop-dark', 'details-no-feed-laptop-dark', 'details-old-feed-laptop-dark', 'details-first-run-laptop-dark',
+                   'details-score-laptop-dark', 'details-score-monitor-dark') {
         Write-Result (Test-Path (Join-Path $dir "$n.png")) "$n.png written" ''
     }
     # The compact pill (state dots only) must be narrower than the full pill and still fit the taskbar; the card while

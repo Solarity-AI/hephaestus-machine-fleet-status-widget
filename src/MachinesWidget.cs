@@ -897,6 +897,7 @@ namespace MachinesWidget
         public string Weakest = "", Note = "";
         public DateTimeOffset? ComputedAt;
         public List<ScorePart> Parts = new List<ScorePart>();
+        public string[] Detail;   // how the score was made, 1 text per Scores.DetailLabels; null = the dashboard sent none
     }
 
     // The day scores: reading the dashboard's answer, matching it to the machines, the colour rule and the read token
@@ -911,6 +912,20 @@ namespace MachinesWidget
         // 80 and up green, 50 to 79 amber, under 50 red; no score is muted ("–").
         public static string Level(int? v) { return !v.HasValue ? "muted" : v.Value >= 80 ? "green" : v.Value >= 50 ? "yellow" : "red"; }
         public static string Text(int? v) { return v.HasValue ? v.Value.ToString(CultureInfo.InvariantCulture) : "–"; }
+
+        public static readonly string[] DetailLabels = { "Value", "Method", "Sample", "Period", "Confidence", "Proof" };
+        const int DetailMax = 400;   // the longest text the dashboard may send, in characters
+        // All 6 texts, or null when 1 of them is missing, no text, blank or too long: half an explanation misleads.
+        static string[] ParseDetail(object detail)
+        {
+            string[] l = new string[DetailLabels.Length];
+            for (int i = 0; i < l.Length; i++)
+            {
+                l[i] = J.Str(J.Get(detail, DetailLabels[i].ToLowerInvariant())) ?? "";
+                if (l[i].Trim().Length == 0 || l[i].Length > DetailMax) return null;
+            }
+            return l;
+        }
 
         // The dashboard's 200 answer, by machine id (lower case); null when the text is not a scores answer (an HTML
         // sign-in page, a cut-off body, no machines list).
@@ -951,6 +966,7 @@ namespace MachinesWidget
                 string weak = J.Str(J.Get(o, "weakest")) ?? "";
                 ScorePart wp = s.Parts.Find(delegate(ScorePart x) { return x.Key == weak; });
                 s.Weakest = wp != null ? wp.Label : weak;
+                s.Detail = ParseDetail(J.Get(o, "detail"));
                 d[id] = s;
                 string label = J.Str(J.Get(o, "label")) ?? "";
                 if (label.Length > 0 && !d.ContainsKey(label)) d[label] = s;
@@ -5539,26 +5555,28 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public Rectangle[] Rects = new Rectangle[0];
         public Size Content;                                                          // the picture's size; taller than the view: it scrolls
         public readonly List<KeyValuePair<Rectangle, int>> Toggles = new List<KeyValuePair<Rectangle, int>>();   // the rows a click opens or closes, by machine
+        public readonly List<KeyValuePair<Rectangle, int>> ScoreToggles = new List<KeyValuePair<Rectangle, int>>();   // the words that show or hide how a score was made, by machine
         public readonly List<List<string>> Said = new List<List<string>>();           // per card, every line of text
         public readonly List<string> Cuts = new List<string>();                       // texts that did not fit whole
         public readonly List<int> Hidden = new List<int>();                           // per card, the jobs behind "+N more"
         public float Zoom = 1, Smallest = float.MaxValue;                             // Smallest: the smallest text in px at 100 %
 
         Graphics g; bool dark, paint, low, old; float u, scale, lh; int chipLines, dropped;   // low: a card is low; old: the card's plan data is; lh: a line's height; dropped: facts left out
+        bool[] told; float toldH;   // the machines whose score lines are shown; how tall they are on the card drawn last
         Font name, bold, body; StringFormat one; List<string> line; int hiddenNow;
         // The day plan's table: its width, its job column's, the 5 after it and the gap between them, alike on every card.
         float room, jobW, colGap; readonly float[] colW = new float[5];
         // Alike on every card too: the accounts title's width and, from the right, the gauge slots of a low card's head.
         float titleW; readonly float[] slotW = new float[8];
 
-        // The window's picture. scale: the monitor's DPI; open: the machines whose whole plan is shown. The content is drawn
-        // up to 1.5x larger while every job and text still fits, no card is low, no account chip moves to a further line and no
-        // fact is left out that the plain size shows.
-        public static DayView Draw(Snapshot s, bool dark, float scale, int width, int height, bool[] open, DateTimeOffset now, out Bitmap bmp)
+        // The window's picture. scale: the monitor's DPI; open: the machines whose whole plan is shown; told: those that show
+        // how their score was made. The content is drawn up to 1.5x larger while every job and text still fits, no card is low,
+        // no account chip moves to a further line and no fact is left out that the plain size shows.
+        public static DayView Draw(Snapshot s, bool dark, float scale, int width, int height, bool[] open, bool[] told, DateTimeOffset now, out Bitmap bmp)
         {
             Func<int, DayView> at = delegate(int step)
             {
-                DayView v = new DayView(); v.Zoom = 1 + step * 0.05f; v.dark = dark; v.scale = scale; v.u = scale * v.Zoom;
+                DayView v = new DayView(); v.Zoom = 1 + step * 0.05f; v.dark = dark; v.scale = scale; v.u = scale * v.Zoom; v.told = told;
                 using (Bitmap probe = new Bitmap(1, 1)) using (Graphics mg = Graphics.FromImage(probe)) { v.Run(mg, s, width, height, open, now, false); }
                 return v;
             };
@@ -5585,16 +5603,29 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 one.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces; one.Trimming = StringTrimming.EllipsisCharacter; one.LineAlignment = StringAlignment.Center;
                 int gut = (int)Math.Round(Gutter * scale), cols = width >= TwoColumnW * scale ? 2 : 1, n = s.Machines.Count;
                 room = Cards(cols, cols, width, height, gut, 1)[0].Width - 2 * Pad * u; Columns(s, now);
-                // An opened plan makes every card as tall as it needs, so the cards stay equal and the view scrolls.
-                float need = MinCardH * scale; Rectangle[] probe = Cards(n, cols, width, height, gut, 1);
-                for (int i = 0; i < n; i++) if (open != null && i < open.Length && open[i]) need = Math.Max(Math.Max(need, LowH * u), Card(s.Machines[i], i, probe[i], true, now, false));
-                Toggles.Clear(); Said.Clear(); Cuts.Clear(); Hidden.Clear(); chipLines = dropped = 0;
+                // An opened plan makes every card as tall as it needs, so the cards stay equal and the view scrolls. A score's
+                // lines take their card's free room first, then make every card taller: they never push a job out of its plan.
+                float need = MinCardH * scale; Rectangle[] probe = Cards(n, cols, width, height, gut, 1); float[] rest = new float[n], lines = new float[n];
+                for (int i = 0; i < n; i++)
+                {
+                    bool whole = On(open, i);
+                    if (!whole && !Told(s.Machines[i], i)) continue;
+                    Rectangle b = probe[i]; b.Height = Math.Max(b.Height, (int)Math.Ceiling(LowH * u));
+                    rest[i] = Card(s.Machines[i], i, b, whole, now, false) - toldH; lines[i] = toldH;
+                    need = Math.Max(Math.Max(need, LowH * u), whole ? rest[i] : 0);
+                }
+                float without = n == 0 ? need : Math.Max(need, probe[0].Height);
+                for (int i = 0; i < n; i++) if (lines[i] > 0) need = Math.Max(need, Math.Min(rest[i], without) + lines[i]);
+                Toggles.Clear(); ScoreToggles.Clear(); Said.Clear(); Cuts.Clear(); Hidden.Clear(); chipLines = dropped = 0;
                 Rects = Cards(n, cols, width, height, gut, (int)Math.Ceiling(need));
                 Content = new Size(width, Math.Max(height, n == 0 ? height : Rects[n - 1].Bottom + gut));
                 if (paint) using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, -1, Content.Width, Content.Height + 2), Palette.CardTop(dark), Palette.CardBottom(dark), LinearGradientMode.Vertical)) g.FillRectangle(br, 0, 0, Content.Width, Content.Height);
-                for (int i = 0; i < n; i++) Card(s.Machines[i], i, Rects[i], open != null && i < open.Length && open[i], now, true);
+                for (int i = 0; i < n; i++) Card(s.Machines[i], i, Rects[i], On(open, i), now, true);
             }
         }
+        static bool On(bool[] l, int i) { return l != null && i < l.Length && l[i]; }
+        static string[] Detail(Machine m) { return m.Score == null ? null : m.Score.Detail; }
+        bool Told(Machine m, int i) { return On(told, i) && Detail(m) != null; }
 
         static readonly string[] Titles = { "Account", "Model", "Effort", "ETA", "Result" };
         static string[] Cells(FeedJob j) { return new string[] { PlanFeed.Known(j.Account), PlanFeed.Known(j.Model), PlanFeed.Known(j.Effort), FeedJob.Clock(j.Eta), Result(j) }; }
@@ -5668,6 +5699,27 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             l.Add(cur);
             return l;
         }
+        // A text in as many lines as it needs, none wider than width: a word that is too wide alone breaks inside.
+        List<string> Whole(string t, Font f, float width)
+        {
+            List<string> l = new List<string>(); string cur = "";
+            foreach (string part in Percent(t).Split((char[])null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string w = part;
+                if (cur.Length > 0 && Wide(cur + " " + w, f) <= width) { cur += " " + w; continue; }
+                if (cur.Length > 0) l.Add(cur);
+                while (w.Length > 1 && Wide(w, f) > width)
+                {
+                    int fits = 1, over = w.Length;
+                    while (over - fits > 1) { int mid = (fits + over) / 2; if (Wide(w.Substring(0, mid), f) <= width) fits = mid; else over = mid; }
+                    string head = Text.Head(w, fits); if (head.Length == 0) head = Text.First(w);
+                    l.Add(head); w = w.Substring(head.Length);
+                }
+                cur = w;
+            }
+            if (cur.Length > 0) l.Add(cur);
+            return l;
+        }
         // On a whole pixel, so every line is equally crisp.
         void Rule(float x, float right, float y) { if (paint) using (SolidBrush b = new SolidBrush(Palette.Sep(dark))) g.FillRectangle(b, x, (float)Math.Round(y), right - x, 1); }
 
@@ -5713,12 +5765,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             if (!tight) { Gauges(m, x, right, y, off, false); Facts(m, x, right, y + GaugeH * u, off); y += (GaugeH + LineH) * u; }
 
-            // Its AI accounts. The labels of a card share 1 column, its values the next.
+            // The labels of a card share 1 column, its values the next.
             FeedMachine d = m.Day;
             List<FeedJob> jobs = Today(m, now);
-            bool none = d == null || d.Accounts == null;
-            float ay = y + 3 * u, lx = 0;
+            bool none = d == null || d.Accounts == null, shown = Told(m, index);
+            float lx = 0;
             foreach (string t in new string[] { "Today:", "Last 24 h:", "Day plan:", none ? "AI accounts:" : "" }) lx = Math.Max(lx, x + Wide(t, bold) + 12 * u);
+
+            // Its AI accounts.
+            float ay = y + 3 * u;
             if (none) { Say("AI accounts:", bold, text, x, right, ay, ChipH * u); Say(d == null ? NoData : "unknown", body, muted, lx, right, ay, ChipH * u); }
             else
             {
@@ -5734,17 +5789,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             y = ay + ChipLine * u - 3 * u;
 
-            // Today's results and the last 24 hours.
+            // Today's results, then the words that show how today's score was made, and the last 24 hours.
             Say("Today:", bold, text, x, right, y, lh);
-            if (d == null) Say(NoData, body, muted, lx, right, y, lh);
+            float tx = lx;
+            if (d == null) tx = Say(NoData, body, muted, lx, right, y, lh);
             else
             {
-                float tx = lx;
                 foreach (string[] c in DayCounts(d))
                 {
                     if (tx > lx) tx = Say(" · ", body, muted, tx, right, y, lh);
                     tx = Say(c[0], bold, StateInk(c[1]), tx, right, y, lh);
                 }
+            }
+            if (Detail(m) != null)
+            {
+                string words = shown ? "Hide how the score was made" : "Show how the score was made";
+                if (tx + 16 * u + Wide(words, bold) > right) words = shown ? "Hide score" : "Show score";
+                float wx = SayRight(words, bold, Palette.Link(dark), Math.Min(tx + 16 * u, right), right, y, lh);
+                ScoreToggles.Add(new KeyValuePair<Rectangle, int>(Rectangle.Round(new RectangleF(wx, y, right - wx, lh)), index));
             }
             y += lh;
             Say("Last 24 h:", bold, text, x, right, y, lh);
@@ -5756,6 +5818,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 if (paint) Split(d.DaySucceeded.Value, d.DayFailed.Value, new RectangleF(ex, y + lh / 2 - 4 * u, Math.Min(right, x + room) - ex, 8 * u));
             }
             y += lh + 4 * u;
+
+            // How the score was made, 1 text of the dashboard per label, each in as many lines as it needs.
+            float top = y;
+            if (shown)
+            {
+                Rule(x, right, y); y += 2 * u;
+                float vx = lx; foreach (string t in Scores.DetailLabels) vx = Math.Max(vx, x + Wide(t, bold) + 12 * u);
+                for (int i = 0; i < Scores.DetailLabels.Length; i++)
+                {
+                    Say(Scores.DetailLabels[i], bold, text, x, right, y, lh);
+                    List<string> l = Whole(Detail(m)[i], body, right - vx);
+                    for (int k = 0; k < l.Count; k++) Say(l[k], body, muted, vx, right, y + k * NextLine * u, lh);
+                    y += lh + (l.Count - 1) * NextLine * u;
+                }
+                y += 4 * u;
+            }
+            toldH = y - top;
 
             // The day plan takes the height left.
             float whole = Plan(m, index, jobs, open, x, lx, right, y, r.Bottom - edge);
@@ -5960,8 +6039,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
     }
 
     // ------------------------------------------------------------------ the extended view: every machine's day, in a real window
-    // A normal, resizable window that DayView fills with the machines' cards. It scrolls only when a plan is opened or the
-    // window is small, keeps its scroll position and opened plans when a new round lands, and stays open until closed.
+    // A normal, resizable window that DayView fills with the machines' cards. It scrolls only when a plan or a score's lines
+    // are opened or the window is small, keeps its scroll position and what is opened when a new round lands, and stays open
+    // until closed.
     internal sealed class DetailsForm : Form
     {
         sealed class ScrollPanel : Panel
@@ -5973,9 +6053,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         readonly ScrollPanel panel = new ScrollPanel();
         readonly PictureBox pic = new PictureBox();
-        readonly List<string> opened = new List<string>();   // the machines whose whole plan is shown
+        readonly List<string> opened = new List<string>(), told = new List<string>();   // the machines whose whole plan is shown; whose score lines are
         Snapshot snap; DayView view; bool dark, checking; float scale = 1f; Size drawn;
         internal DateTimeOffset? Now;                        // the tests' fixed time; null = this moment
+        internal DayView View { get { return view; } }
 
         public DetailsForm()
         {
@@ -5987,24 +6068,35 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             panel.Dock = DockStyle.Fill;
             panel.Controls.Add(pic);
             Controls.Add(panel);
-            pic.MouseMove += delegate(object o, MouseEventArgs e) { pic.Cursor = PlanAt(e.Location) < 0 ? Cursors.Default : Cursors.Hand; };
-            pic.MouseClick += delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Toggle(PlanAt(e.Location)); };
+            pic.MouseMove += delegate(object o, MouseEventArgs e) { pic.Cursor = view != null && Math.Max(At(view.Toggles, e.Location), At(view.ScoreToggles, e.Location)) >= 0 ? Cursors.Hand : Cursors.Default; };
+            pic.MouseClick += delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ClickAt(e.Location); };
             Resize += delegate { if (snap != null && WindowState != FormWindowState.Minimized && ClientSize != drawn) Render(); };
         }
 
-        // The machine whose "+N more" or "Show fewer" row is at p; -1 = none.
-        int PlanAt(Point p)
+        // The machine whose row or words of this list are at p; -1 = none.
+        static int At(List<KeyValuePair<Rectangle, int>> places, Point p)
         {
-            if (view != null) foreach (KeyValuePair<Rectangle, int> t in view.Toggles) if (t.Key.Contains(p)) return t.Value;
+            foreach (KeyValuePair<Rectangle, int> t in places) if (t.Key.Contains(p)) return t.Value;
             return -1;
         }
 
+        // A click on "+N more" or "Show fewer", or on "Show how the score was made" or "Hide how the score was made".
+        internal void ClickAt(Point p)
+        {
+            if (view == null) return;
+            int plan = At(view.Toggles, p), score = At(view.ScoreToggles, p);
+            Toggle(plan);
+            if (plan < 0) Flip(told, score);
+        }
+
         // Shows a machine's whole plan, or as much as fits.
-        internal void Toggle(int machine)
+        internal void Toggle(int machine) { Flip(opened, machine); }
+
+        void Flip(List<string> shown, int machine)
         {
             if (machine < 0 || machine >= snap.Machines.Count) return;
             string name = snap.Machines[machine].Name;
-            if (!opened.Remove(name)) opened.Add(name);
+            if (!shown.Remove(name)) shown.Add(name);
             Render();
         }
 
@@ -6037,11 +6129,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Point at = panel.AutoScrollPosition;
             DateTimeOffset now = Now ?? DateTimeOffset.Now;
             drawn = ClientSize; Text = Caption(snap, checking, now);
-            bool[] open = snap.Machines.ConvertAll(delegate(Machine m) { return opened.Contains(m.Name); }).ToArray();
+            bool[] open = snap.Machines.ConvertAll(delegate(Machine m) { return opened.Contains(m.Name); }).ToArray(), how = snap.Machines.ConvertAll(delegate(Machine m) { return told.Contains(m.Name); }).ToArray();
             Bitmap b;
-            view = DayView.Draw(snap, dark, scale, Math.Max(200, drawn.Width), Math.Max(1, drawn.Height), open, now, out b);
+            view = DayView.Draw(snap, dark, scale, Math.Max(200, drawn.Width), Math.Max(1, drawn.Height), open, how, now, out b);
             // Taller than the window: drawn again beside the scroll bar it needs.
-            if (b.Height > drawn.Height) { b.Dispose(); view = DayView.Draw(snap, dark, scale, Math.Max(200, drawn.Width - SystemInformation.VerticalScrollBarWidth), Math.Max(1, drawn.Height), open, now, out b); }
+            if (b.Height > drawn.Height) { b.Dispose(); view = DayView.Draw(snap, dark, scale, Math.Max(200, drawn.Width - SystemInformation.VerticalScrollBarWidth), Math.Max(1, drawn.Height), open, how, now, out b); }
             Image old = pic.Image;
             pic.Image = b;
             if (old != null) old.Dispose();
@@ -7487,6 +7579,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             sb.Append("work parse cut off: ok " + cut.Ok + ", runs " + cut.Runs.Count + ", error " + cut.Error + "\n");
             FeedTests(sb, now);
             ViewTests(sb, now);
+            DetailTests(sb, now);
             WordTests(sb, now);
             // The card's Show more details button, where a click opens the view, and the view's window itself.
             foreach (float sc in new float[] { 1.25f, 1f })
@@ -7512,6 +7605,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     size(1300, 860);
                     sb.Append("details window, larger: " + f.Check());
                     f.Toggle(0); sb.Append("; Atlas opened: " + f.Check()); f.Toggle(0); sb.Append("; closed again: " + f.Check() + "\n");
+                    // A click on the words, a click beside them, then a click on the words that hide the lines again.
+                    Action<string, int> click = delegate(string what, int beside)
+                    {
+                        Rectangle w = f.View.ScoreToggles[0].Key; f.ClickAt(new Point(w.X + w.Width / 2 - beside, w.Y + w.Height / 2));
+                        sb.Append((what.Length > 0 ? "; " + what : "") + ": score lines on " + f.View.Said.FindAll(l => l.Contains("Confidence")).Count + " card(s), " + f.Check());
+                    };
+                    sb.Append("details window, click on how Atlas's score was made"); click("", 0); click("beside the words", 400); click("on them again", 0); sb.Append("\n");
                     Snapshot alone = Sample(); alone.Machines.RemoveRange(1, 3);
                     f.Display(alone, sc != 1f, sc, false); sb.Append("details window, 1 machine: " + f.Check() + "\n");
                     f.Close();
@@ -8024,7 +8124,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 DayView v = Cards(heavy, 1.25f, 1920, 1080, open);
                 sb.Append("busy view" + (open.Length > 0 ? ", " + open + " opened" : "") + ": cards " + v.Rects[0].Width + "x" + v.Rects[0].Height + (Array.TrueForAll(v.Rects, r => r.Size == v.Rects[0].Size) ? ", all equal" : ", not equal") + ", " + (v.Content.Height > 1080 ? "scrolls" : "no scroll bar")
-                    + ", hidden " + string.Join(" ", v.Hidden.ConvertAll(h => h.ToString(CultureInfo.InvariantCulture)).ToArray()) + ", rows to click " + v.Toggles.Count + ": " + string.Join(" | ", v.Said[0].FindAll(t => t.StartsWith("+", StringComparison.Ordinal) || t.StartsWith("Show", StringComparison.Ordinal)).ToArray()) + "\n");
+                    + ", hidden " + string.Join(" ", v.Hidden.ConvertAll(h => h.ToString(CultureInfo.InvariantCulture)).ToArray()) + ", rows to click " + v.Toggles.Count + ": " + string.Join(" | ", v.Said[0].FindAll(t => t.StartsWith("+", StringComparison.Ordinal) || t == "Show fewer").ToArray()) + "\n");
             }
             // No feed, a broken one, 1 without the machine, an old one, 1 with parts missing.
             foreach (string[] c in new string[][] { new string[] { "no feed", null }, new string[] { "broken feed", "{\"schema\":1," }, new string[] { "not in the feed", "{\"schema\":1,\"generatedAt\":\"2026-11-22T12:00:00Z\",\"machines\":[]}" },
@@ -8044,6 +8144,83 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 FeedMachine d = new FeedMachine(); d.DaySucceeded = c[0]; d.DayFailed = c[1]; string[] l = DayView.LastDay(d);
                 sb.Append("last 24 h, " + (c[0].HasValue ? c[0].ToString() : "?") + " and " + (c[1].HasValue ? c[1].ToString() : "?") + ": " + l[0] + (l[1].Length > 0 ? " · " + l[1] : "") + "\n");
             }
+        }
+
+        // Issue 233: the 6 texts that say how a score was made. Closed, they cost a card nothing but the words that open them;
+        // opened, they hide no job; an answer without them, or with a wrong one, draws the view as it was before them.
+        static void DetailTests(StringBuilder sb, DateTimeOffset now)
+        {
+            const string words = "Show how the score was made";
+            string[] keys = Array.ConvertAll(Scores.DetailLabels, l => l.ToLowerInvariant());
+            Func<string[], Dictionary<string, object>> texts = delegate(string[] v)
+            {
+                Dictionary<string, object> d = new Dictionary<string, object>();
+                for (int i = 0; i < keys.Length; i++) d[keys[i]] = v[i];
+                return d;
+            };
+            // The sample fleet with this detail on every score; null = an older dashboard's answer.
+            Func<Snapshot, object, Snapshot> fleet = delegate(Snapshot s, object detail)
+            {
+                object j = J.Parse(SampleScoresJson(now));
+                foreach (object o in J.Arr(J.Get(j, "machines")))
+                {
+                    Dictionary<string, object> m = (Dictionary<string, object>)o; m.Remove("detail");
+                    if (detail != null) m["detail"] = detail;
+                }
+                Scores.Apply(s.Machines, true, Scores.Parse(J.Write(j)), now.AddMinutes(-3), "", now);
+                return s;
+            };
+            Func<DayView, string> whole = v => string.Join("\n", v.Said.ConvertAll(l => string.Join("|", l.ToArray())).ToArray()) + "\n" + string.Join(" ", Array.ConvertAll(v.Rects, r => r.ToString()))
+                + v.Content + v.Zoom + " " + string.Join(" ", v.Hidden.ConvertAll(h => h.ToString()).ToArray()) + string.Join("|", v.Cuts.ToArray()) + string.Join(" ", v.Toggles.ConvertAll(t => t.ToString()).ToArray());
+            Func<DayView, string> hidden = v => string.Join(" ", v.Hidden.ConvertAll(h => h.ToString(CultureInfo.InvariantCulture)).ToArray());
+            // Each of the 6 labels is followed by its own text, whole; what follows the last is the day plan.
+            Func<List<string>, string[], bool> says = delegate(List<string> l, string[] v)
+            {
+                for (int k = 0; k < 6; k++)
+                {
+                    int from = l.IndexOf(Scores.DetailLabels[k]) + 1, to = k < 5 ? l.IndexOf(Scores.DetailLabels[k + 1]) : l.FindLastIndex(t => t == "Day plan" || t == "Day plan:");
+                    if (from < 1 || to <= from || string.Join("", l.GetRange(from, to - from).ToArray()).Replace(" ", "") != v[k].Replace(" ", "")) return false;
+                }
+                return true;
+            };
+
+            string[] six = { "37 of 100", "a method", "a sample", "a period", "a confidence", "https://dashboard.example.com/scores" };
+            foreach (int[] z in new int[][] { new int[] { 2560, 1387, 100 }, new int[] { 1920, 1080, 125 } })
+                foreach (bool five in new bool[] { false, true })
+                {
+                    Func<object, Snapshot> of = detail => fleet(five ? Sample5() : Sample(), detail); float sc = z[2] / 100f;
+                    DayView before = Cards(of(null), sc, z[0], z[1]), closed = Cards(of(texts(six)), sc, z[0], z[1]), open = Cards(of(texts(six)), sc, z[0], z[1], "", "Atlas"); int links = 0;
+                    foreach (List<string> l in closed.Said) links += l.RemoveAll(t => t == words);
+                    bool kept = true; for (int i = 0; i < before.Hidden.Count; i++) kept &= open.Hidden[i] <= before.Hidden[i];
+                    sb.Append("score detail, " + before.Rects.Length + " machines at " + z[0] + "x" + z[1] + ", " + z[2] + "%: closed, \"" + words + "\" on " + links + " cards and else the same view as without the texts " + (whole(closed) == whole(before))
+                        + "; Atlas opened, its 6 texts " + says(open.Said[0], six) + ", on another card " + open.Said.GetRange(1, open.Said.Count - 1).Exists(l => l.Contains("Value")) + ", jobs behind +N more " + hidden(before) + " then " + hidden(open)
+                        + (kept ? ", none lost" : ", JOBS LOST") + ", " + (open.Content.Height > z[1] ? "scrolls" : "no scroll bar") + "\n");
+                }
+
+            string old = whole(Cards(fleet(Sample(), null), 1.25f, 1920, 1080));
+            List<string> bad = new List<string>();
+            Action<string, object> check = (what, detail) => bad.Add(what + " " + (whole(Cards(fleet(Sample(), detail), 1.25f, 1920, 1080, "", "*")) == old ? "as without" : "shown"));
+            foreach (string k in keys) { Dictionary<string, object> d = texts(six); d.Remove(k); check("no " + k, d); }
+            Dictionary<string, object> odd = texts(six); odd["value"] = 37; check("a number", odd);
+            odd = texts(six); odd["proof"] = null; check("a null", odd);
+            odd = texts(six); odd["sample"] = " "; check("a blank text", odd);
+            odd = texts(six); odd["method"] = new string('m', 401); check("401 characters", odd);
+            check("a text", "37 of 100"); check("a list", six);
+            odd = texts(six); odd["method"] = new string('m', 400); check("400 characters", odd);
+            odd = texts(six); odd["other"] = 1; check("a 7th field", odd);
+            sb.Append("score detail refused or shown: " + string.Join(", ", bad.ToArray()) + "\n");
+
+            // The longest texts, 1 of them without a space, on every card, also in a narrow window: whole, and no job lost.
+            string longest = ""; while (longest.Length < 400) longest += "word" + longest.Length + " "; longest = Text.Head(longest, 399) + ".";
+            string[] full = { longest, new string('W', 400), longest, longest, longest, longest };
+            foreach (int[] z in new int[][] { new int[] { 1920, 1080, 125 }, new int[] { 2560, 1387, 100 }, new int[] { 700, 700, 100 } })
+                foreach (bool five in new bool[] { false, true })
+                {
+                    DayView before = Cards(fleet(five ? Sample5() : Sample(), null), z[2] / 100f, z[0], z[1]), v = Cards(fleet(five ? Sample5() : Sample(), texts(full)), z[2] / 100f, z[0], z[1], "", "*"); bool kept = true;
+                    for (int i = 0; i < before.Hidden.Count; i++) kept &= v.Hidden[i] <= before.Hidden[i];
+                    sb.Append("score detail, 6 texts of 400 characters, " + v.Rects.Length + " machines at " + z[0] + "x" + z[1] + ", " + z[2] + "%: whole " + v.Said.GetRange(0, 3).TrueForAll(l => says(l, full)) + ", texts cut " + v.Cuts.Count
+                        + ", every plan row inside its card " + v.Toggles.TrueForAll(t => v.Rects[t.Value].Contains(t.Key)) + ", no job lost " + kept + "\n");
+                }
         }
 
         // Every word of every view: the hover card, the extended view with its title, the all-machines list and the menu.
@@ -8076,12 +8253,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             foreach (Control x in c.Controls) Words(x, all);
         }
 
-        // The extended view's drawing without its picture.
-        static DayView Cards(Snapshot s, float scale, int width, int height, params string[] opened)
+        // The extended view's drawing without its picture. opened, told: the machine whose whole plan, or whose score lines, are
+        // shown; "*" = every machine.
+        static DayView Cards(Snapshot s, float scale, int width, int height, string opened = "", string told = "")
         {
-            Bitmap b; DayView v = DayView.Draw(s, true, scale, width, height, s.Machines.ConvertAll(m => Array.IndexOf(opened, m.Name) >= 0).ToArray(), s.At, out b); b.Dispose();
+            Bitmap b; DayView v = DayView.Draw(s, true, scale, width, height, Only(s, opened), Only(s, told), s.At, out b); b.Dispose();
             return v;
         }
+        static bool[] Only(Snapshot s, string name) { return s.Machines.ConvertAll(m => name == "*" || m.Name == name).ToArray(); }
 
         static ToolStripItem FindItem(ContextMenuStrip m, string text) { foreach (ToolStripItem it in m.Items) if (it.Text == text) return it; return null; }
 
@@ -8455,11 +8634,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return 0;
         }
 
-        // The extended view's cards in a window of width x height pixels; opened: the machines whose whole plan is shown.
-        static Bitmap DayCards(Snapshot s, bool dark, float scale, int width, int height, params string[] opened)
+        // The extended view's cards in a window of width x height pixels; opened, told: as in Cards.
+        static Bitmap DayCards(Snapshot s, bool dark, float scale, int width, int height, string opened = "", string told = "")
         {
             Bitmap b;
-            DayView.Draw(s, dark, scale, width, height, s.Machines.ConvertAll(delegate(Machine m) { return Array.IndexOf(opened, m.Name) >= 0; }).ToArray(), s.At, out b);
+            DayView.Draw(s, dark, scale, width, height, Only(s, opened), Only(s, told), s.At, out b);
             return b;
         }
 
@@ -8687,7 +8866,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 using (Bitmap b = WorkAreaCard(Sample(), dark, 1f, 1000, 1440, 1000, 1352)) b.Save(Path.Combine(dir, "card-narrow-" + t + ".png"));
                 using (Bitmap b = WorkAreaCard(HeavySample(), dark, 1f, 2560, 1440, 2560, 1352)) b.Save(Path.Combine(dir, "card-heavy-monitor-" + t + ".png"));
             }
-            // The extended view with 5 machines, a busy plan closed and open, without a plan feed and with an old one.
+            // The extended view with 5 machines, a busy plan closed and open, without a plan feed, with an old one, and with how
+            // Atlas's score was made.
             Snapshot none = Sample(), old = Sample(); PlanFeed.Apply(none.Machines, null, none.At); PlanFeed.Apply(old.Machines, PlanFeed.Parse(SampleFeedJson(old.At.AddMinutes(-42))), old.At);
             foreach (Snapshot x in new Snapshot[] { none, old }) foreach (Machine m in x.Machines) Rules.Classify(m, x.At);
             Action<string, Snapshot, bool, bool, string> day = delegate(string what, Snapshot x, bool laptop, bool dark, string opened)
@@ -8696,6 +8876,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             };
             foreach (bool laptop in new bool[] { true, false }) { day("5", Sample5(), laptop, true, ""); day("busy", HeavySample(), laptop, true, ""); }
             day("opened", HeavySample(), true, true, "Atlas"); day("no-feed", none, true, true, ""); day("old-feed", old, true, true, "");
+            foreach (bool dark in new bool[] { true, false })
+            {
+                using (Bitmap b = DayCards(Sample(), dark, 1.25f, 1920, 1080, "", "Atlas")) b.Save(Path.Combine(dir, "details-score-laptop-" + (dark ? "dark" : "light") + ".png"));
+                using (Bitmap b = DayCards(Sample(), dark, 1f, 2560, 1387, "", "Atlas")) b.Save(Path.Combine(dir, "details-score-monitor-" + (dark ? "dark" : "light") + ".png"));
+            }
             Snapshot first = Widget.Placeholder();
             day("first-run", first, true, true, "");
             foreach (bool dark in new bool[] { true, false })
@@ -8779,6 +8964,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 new object[] { "kronos", "Atlas", new double?[] { 1, 0.85, 1, 0.8, 0.7, 0.6 }, new string[] { "10 / 4.5 attributed merged PRs", "612 / 720 minutes working", "35 weekly percentage points used, 35 planned so far", "8 / 10 PRs kept", "7 / 10 completed runner jobs succeeded", "720 / 720 minutes online, 4 active problems" } },
                 new object[] { "okeanos", "Iris", new double?[] { 0.2, 0.5, null, 0.6, null, 0.6 }, new string[] { "1 / 5 attributed merged PRs", "360 / 720 minutes working", "", "3 / 5 PRs kept", "", "504 / 720 minutes online, 2 active problems" } },
                 new object[] { "hyperion", "Selene", new double?[] { null, null, null, null, null, null }, new string[6] } };
+            // How each score was made, in the dashboard's wording; Nyx has no answer, so its card cannot say it.
+            const string method = "Add up the points of every part (Shipped work 30, Busy time 20, AI pace 20, Quality 15, CI service 10, Health 5), each times the share of its target that was reached; a part without data is left out and the others are scaled up to 100.";
+            const string rule = " Rule: high = every part measured and no AI use split, low = half the parts or fewer, medium = the rest.";
+            string period = "2026-11-21 05:53 to 2026-11-22 05:53", site = "https://dashboard.example.com/";
+            Dictionary<string, string[]> how = new Dictionary<string, string[]>();
+            how["kronos"] = new string[] { "89 of 100", method, "10 finished checks (6 more cancelled, skipped or neutral: not counted); 10 merged pull requests; 96 readings of its state (online, busy); AI use of 2 accounts (Account A, Account B)", period,
+                "Medium: 6 of 6 parts measured, AI use split between machines by pull requests." + rule, site + "scores (card Atlas) and " + site + "m/atlas" };
+            how["okeanos"] = new string[] { "40 of 100", method, "no finished check; 1 merged pull request; 96 readings of its state (online, busy)", period, "Medium: 4 of 6 parts measured (not AI pace, CI service)." + rule, site + "scores (card Iris) and " + site + "m/iris" };
+            how["hyperion"] = new string[] { "No score: Not enough data yet", method, "no finished check; 0 merged pull requests; 0 readings of its state (online, busy)", period,
+                "Low: 0 of 6 parts measured (not Shipped work, Busy time, AI pace, Quality, CI service, Health)." + rule, site + "scores (card Selene) and " + site + "m/selene" };
             List<object> ms = new List<object>();
             foreach (object[] row in rows)
             {
@@ -8805,6 +9000,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 m["score"] = measured > 0 ? (object)(int)Math.Round(total, MidpointRounding.AwayFromZero) : null;
                 m["band"] = measured > 0 ? Scores.Level((int)Math.Round(total, MidpointRounding.AwayFromZero)).Replace("yellow", "amber") : "unknown";
                 m["parts"] = parts; m["weakest"] = weakest; m["computedAt"] = now.AddMinutes(-7).ToString("o");
+                Dictionary<string, object> detail = new Dictionary<string, object>();
+                for (int i = 0; i < 6; i++) detail[Scores.DetailLabels[i].ToLowerInvariant()] = how[(string)row[0]][i];
+                m["detail"] = detail;
                 ms.Add(m);
             }
             Dictionary<string, object> d = new Dictionary<string, object>();

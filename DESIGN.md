@@ -35,7 +35,11 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   today, last 24 hours, day plan (the height left). Its text is 14.7 px at 100 % and grows up to 1.5x while every job
   fits. The plan's columns are alike on every card; a long title or result wraps, and the rows that do not fit stand
   behind "+N more". A card under 360 DIP holds its gauges in its head and drops the facts. The view scrolls only while a
-  plan is opened or a card would be lower than 264 DIP.
+  plan or a score's lines are opened or a card would be lower than 264 DIP.
+- **Extended view, how the score was made:** detail on demand. Today's line ends with "Show how the score was made" in the
+  link colour (only when the dashboard sends the 6 texts); a click shows Value, Method, Sample, Period, Confidence and Proof
+  between rules above the day plan, long ones wrapped. They take the card's free room first, then make every card taller, so
+  they never push a job out of its plan.
 - **Extended view, colours:** an active account is filled in the link colour, a ready one has a muted outline, one that
   needs a sign-in an amber outline. A job's state has its own mark and colour: running a dot in the link colour, waiting
   a muted ring, succeeded a green check, failed a red cross; the last 24 hours are 1 bar, green then red. An offline
