@@ -170,7 +170,7 @@ namespace MachinesWidget
         // The JSON string literal whose opening quote is text[start], decoded; null when there is none.
         public static string StringAt(string text, int start)
         {
-            if (start < 0 || start >= text.Length || text[start] != '"') return null;
+            if (string.IsNullOrEmpty(text) || start < 0 || start >= text.Length || text[start] != '"') return null;
             int i = start + 1;
             while (i < text.Length && text[i] != '"') i += text[i] == '\\' ? 2 : 1;
             if (i >= text.Length) return null;
@@ -193,7 +193,9 @@ namespace MachinesWidget
         public static string Cut(string s, int max, string tail)
         {
             if (s == null || s.Length <= max) return s;
-            return Head(s, max - tail.Length) + tail;
+            if (max <= 0) return "";
+            string t = tail ?? "";
+            return max <= t.Length ? Head(t, max) : Head(s, max - t.Length) + t;
         }
         // The first whole character (both halves of an emoji), "" for an empty string.
         public static string First(string s)
@@ -338,15 +340,16 @@ namespace MachinesWidget
         public static SessionInfo From(SessionParser p, string file, double ageMinutes, int agents)
         {
             SessionInfo s = new SessionInfo();
-            s.File = file; s.AgeMinutes = Math.Max(0, ageMinutes); s.Agents = agents;
-            s.Project = ProjectName(p.Cwd, file); s.Title = p.Title; s.Entry = p.Entry ?? ""; s.Prompt = p.LastPrompt ?? "";
+            s.File = file ?? ""; s.AgeMinutes = double.IsNaN(ageMinutes) || double.IsInfinity(ageMinutes) ? 0 : Math.Max(0, ageMinutes); s.Agents = agents;
+            s.Project = ProjectName(p.Cwd, s.File); s.Title = p.Title; s.Entry = p.Entry ?? ""; s.Prompt = p.LastPrompt ?? "";
             s.HasPlan = p.Plan.Seen && p.Plan.Total > 0;
             s.Done = p.Plan.Done; s.Total = p.Plan.Total;
             string cur = p.Plan.Current;
+            string nxt = p.Plan.Next;
             if (!s.HasPlan) s.Step = "";
             else if (cur.Length > 0) s.Step = cur;
             else if (s.Done >= s.Total) s.Step = "all steps done";
-            else s.Step = "next: " + p.Plan.Next;
+            else s.Step = nxt.Length > 0 ? "next: " + nxt : "";
             return s;
         }
 
@@ -362,7 +365,7 @@ namespace MachinesWidget
                 if (Regex.IsMatch(c, "^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:/Users/[^/]+)$", RegexOptions.IgnoreCase)) return "home";
                 return Last(c);
             }
-            string dir = file.Split('/')[0];
+            string dir = (file ?? "").Replace('\\', '/').Split('/')[0];
             int p = dir.LastIndexOf("-Projects-", StringComparison.OrdinalIgnoreCase);
             return p >= 0 ? dir.Substring(p + 10) : dir;
         }
@@ -382,14 +385,14 @@ namespace MachinesWidget
         public static string Of(string line)
         {
             // A line a tail cut into starts mid-way: never read as a prompt.
-            if (!line.StartsWith("{", StringComparison.Ordinal)) return null;
+            if (string.IsNullOrEmpty(line) || !line.StartsWith("{", StringComparison.Ordinal)) return null;
             if (line.IndexOf("\"tool_use_id\"", StringComparison.Ordinal) >= 0 || line.IndexOf("\"isMeta\":true", StringComparison.Ordinal) >= 0
                 || line.IndexOf("\"isSidechain\":true", StringComparison.Ordinal) >= 0) return null;
             string text = null;
             object o = line.Length < 300000 ? J.Parse(line) : null;
             if (o != null)
             {
-                if (J.Str(J.Get(o, "type")) != "user") return null;
+                if (J.Str(J.Get(o, "type")) != "user" || J.Bool(J.Get(o, "isMeta")) == true || J.Bool(J.Get(o, "isSidechain")) == true) return null;
                 object c = J.At(o, "message", "content");
                 text = c as string;
                 if (text == null)
@@ -454,6 +457,7 @@ namespace MachinesWidget
 
         public static string Mask(string t)
         {
+            if (string.IsNullOrEmpty(t)) return "";
             t = Secret[0].Replace(t, "Bearer [hidden]");
             t = Secret[1].Replace(t, "$1=[hidden]");
             t = Secret[2].Replace(t, "[hidden]");
@@ -610,17 +614,25 @@ namespace MachinesWidget
         {
             get
             {
-                string o = Org.EndsWith("'s Organization", StringComparison.Ordinal) || Org == Account ? "" : Org;
-                return Account.Length == 0 ? o : o.Length == 0 ? Account : Account + " · " + o;
+                string org = Org ?? "", acct = Account ?? "";
+                string o = org.EndsWith("'s Organization", StringComparison.Ordinal) || org == acct ? "" : org;
+                return acct.Length == 0 ? o : o.Length == 0 ? acct : acct + " · " + o;
             }
         }
 
         // The @@UACCT line for this PC, from ~/.claude.json (read as text: it can be several MB).
+        static string JsonStr(string json, string key)
+        {
+            Match m = Regex.Match(json, "\"" + key + "\"\\s*:\\s*\"");
+            if (!m.Success) return "";
+            string s = J.StringAt(json, m.Index + m.Length - 1) ?? "";
+            return s.Replace("|", " ").Replace("\r", " ").Replace("\n", " ");
+        }
+
         public static string AccountLine(string json)
         {
             if (json == null) return "";
-            return "@@UACCT " + Regex.Match(json, "\"emailAddress\"\\s*:\\s*\"([^\"]*)\"").Groups[1].Value + "|"
-                + Regex.Match(json, "\"organizationName\"\\s*:\\s*\"([^\"]*)\"").Groups[1].Value + "\n";
+            return "@@UACCT " + JsonStr(json, "emailAddress") + "|" + JsonStr(json, "organizationName") + "\n";
         }
 
         // The cache entry (usage.json), so a restarted widget shows the last numbers at once.
@@ -660,7 +672,7 @@ namespace MachinesWidget
         {
             if (!Ok) return "";
             double age = ReadAt.HasValue ? Math.Max(0, (now - ReadAt.Value).TotalMinutes) : double.PositiveInfinity;
-            bool failed = Error.Length > 0;
+            bool failed = !string.IsNullOrEmpty(Error);
             if (!failed && age <= StaleMinutes) return "";
             string when = !ReadAt.HasValue ? "of unknown age" : age < 1 ? "from just now" : "from " + Rules.Ago(age);
             return "Claude limits " + when + (failed ? " · last check failed" : "");
@@ -743,7 +755,7 @@ namespace MachinesWidget
         public DateTimeOffset? At;                             // when it was written; null = the feed does not say
         public readonly List<FeedMachine> Machines = new List<FeedMachine>();
 
-        public static string Known(string s) { return s.Length > 0 ? s : "unknown"; }
+        public static string Known(string s) { return !string.IsNullOrEmpty(s) ? s : "unknown"; }
 
         // Null when the text is not a version 1 plan feed: then nothing of it is shown.
         public static PlanFeed Parse(string text)
@@ -843,9 +855,9 @@ namespace MachinesWidget
         public string DayWarning = "";
         public int? RunningJobs;   // jobs running here now; null = unknown (no fresh plan feed)
         public string PlanText;    // the feed's file as this machine's probe read it; null = not read there
-        public List<FeedJob> JobsNow { get { return RunningJobs.HasValue ? Day.Now : new List<FeedJob>(); } }
+        public List<FeedJob> JobsNow { get { return RunningJobs.HasValue && Day != null && Day.Now != null ? Day.Now : new List<FeedJob>(); } }
         // The number of running jobs, or why there is none to show.
-        public string JobsText { get { return RunningJobs.HasValue ? (RunningJobs.Value == 0 ? "none" : RunningJobs.Value.ToString(CultureInfo.InvariantCulture)) : Day == null ? "no plan data" : DayWarning.Length > 0 ? DayWarning : "unknown"; } }
+        public string JobsText { get { return RunningJobs.HasValue ? (RunningJobs.Value == 0 ? "none" : RunningJobs.Value.ToString(CultureInfo.InvariantCulture)) : Day == null ? "no plan data" : !string.IsNullOrEmpty(DayWarning) ? DayWarning : "unknown"; } }
         public WorkInfo Work;   // null when not collected (the extended view is closed)
         public UsageInfo Usage; // null until the first usage check after the extended view opened
         public DayScore Score;  // today's productivity score; null when the scores are not set up (no read token)
@@ -858,9 +870,10 @@ namespace MachinesWidget
         // Whether the plan feed or "planFeed" means this machine: its id, name, host or ssh alias, without case.
         public bool InFeed(string name)
         {
+            if (string.IsNullOrEmpty(name)) return false;
             string a = Alias ?? "";
             foreach (string k in new string[] { Id, Name, Host, a, a.Substring(a.IndexOf('@') + 1) })
-                if (k.Length > 0 && string.Equals(k, name, StringComparison.OrdinalIgnoreCase)) return true;
+                if (!string.IsNullOrEmpty(k) && string.Equals(k, name, StringComparison.OrdinalIgnoreCase)) return true;
             return false;
         }
 
@@ -874,6 +887,8 @@ namespace MachinesWidget
         // Level is "green" (working), "yellow" (idle) or "red" (offline); nothing else.
         public string Level = "red", State = "offline · not checked yet";
         public List<string> Problems = new List<string>();
+        public DateTimeOffset? HighCpuSince;   // when consecutive >= 90 % CPU readings began (null when normal or unknown)
+        public bool HighCpu;                   // true when sustained high CPU is currently flagged as a problem
         // A missing or late Olympus heartbeat while ssh works: 1 small badge on the machine's head row ("no heartbeat",
         // "heartbeat 9 min old"), never a problem line, because the machine itself is fine. "" = none.
         public string HbBadge = "";
@@ -902,11 +917,11 @@ namespace MachinesWidget
         {
             if (string.IsNullOrEmpty(name)) return false;
             if (string.Equals(name, Name, StringComparison.OrdinalIgnoreCase)) return true;
-            foreach (string f in Former) if (string.Equals(name, f, StringComparison.OrdinalIgnoreCase)) return true;
+            if (Former != null) foreach (string f in Former) if (string.Equals(name, f, StringComparison.OrdinalIgnoreCase)) return true;
             return string.Equals(MachineConfig.Canonical(name), Name, StringComparison.OrdinalIgnoreCase);
         }
 
-        public bool IsMac { get { return Os.StartsWith("macOS", StringComparison.OrdinalIgnoreCase); } }
+        public bool IsMac { get { return !string.IsNullOrEmpty(Os) && Os.StartsWith("macOS", StringComparison.OrdinalIgnoreCase); } }
         // A tablet, read through another machine's debug bridge: no heartbeat, Claude Code, Docker, CI runner or terminal.
         public bool IsAndroid { get { return Kind == "android"; } }
     }
@@ -947,7 +962,7 @@ namespace MachinesWidget
         internal static double? Percent(string t) { double? v = Num(t); return v <= 100 ? v : null; }
         // Used and total, or null: no memory or disk is quite empty, so a 0 is a failed reading.
         internal static double[] Part(string used, string total) { return Part(Num(used), Num(total)); }
-        internal static double[] Part(double? u, double? t) { return u > 0 && u <= t ? new double[] { u.Value, t.Value } : null; }
+        internal static double[] Part(double? u, double? t) { return u > 0 && t > 0 && !double.IsInfinity(u.Value) && !double.IsInfinity(t.Value) && u <= t ? new double[] { u.Value, t.Value } : null; }
     }
 
     // ------------------------------------------------------------------ today's productivity score (issue 149)
@@ -1028,18 +1043,24 @@ namespace MachinesWidget
                 {
                     ScorePart sp = new ScorePart();
                     sp.Key = J.Str(J.Get(p, "key")) ?? ""; sp.Label = J.Str(J.Get(p, "label")) ?? sp.Key; sp.Why = J.Str(J.Get(p, "why")) ?? "";
-                    sp.Weight = J.Num(J.Get(p, "weight")) ?? 0;
-                    sp.Share = J.Num(J.Get(p, "share")); sp.Points = J.Num(J.Get(p, "points"));
-                    if (sp.Share.HasValue) { sp.Share = Math.Max(0, Math.Min(1, sp.Share.Value)); measured += sp.Weight; }
+                    double? w = J.Num(J.Get(p, "weight"));
+                    sp.Weight = w.HasValue && !double.IsNaN(w.Value) && !double.IsInfinity(w.Value) && w.Value > 0 ? w.Value : 0;
+                    double? sh = J.Num(J.Get(p, "share"));
+                    sp.Share = sh.HasValue && !double.IsNaN(sh.Value) && !double.IsInfinity(sh.Value) ? (double?)Math.Max(0, Math.Min(1, sh.Value)) : null;
+                    double? pts = J.Num(J.Get(p, "points"));
+                    sp.Points = pts.HasValue && !double.IsNaN(pts.Value) && !double.IsInfinity(pts.Value) ? pts : null;
+                    if (sp.Share.HasValue && sp.Weight > 0) measured += sp.Weight;
                     s.Parts.Add(sp);
                 }
                 // What a part could earn today: its weight scaled up to 100 over the measured parts.
                 foreach (ScorePart sp in s.Parts)
                 {
-                    if (!sp.Share.HasValue || measured <= 0) continue;
+                    if (!sp.Share.HasValue || sp.Weight <= 0 || measured <= 0) continue;
                     double avail = sp.Weight * 100 / measured;
-                    double got = sp.Points.HasValue ? sp.Points.Value : avail * sp.Share.Value;
-                    sp.Lost = (int)Math.Round(Math.Max(0, avail - got), MidpointRounding.AwayFromZero);
+                    double got = sp.Points.HasValue ? Math.Max(0, Math.Min(avail, sp.Points.Value)) : avail * sp.Share.Value;
+                    double lost = Math.Max(0, Math.Min(100, avail - got));
+                    if (!double.IsNaN(lost) && !double.IsInfinity(lost))
+                        sp.Lost = (int)Math.Round(lost, MidpointRounding.AwayFromZero);
                 }
                 string weak = J.Str(J.Get(o, "weakest")) ?? "";
                 ScorePart wp = s.Parts.Find(delegate(ScorePart x) { return x.Key == weak; });
@@ -1067,8 +1088,8 @@ namespace MachinesWidget
         public static DayScore Find(Dictionary<string, DayScore> got, Machine m)
         {
             DayScore s;
-            if (m.Seat.Length > 0 && got.TryGetValue(m.Seat, out s)) return s;
-            if (m.Id.Length > 0 && got.TryGetValue(m.Id, out s)) return s;
+            if (!string.IsNullOrEmpty(m.Seat) && got.TryGetValue(m.Seat, out s)) return s;
+            if (!string.IsNullOrEmpty(m.Id) && got.TryGetValue(m.Id, out s)) return s;
             foreach (KeyValuePair<string, DayScore> kv in got) if (m.Is(kv.Key)) return kv.Value;
             return null;
         }
@@ -1077,14 +1098,16 @@ namespace MachinesWidget
         // why: the last read's error. Stale or missing answers give "–" with the reason, never 0.
         public static void Apply(List<Machine> ms, bool on, Dictionary<string, DayScore> got, DateTimeOffset? readAt, string why, DateTimeOffset now)
         {
+            string err = why ?? "";
             foreach (Machine m in ms)
             {
                 if (!on) { m.Score = null; continue; }
                 DayScore none = new DayScore();
-                if (got == null || !readAt.HasValue) { none.Note = why.Length > 0 ? why : "not read yet"; m.Score = none; continue; }
+                if (got == null || !readAt.HasValue) { none.Note = err.Length > 0 ? err : "not read yet"; m.Score = none; continue; }
                 if (now - readAt.Value > TimeSpan.FromMinutes(StaleMinutes))
                 {
-                    none.Note = "last read " + (int)(now - readAt.Value).TotalMinutes + " min ago" + (why.Length > 0 ? ": " + why : "");
+                    int mins = (int)Math.Min(int.MaxValue, Math.Max(0, (now - readAt.Value).TotalMinutes));
+                    none.Note = "last read " + mins.ToString(CultureInfo.InvariantCulture) + " min ago" + (err.Length > 0 ? ": " + err : "");
                     m.Score = none; continue;
                 }
                 DayScore s = Find(got, m);
@@ -1141,7 +1164,7 @@ namespace MachinesWidget
             }
             if (t.Length < 16 || Regex.IsMatch(t, "\\s")) { Console.WriteLine("❌ that does not look like a token (one word, 16 or more characters); nothing saved"); return 1; }
             Directory.CreateDirectory(TokenDir(path));
-            File.WriteAllBytes(path, Protect(t));
+            Log.WriteAtomicBytes(path, Protect(t));
             Console.WriteLine("✅ score token saved for this Windows user; the widget reads the scores within 5 min");
             return 0;
         }
@@ -1257,7 +1280,7 @@ namespace MachinesWidget
             try
             {
                 if (!File.Exists(FilePath)) return Default();
-                text = File.ReadAllText(FilePath, Encoding.UTF8);
+                text = Log.ReadShared(FilePath);
             }
             catch (Exception ex) { return Failed(lastGood, ex.Message); }
             return FromText(text, lastGood);
@@ -1281,10 +1304,13 @@ namespace MachinesWidget
 
         MachineConfig Copy() { MachineConfig c = new MachineConfig(); c.Machines = Machines; c.RunnerSources = RunnerSources; c.ScoresUrl = ScoresUrl; c.RegisterUrl = RegisterUrl; c.RegisterPath = RegisterPath; c.PlanPath = PlanPath; c.PlanMachine = PlanMachine; return c; }
 
+        internal static bool IsValidAlias(string alias) { return !string.IsNullOrEmpty(alias) && Alias.IsMatch(alias); }
+
         static string[] Strings(object o, string which)
         {
             if (o == null) return new string[0];
             if (o is string) return ((string)o).Trim().Length > 0 ? new string[] { ((string)o).Trim() } : new string[0];
+            if (!(o is object[]) && !(o is System.Collections.ArrayList)) throw new FormatException(which + " must be a list of words");
             List<string> l = new List<string>();
             foreach (object x in J.Arr(o))
             {
@@ -1319,10 +1345,12 @@ namespace MachinesWidget
                 Machine m = new Machine(); m.Name = name;
                 m.Seat = (J.Str(J.Get(e, "seat")) ?? "").Trim();
                 m.Former = Strings(J.Get(e, "former"), name + ": \"former\"");
+                HashSet<string> ownNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                ownNames.Add(name);
                 foreach (string fm in m.Former)
                 {
                     string fn = fm;
-                    if (c.Machines.Exists(delegate(Machine x) { return string.Equals(x.Name, fn, StringComparison.OrdinalIgnoreCase) || Array.Exists(x.Former, delegate(string f) { return string.Equals(f, fn, StringComparison.OrdinalIgnoreCase); }); }))
+                    if (!ownNames.Add(fn) || c.Machines.Exists(delegate(Machine x) { return string.Equals(x.Name, fn, StringComparison.OrdinalIgnoreCase) || Array.Exists(x.Former, delegate(string f) { return string.Equals(f, fn, StringComparison.OrdinalIgnoreCase); }); }))
                         throw new FormatException("\"" + fm + "\" is listed twice");
                 }
                 m.Icon = (J.Str(J.Get(e, "icon")) ?? "").Trim().ToLowerInvariant();
@@ -1364,7 +1392,12 @@ namespace MachinesWidget
                 t.Via = holds.Name;
             }
             c.RunnerSources = Strings(J.Get(root, "runnerSources"), "\"runnerSources\"");
-            foreach (string s in c.RunnerSources) if (!Source.IsMatch(s)) throw new FormatException("\"runnerSources\": \"" + Text.Head(s, 40) + "\" must be \"orgs/<org>\" or \"repos/<owner>/<repo>\"");
+            foreach (string s in c.RunnerSources)
+            {
+                string[] segs = s.Split('/');
+                bool badSeg = Array.Exists(segs, delegate(string seg) { return seg == "." || seg == ".."; });
+                if (!Source.IsMatch(s) || badSeg) throw new FormatException("\"runnerSources\": \"" + Text.Head(s, 40) + "\" must be \"orgs/<org>\" or \"repos/<owner>/<repo>\"");
+            }
             c.ScoresUrl = (J.Str(J.Get(root, "scoresUrl")) ?? "").Trim();
             if (c.ScoresUrl.Length > 0 && !Regex.IsMatch(c.ScoresUrl, "^https://[^\\s/]+/\\S*$")) throw new FormatException("\"scoresUrl\" must be an https:// address");
             c.RegisterUrl = (J.Str(J.Get(root, "registerUrl")) ?? "").Trim();
@@ -1476,7 +1509,13 @@ namespace MachinesWidget
             {
                 string name = (J.Str(J.Get(o, "name")) ?? "").Trim();
                 string kind = CanonicalKind(J.Str(J.Get(o, "kind")));
-                if (name.Length > 0 && kind.Length > 0) r.byName[name] = kind;
+                if (kind.Length == 0) continue;
+                if (name.Length > 0) r.byName[name] = kind;
+                foreach (string aliasKey in new string[] { "id", "host" })
+                {
+                    string alias = (J.Str(J.Get(o, aliasKey)) ?? "").Trim();
+                    if (alias.Length > 0 && !r.byName.ContainsKey(alias)) r.byName[alias] = kind;
+                }
             }
             return r;
         }
@@ -1487,12 +1526,13 @@ namespace MachinesWidget
             return n.Length > 0 && byName.TryGetValue(n, out k) ? k : "";
         }
 
-        // Matches the machine's current name, former names, host or id in the register; "" = not in the register (never guessed).
+        // Matches the machine's current name, former names, seat, host or id in the register; "" = not in the register (never guessed).
         public string KindOf(Machine m)
         {
             if (m == null) return "";
             string k = KindOf(m.Name); if (k.Length > 0) return k;
             if (m.Former != null) foreach (string f in m.Former) { k = KindOf(f); if (k.Length > 0) return k; }
+            k = KindOf(m.Seat); if (k.Length > 0) return k;
             k = KindOf(m.Host); if (k.Length > 0) return k;
             return KindOf(m.Id);
         }
@@ -1591,10 +1631,43 @@ namespace MachinesWidget
         // This PC is always known (it is running); another machine only after a check that answered.
         public static bool Known(Machine m) { return m.Kind == "local" || (m.ProbeOk.HasValue && !m.Late); }
 
+        // Live config.json renames (former -> new name): merge rows under a former key into the current name so history stays intact without restart.
+        // Caller must hold lock (gate).
+        void Reindex()
+        {
+            List<string> move = null;
+            foreach (string k in Rows.Keys)
+            {
+                string c = MachineConfig.Canonical(k);
+                if (!string.IsNullOrEmpty(c) && !string.Equals(k, c, StringComparison.Ordinal))
+                {
+                    if (move == null) move = new List<string>();
+                    move.Add(k);
+                }
+            }
+            if (move == null) return;
+            foreach (string oldKey in move)
+            {
+                List<long[]> src = Rows[oldKey];
+                Rows.Remove(oldKey);
+                string dstKey = MachineConfig.Canonical(oldKey);
+                List<long[]> dst;
+                if (Rows.TryGetValue(dstKey, out dst))
+                {
+                    dst.AddRange(src); dst.Sort(delegate(long[] x, long[] y) { return x[0].CompareTo(y[0]); });
+                    for (int i = dst.Count - 1; i > 0; i--) if (dst[i][0] == dst[i - 1][0]) dst.RemoveAt(i);
+                }
+                else Rows[dstKey] = src;
+            }
+            Dirty = true;
+        }
+
         public bool Add(List<Machine> ms, long now)
         {
             bool added = false;
             lock (gate)
+            {
+                Reindex();
                 foreach (Machine m in ms)
                 {
                     if (!Known(m)) continue;
@@ -1607,6 +1680,7 @@ namespace MachinesWidget
                     if (last != null && (now <= last[0] || (last[1] == lv && now - last[0] < SpacingSeconds))) continue;
                     l.Add(new long[] { now, lv }); added = true;
                 }
+            }
             if (added) Dirty = true;
             return added;
         }
@@ -1621,6 +1695,7 @@ namespace MachinesWidget
             long first = start[0];
             lock (gate)
             {
+                Reindex();
                 List<long[]> l;
                 if (!Rows.TryGetValue(MachineConfig.Canonical(name), out l)) return;
                 for (int i = 0; i < l.Count; i++)
@@ -1681,6 +1756,7 @@ namespace MachinesWidget
             List<string> parts = new List<string>();
             lock (gate)
             {
+                Reindex();
                 List<string> names = new List<string>(Rows.Keys); names.Sort(StringComparer.Ordinal);
                 foreach (string n in names)
                 {
@@ -1705,7 +1781,8 @@ namespace MachinesWidget
                 {
                     object[] a = J.Arr(row);
                     double? t = a.Length == 2 ? J.Num(a[0]) : null, lv = a.Length == 2 ? J.Num(a[1]) : null;
-                    if (!t.HasValue || !lv.HasValue || lv.Value < 0 || lv.Value > 2) continue;
+                    if (!t.HasValue || !lv.HasValue || double.IsNaN(t.Value) || double.IsInfinity(t.Value) || t.Value < 0 || t.Value > 253402300799.0 || Math.Floor(t.Value) != t.Value
+                        || double.IsNaN(lv.Value) || double.IsInfinity(lv.Value) || lv.Value < 0 || lv.Value > 2 || Math.Floor(lv.Value) != lv.Value) continue;
                     if (l.Count > 0 && (long)t.Value <= l[l.Count - 1][0]) continue;
                     l.Add(new long[] { (long)t.Value, (long)lv.Value });
                 }
@@ -1788,8 +1865,17 @@ namespace MachinesWidget
             try
             {
                 Log.WriteAtomic(Path2, text);
-                UptimeHistory pruned = Parse(text);
-                lock (gate) { Rows.Clear(); foreach (KeyValuePair<string, List<long[]>> kv in pruned.Rows) Rows[kv.Key] = kv.Value; }
+                long keep = now - Days * 86400L - GapSeconds;
+                lock (gate)
+                {
+                    List<string> drop = new List<string>();
+                    foreach (KeyValuePair<string, List<long[]>> kv in Rows)
+                    {
+                        kv.Value.RemoveAll(delegate(long[] r) { return r[0] < keep; });
+                        if (kv.Value.Count == 0) drop.Add(kv.Key);
+                    }
+                    foreach (string k in drop) Rows.Remove(k);
+                }
                 Dirty = false;
             }
             catch (Exception e) { Log.Write("history.json not written: " + e.Message); }
@@ -1804,7 +1890,7 @@ namespace MachinesWidget
     {
         // The collectors send a heartbeat every 5 minutes (cron */5), so a heartbeat up to 5 min old is normal; the extra
         // minute keeps a beat that is a few seconds late from being listed as a problem.
-        public const double StaleMinutes = 6, OfflineMinutes = 15, FullPercent = 90, LowBattery = 30;
+        public const double StaleMinutes = 6, OfflineMinutes = 15, FullPercent = 90, LowBattery = 30, HighCpuMinutes = 5, HighCpuGapMinutes = 15, LateJobMinutes = 120;
         // The state in plain words, for the card, the tooltip and screen readers.
         public static string Word(Machine m) { return Word(m.Level); }
         public static string Word(string level) { return level == "green" ? "working" : level == "yellow" ? "idle" : "offline"; }
@@ -1823,10 +1909,12 @@ namespace MachinesWidget
 
         // macOS counts its file cache as used memory, so for a Mac the probe's free percentage (kern.memorystatus_level)
         // decides, and with no probe there is no memory rule.
+        static bool Finite(double v) { return !double.IsNaN(v) && !double.IsInfinity(v); }
+
         public static double? MemPercent(Machine m)
         {
-            if (m.IsMac) return m.MacMemFree.HasValue ? 100 - m.MacMemFree.Value : (double?)null;
-            if (m.MemTotal.HasValue && m.MemTotal.Value > 0 && m.MemUsed.HasValue) return m.MemUsed.Value / m.MemTotal.Value * 100;
+            if (m.IsMac) return m.MacMemFree.HasValue && Finite(m.MacMemFree.Value) && m.MacMemFree.Value >= 0 && m.MacMemFree.Value <= 100 ? 100 - m.MacMemFree.Value : (double?)null;
+            if (m.MemTotal.HasValue && Finite(m.MemTotal.Value) && m.MemTotal.Value > 0 && m.MemUsed.HasValue && Finite(m.MemUsed.Value) && m.MemUsed.Value >= 0) return m.MemUsed.Value / m.MemTotal.Value * 100;
             return null;
         }
 
@@ -1839,11 +1927,35 @@ namespace MachinesWidget
             if (own == null) return;
             bool fresh = m.Hb && m.LastSeen.HasValue && (now - m.LastSeen.Value).TotalMinutes <= StaleMinutes;
             if (own.Cpu.HasValue && !(fresh && m.Cpu.HasValue)) m.Cpu = own.Cpu;
-            if (own.MemTotal.HasValue && own.MemTotal.Value > 0 && own.MemUsed.HasValue && !(fresh && m.MemUsed.HasValue && m.MemTotal.HasValue && m.MemTotal.Value > 0)) { m.MemUsed = own.MemUsed; m.MemTotal = own.MemTotal; }
-            if (own.Disks.Count > 0 && !(fresh && m.Disks.Count > 0)) m.Disks = own.Disks;
+            bool ownMem = own.MemTotal.HasValue && Finite(own.MemTotal.Value) && own.MemTotal.Value > 0 && own.MemUsed.HasValue && Finite(own.MemUsed.Value) && own.MemUsed.Value >= 0;
+            bool hbMem = m.MemUsed.HasValue && Finite(m.MemUsed.Value) && m.MemUsed.Value >= 0 && m.MemTotal.HasValue && Finite(m.MemTotal.Value) && m.MemTotal.Value > 0;
+            if (ownMem && !(fresh && hbMem)) { m.MemUsed = own.MemUsed; m.MemTotal = own.MemTotal; }
+            if (own.Disks != null && own.Disks.Count > 0 && !(fresh && m.Disks != null && m.Disks.Count > 0)) m.Disks = own.Disks;
             if ((own.OnAc.HasValue || own.Battery.HasValue) && !(fresh && (m.OnAc.HasValue || m.Battery.HasValue))) { m.OnAc = own.OnAc; m.Battery = own.Battery; }
             if (own.Uptime.HasValue && !(fresh && m.Uptime.HasValue)) m.Uptime = own.Uptime;
-            if (own.MemTotal.HasValue && own.MemTotal.Value > 0 && own.MemUsed.HasValue && !m.MacMemFree.HasValue) m.MacMemFree = 100 - own.MemUsed.Value / own.MemTotal.Value * 100;   // MemPercent, a Mac's cut-off answer
+            if (ownMem && !m.MacMemFree.HasValue) m.MacMemFree = 100 - own.MemUsed.Value / own.MemTotal.Value * 100;   // MemPercent, a Mac's cut-off answer
+        }
+
+        // Tracks how long a reachable PC has stayed at >= FullPercent CPU across consecutive rounds.
+        // A single normal, missing or offline reading, or a gap longer than HighCpuGapMinutes (e.g. sleep), resets it.
+        public static void TrackHighCpu(Machine m, Machine prev, DateTimeOffset? prevAt, DateTimeOffset now)
+        {
+            if (m == null) return;
+            bool reach = m.Kind == "local" || m.ProbeOk == true;
+            if (!reach || m.IsAndroid || !m.Cpu.HasValue || double.IsNaN(m.Cpu.Value) || double.IsInfinity(m.Cpu.Value) || Math.Round(m.Cpu.Value) < FullPercent)
+            {
+                m.HighCpuSince = null;
+                return;
+            }
+            bool continuous = prev != null && prev.HighCpuSince.HasValue && prev.HighCpuSince.Value <= now
+                && (!prevAt.HasValue || (now >= prevAt.Value && (now - prevAt.Value).TotalMinutes <= HighCpuGapMinutes));
+            m.HighCpuSince = continuous ? prev.HighCpuSince : now;
+        }
+
+        public static bool HighCpuSustained(Machine m, DateTimeOffset now)
+        {
+            return m != null && !m.IsAndroid && m.Cpu.HasValue && !double.IsNaN(m.Cpu.Value) && !double.IsInfinity(m.Cpu.Value)
+                && Math.Round(m.Cpu.Value) >= FullPercent && m.HighCpuSince.HasValue && (now - m.HighCpuSince.Value).TotalMinutes >= HighCpuMinutes;
         }
 
         // A machine whose check had not finished when the round ended gets a fresh record (Collect drops the half-filled
@@ -1854,9 +1966,20 @@ namespace MachinesWidget
             if (m.Kind != "local") { m.ProbeOk = false; m.ProbeError = "no answer in " + seconds.ToString(CultureInfo.InvariantCulture) + " s"; }
         }
 
+        // A running job at least LateJobMinutes (2 h) past its ETA raises a problem; shorter overruns stay labelled "late" only.
+        public static string OverdueJobMessage(FeedJob j, DateTimeOffset now)
+        {
+            if (j == null || !j.RunsNow || !j.Eta.HasValue) return null;
+            double overMin = (now - j.Eta.Value).TotalMinutes;
+            if (double.IsNaN(overMin) || double.IsInfinity(overMin) || overMin < LateJobMinutes) return null;
+            string over = overMin >= 48 * 60 ? ((long)(overMin / 1440)).ToString(CultureInfo.InvariantCulture) + " d" : ((long)(overMin / 60)).ToString(CultureInfo.InvariantCulture) + " h";
+            return "Job \"" + Text.Cut(PlanFeed.Known(j.Title), 60, "…") + "\" is " + over + " past ETA";
+        }
+
         public static void Classify(Machine m, DateTimeOffset now)
         {
             m.Problems = new List<string>();
+            m.HighCpu = false;
             bool local = m.Kind == "local", tablet = m.IsAndroid;
             double? hbAge = null;   // minutes since the last heartbeat; infinity when Olympus answered without this machine
             if (m.HbKnown) hbAge = m.LastSeen.HasValue ? Math.Max(0, (now - m.LastSeen.Value).TotalMinutes) : double.PositiveInfinity;
@@ -1875,15 +1998,29 @@ namespace MachinesWidget
             m.HbBadge = HbBadge(hbAge);
             if (m.GhExit.HasValue && m.GhExit.Value > 0) m.Problems.Add("GitHub CLI (gh) is signed out");
             if (m.ClaudeIn == false) m.Problems.Add("Claude Code is signed out");
-            for (int i = 0; i < m.Disks.Count; i++)
+            if (m.Disks != null)
             {
-                double[] d = m.Disks[i];
-                if (d[1] > 0 && Math.Round(d[0] / d[1] * 100) >= FullPercent)
-                    m.Problems.Add("Disk " + (m.Disks.Count > 1 ? (i + 1).ToString(CultureInfo.InvariantCulture) + " " : "") + "is " + Pct(d[0] / d[1] * 100) + " full");
+                for (int i = 0; i < m.Disks.Count; i++)
+                {
+                    double[] d = m.Disks[i];
+                    if (d != null && d.Length >= 2 && Finite(d[0]) && Finite(d[1]) && d[0] >= 0 && d[1] > 0 && Math.Round(d[0] / d[1] * 100) >= FullPercent)
+                        m.Problems.Add("Disk " + (m.Disks.Count > 1 ? (i + 1).ToString(CultureInfo.InvariantCulture) + " " : "") + "is " + Pct(d[0] / d[1] * 100) + " full");
+                }
             }
             double? mem = MemPercent(m);
-            if (mem.HasValue && Math.Round(mem.Value) >= FullPercent) m.Problems.Add("Memory is " + Pct(mem.Value) + " used");
-            if (m.OnAc == false && m.Battery.HasValue && Math.Round(m.Battery.Value) < LowBattery) m.Problems.Add("On battery at " + Pct(m.Battery.Value));
+            if (mem.HasValue && Finite(mem.Value) && Math.Round(mem.Value) >= FullPercent) m.Problems.Add("Memory is " + Pct(mem.Value) + " used");
+            m.HighCpu = HighCpuSustained(m, now);
+            if (m.HighCpu)
+            {
+                long mins = Math.Max((long)HighCpuMinutes, (long)((now - m.HighCpuSince.Value).TotalMinutes));
+                m.Problems.Add("CPU is at " + Pct(m.Cpu.Value) + " for " + mins.ToString(CultureInfo.InvariantCulture) + " min");
+            }
+            if (m.OnAc == false && m.Battery.HasValue && Finite(m.Battery.Value) && m.Battery.Value >= 0 && Math.Round(m.Battery.Value) < LowBattery) m.Problems.Add("On battery at " + Pct(m.Battery.Value));
+            foreach (FeedJob j in m.JobsNow)
+            {
+                string overdue = OverdueJobMessage(j, now);
+                if (overdue != null) m.Problems.Add(overdue);
+            }
 
             // The rules above compare the rounded value the card shows (Pct), so "90 %" is always full and "30 %" never low.
             // Problems are shown in the card but no longer change the colour: reachable is green or yellow only.
@@ -1933,7 +2070,7 @@ namespace MachinesWidget
             catch (Exception e) { r.Failed = true; r.Err = e.Message; return r; }
             // Process.Start takes one lock for the whole process, so one slow start holds up every probe: note it.
             if (started.Elapsed.TotalSeconds > 2)
-                lock (slowStarts) slowStarts.Add(Path.GetFileName(exe) + " " + started.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s");
+                lock (slowStarts) if (slowStarts.Count < 40) slowStarts.Add(Path.GetFileName(exe) + " " + started.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s");
             IntPtr job = TrackTree(p);
             try
             {
@@ -2064,10 +2201,17 @@ namespace MachinesWidget
 
         public static string Find(string name, params string[] fallbacks)
         {
-            foreach (string f in fallbacks) if (!string.IsNullOrEmpty(f) && File.Exists(f)) return f;
-            foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+            return FindIn(name, Environment.GetEnvironmentVariable("PATH"), fallbacks);
+        }
+
+        internal static string FindIn(string name, string pathEnv, params string[] fallbacks)
+        {
+            if (fallbacks != null) foreach (string f in fallbacks) if (!string.IsNullOrEmpty(f) && File.Exists(f)) return f;
+            foreach (string dir in (pathEnv ?? "").Split(';'))
             {
-                try { string p = Path.Combine(dir.Trim().Trim('"'), name); if (File.Exists(p)) return p; } catch { }
+                string d = dir.Trim().Trim('"');
+                if (d.Length == 0) continue;
+                try { string p = Path.Combine(d, name); if (File.Exists(p)) return p; } catch { }
             }
             return null;
         }
@@ -2101,9 +2245,13 @@ namespace MachinesWidget
         internal static ProcResult Local(int port, string device, int timeoutMs)
         {
             ProcResult r = new ProcResult();
+            if (port < 1 || port > 65535 || timeoutMs <= 0) return r;
+            int done = 0;
             using (TcpClient c = new TcpClient())
-            using (new System.Threading.Timer(delegate { r.TimedOut = true; c.Close(); }, null, timeoutMs, Timeout.Infinite))
-                try { c.Connect("127.0.0.1", port); Stream s = c.GetStream(); r.Out = Talk(s, s, device); } catch { }
+            using (new System.Threading.Timer(delegate { if (Interlocked.CompareExchange(ref done, 1, 0) == 0) { r.TimedOut = true; try { c.Close(); } catch { } } }, null, timeoutMs, Timeout.Infinite))
+                try { c.Connect("127.0.0.1", port); Stream s = c.GetStream(); r.Out = Talk(s, s, device); }
+                catch { }
+                finally { Interlocked.Exchange(ref done, 1); }
             return r;
         }
 
@@ -2111,13 +2259,16 @@ namespace MachinesWidget
         // Each request waits for its OKAY, and the connection stays open to the end: closing it would end the shell line.
         internal static string Talk(Stream to, Stream from, string device)
         {
+            if (to == null || from == null || string.IsNullOrEmpty(device) || device.IndexOfAny(new char[] { '\r', '\n', '\0' }) >= 0) return "";
             StringBuilder got = new StringBuilder();
             try
             {
                 foreach (string ask in new string[] { "host:transport:" + device, "shell:" + Shell })
                 {
-                    byte[] b = Encoding.ASCII.GetBytes(ask.Length.ToString("x4", CultureInfo.InvariantCulture) + ask);
-                    to.Write(b, 0, b.Length); to.Flush();
+                    byte[] payload = Encoding.UTF8.GetBytes(ask);
+                    if (payload.Length > 0xffff) return "";
+                    byte[] hdr = Encoding.ASCII.GetBytes(payload.Length.ToString("x4", CultureInfo.InvariantCulture));
+                    to.Write(hdr, 0, hdr.Length); to.Write(payload, 0, payload.Length); to.Flush();
                     string state = Take(from, 4);
                     if (state == "FAIL")
                     {
@@ -2213,7 +2364,7 @@ else
   n=$(ps -eo args= | awk '{print $1}' | grep -cE '(^|/)claude$')
 fi
 echo ""@@PROCS $n""
-echo ""@@HEADLESS $(ps -eo args= 2>/dev/null | grep -E '^([^ ]*/)?claude( .*)? (-p|--print)( |$)' | grep -cv ' -p /usage')""
+echo ""@@HEADLESS $(ps -eo args= 2>/dev/null | grep -E '^([^ ]*/)?claude( .*)? (-p|--print)( |$)' | grep -Ev ' (-p|--print) ""?/usage' | wc -l | tr -d ' ')""
 " + UnixHardware + @"#PLAN
 if [ -n ""$W"" ]; then
 for d in ""$HOME""/.nvm/versions/node/*/bin; do [ -d ""$d"" ] && PATH=""$d:$PATH""; done
@@ -2228,22 +2379,22 @@ echo ""@@WRUN $(printf '%s\n' ""$o"" | head -n 1)""
 printf '%s\n' ""$o"" | grep '^Next: ' | head -n 1 | sed 's/^/@@WNEXT /'
 done
 fi
-ps -eo etime=,args= 2>/dev/null | grep -E '^ *[0-9:-]+ ([^ ]*/)?claude( .*)? (-p|--print)( |$)' | grep -v ' -p /usage' | awk '{print ""@@WHEAD "" $1}'
+ps -eo etime=,args= 2>/dev/null | grep -E '^ *[0-9:-]+ ([^ ]*/)?claude( .*)? (-p|--print)( |$)' | grep -Ev ' (-p|--print) ""?/usage' | awk '{print ""@@WHEAD "" $1}'
 command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}|{{.Status}}' 2>/dev/null | sed 's/^/@@WDOCK /'
 echo ""@@WEND""
 fi
 if [ -n ""$A"" ]; then
 gh auth status -h github.com >/dev/null 2>&1; g=$?
 command -v gh >/dev/null 2>&1 || g=missing
-c=$(claude auth status 2>/dev/null | grep -oE '""loggedIn"": *(true|false)' | grep -oE '(true|false)$')
+c=$(claude auth status 2>/dev/null | grep -oE '""loggedIn"": *(true|false)' | grep -oE '(true|false)$' | head -n 1)
 echo ""@@AUTH gh=$g claude=${c:-unknown}""
 fi
 if command -v docker >/dev/null 2>&1; then o=$(docker ps --format '{{.Names}}' 2>/dev/null) && { echo ""@@DOCKER up""; printf '%s\n' ""$o"" | grep . | head -n 40 | sed 's/^/@@DOCK /'; } || echo ""@@DOCKER down""; else echo ""@@DOCKER none""; fi
 P=""$HOME/.local/state/compute-pool""
 if [ -d ""$P"" ]; then
-for x in ""$P/worker.json"" ""$P""/lanes/*/worker.json; do [ -f ""$x"" ] && echo ""@@POOL $(tr -d '\n' < ""$x"" | grep -o '""current"": *{[^{}]*}' | head -n 1)""; done
-[ -f ""$P/pace.json"" ] && echo ""@@PACEJ $(head -c 4000 ""$P/pace.json"" | tr -d '\n')""
-[ -f ""$P/limits.json"" ] && echo ""@@LIMJ $(head -c 4000 ""$P/limits.json"" | tr -d '\n')""
+for x in ""$P/worker.json"" ""$P""/lanes/*/worker.json; do [ -f ""$x"" ] && echo ""@@POOL $(tr -d '\r\n' < ""$x"" | grep -o '""current"": *{[^{}]*}' | head -n 1)""; done
+[ -f ""$P/pace.json"" ] && echo ""@@PACEJ $(head -c 4000 ""$P/pace.json"" | tr -d '\r\n')""
+[ -f ""$P/limits.json"" ] && echo ""@@LIMJ $(head -c 4000 ""$P/limits.json"" | tr -d '\r\n')""
 fi
 echo ""@@END""
 ";
@@ -2297,7 +2448,7 @@ if ((Test-Path $js) -and (Get-Command node)) {
     if ($o.Count) { '@@WRUN ' + $o[0]; $o | Where-Object { $_ -like 'Next: *' } | Select-Object -First 1 | ForEach-Object { '@@WNEXT ' + $_ } }
   }
 }
-Get-CimInstance Win32_Process -Filter ""Name='claude.exe'"" | Where-Object { $_.CommandLine -match '\s(-p|--print)(\s|$)(?!""?/usage)' } | ForEach-Object { '@@WHEAD ' + [int]((Get-Date) - $_.CreationDate).TotalSeconds }
+Get-CimInstance Win32_Process -Filter ""Name='claude.exe'"" | Where-Object { $_.CreationDate -and $_.CommandLine -match '\s(-p|--print)(\s|$)(?!""?/usage)' } | ForEach-Object { '@@WHEAD ' + [Math]::Max(0, [long]((Get-Date) - $_.CreationDate).TotalSeconds) }
 if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | ForEach-Object { '@@WDOCK ' + $_ } }
 '@@WEND'
 ";
@@ -2314,11 +2465,11 @@ Add-Type -AssemblyName Microsoft.VisualBasic, System.Windows.Forms
 $m = New-Object Microsoft.VisualBasic.Devices.ComputerInfo
 '@@MEM ' + ($m.TotalPhysicalMemory - $m.AvailablePhysicalMemory) + ' ' + $m.TotalPhysicalMemory
 $w = [Windows.Forms.SystemInformation]::PowerStatus
-$b = '-'; if (-not ([int]$w.BatteryChargeStatus -band 128)) { $b = [int]($w.BatteryLifePercent * 100) }
+$b = '-'; if (-not ([int]$w.BatteryChargeStatus -band 128) -and $w.BatteryLifePercent -ge 0 -and $w.BatteryLifePercent -le 1) { $b = [int][Math]::Round($w.BatteryLifePercent * 100) }
 '@@POWER ' + @{ Online = 'ac'; Offline = 'battery'; Unknown = 'unknown' }[""$($w.PowerLineStatus)""] + "" $b""
 $c = Add-Type -PassThru -Namespace W -Name T '[System.Runtime.InteropServices.DllImport(""kernel32"")] public static extern bool GetSystemTimes(out long i, out long k, out long u);'
 $i = $k = $u = $x = $y = $z = [long]0
-if ($c::GetSystemTimes([ref]$i, [ref]$k, [ref]$u)) { Start-Sleep 1; [void]$c::GetSystemTimes([ref]$x, [ref]$y, [ref]$z); $t = $y - $k + $z - $u; if ($t -gt 0) { '@@CPU ' + [int](100 * (1 - ($x - $i) / $t)) } }
+if ($c::GetSystemTimes([ref]$i, [ref]$k, [ref]$u)) { Start-Sleep 1; [void]$c::GetSystemTimes([ref]$x, [ref]$y, [ref]$z); $t = $y - $k + $z - $u; if ($t -gt 0) { '@@CPU ' + [Math]::Max(0, [Math]::Min(100, [int][Math]::Round(100 * (1 - ($x - $i) / $t)))) } }
 ";
 
         // The hardware, then Docker and the compute pool on a Windows machine: a small ssh call of its own beside the main probe
@@ -2328,9 +2479,9 @@ if ($c::GetSystemTimes([ref]$i, [ref]$k, [ref]$u)) { Start-Sleep 1; [void]$c::Ge
 $p = Join-Path $env:USERPROFILE '.local\state\compute-pool'
 if (Test-Path $p) {
   $w = @(Join-Path $p 'worker.json') + @(Get-ChildItem (Join-Path $p 'lanes') -Directory | ForEach-Object { Join-Path $_.FullName 'worker.json' })
-  foreach ($x in $w) { if (Test-Path -LiteralPath $x) { '@@POOL ' + ([regex]::Match([IO.File]::ReadAllText($x), '""current""\s*:\s*\{[^{}]*\}').Value -replace '\s+', ' ') } }
+  foreach ($x in $w) { if (Test-Path -LiteralPath $x) { try { '@@POOL ' + ([regex]::Match([IO.File]::ReadAllText($x), '""current""\s*:\s*\{[^{}]*\}').Value -replace '\s+', ' ') } catch {} } }
   $t = @{ pace = '@@PACEJ '; limits = '@@LIMJ ' }
-  foreach ($n in $t.Keys) { $f = Join-Path $p ($n + '.json'); if (Test-Path $f) { $t[$n] + ([IO.File]::ReadAllText($f) -replace '\s+', ' ') } }
+  foreach ($n in $t.Keys) { $f = Join-Path $p ($n + '.json'); if (Test-Path -LiteralPath $f) { try { $t[$n] + ([IO.File]::ReadAllText($f) -replace '\s+', ' ') } catch {} } }
 }
 '@@XEND'
 ";
@@ -2345,7 +2496,7 @@ cd ""$HOME"" || exit 1
 o=$(claude -p /usage --no-session-persistence --strict-mcp-config </dev/null 2>/dev/null | grep -E '^Current (session|week)')
 [ -n ""$o"" ] && printf '%s\n' ""$o""
 f=""$HOME/Library/Application Support/ClaudeUsageWidget/reading.json""
-[ -z ""$o"" ] && [ -f ""$f"" ] && echo ""@@UREAD $(head -c 20000 ""$f"" | tr -d '\n')""
+[ -z ""$o"" ] && [ -f ""$f"" ] && echo ""@@UREAD $(head -c 20000 ""$f"" | tr -d '\r\n')""
 j=""$HOME/.claude.json""
 [ -f ""$j"" ] && echo ""@@UACCT $(grep -o '""emailAddress"": *""[^""]*""' ""$j"" | head -1 | cut -d'""' -f4)|$(grep -o '""organizationName"": *""[^""]*""' ""$j"" | head -1 | cut -d'""' -f4)""
 echo ""@@UEND""
@@ -2354,8 +2505,11 @@ echo ""@@UEND""
         public const string WinUsage = @"$ErrorActionPreference = 'SilentlyContinue'
 Set-Location $env:USERPROFILE
 & claude -p '/usage' --no-session-persistence --strict-mcp-config 2>$null | Where-Object { $_ -match '^Current (session|week)' }
-$j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
-'@@UACCT ' + [regex]::Match($j, '""emailAddress""\s*:\s*""([^""]*)""').Groups[1].Value + '|' + [regex]::Match($j, '""organizationName""\s*:\s*""([^""]*)""').Groups[1].Value
+$p = Join-Path $env:USERPROFILE '.claude.json'
+if (Test-Path -LiteralPath $p) {
+  $j = [IO.File]::ReadAllText($p)
+  '@@UACCT ' + [regex]::Match($j, '""emailAddress""\s*:\s*""([^""]*)""').Groups[1].Value + '|' + [regex]::Match($j, '""organizationName""\s*:\s*""([^""]*)""').Groups[1].Value
+}
 '@@UEND'
 ";
 
@@ -2380,9 +2534,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
     {
         public const int CheckMs = 30000;
         public const double StaleSeconds = 120;
-        static long beat = DateTime.UtcNow.Ticks;
+        static long beat = Stopwatch.GetTimestamp();
 
-        public static void Beat() { Interlocked.Exchange(ref beat, DateTime.UtcNow.Ticks); }
+        public static void Beat() { Interlocked.Exchange(ref beat, Stopwatch.GetTimestamp()); }
+        internal static double ElapsedSeconds(long from, long to) { long d = to - from; return d <= 0 || Stopwatch.Frequency <= 0 ? 0 : d / (double)Stopwatch.Frequency; }
 
         // Pure: restart when this check and the one before both saw a stale stamp.
         public static bool Decide(double ageSec, bool wasStale, out bool stale)
@@ -2399,7 +2554,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 while (true)
                 {
                     Thread.Sleep(CheckMs);
-                    double age = (DateTime.UtcNow.Ticks - Interlocked.Read(ref beat)) / (double)TimeSpan.TicksPerSecond;
+                    double age = ElapsedSeconds(Interlocked.Read(ref beat), Stopwatch.GetTimestamp());
                     bool stale;
                     if (Decide(age, wasStale, out stale)) { Restart(age, log); return; }
                     wasStale = stale;
@@ -2427,7 +2582,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // --replace: the copy that takes over waits up to 15 s for the hung one to let go of the single-instance lock.
         public static bool TakeOver(Mutex mutex, string[] args)
         {
-            if (args.Length != 1 || args[0] != "--replace") return false;
+            if (mutex == null || args == null || args.Length != 1 || args[0] != "--replace") return false;
             try { return mutex.WaitOne(15000); }
             catch (AbandonedMutexException) { return true; }
         }
@@ -2438,6 +2593,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static readonly object Gate = new object();
         public static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local\\state\\machines-widget"); } }
         public static string FilePath { get { return Path.Combine(Dir, "widget.log"); } }
+        internal static string CleanLine(string line) { return string.IsNullOrEmpty(line) ? "" : line.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' '); }
+
         public static void Write(string line)
         {
             lock (Gate)
@@ -2447,7 +2604,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     Directory.CreateDirectory(Dir);
                     FileInfo fi = new FileInfo(FilePath);
                     if (fi.Exists && fi.Length > 512 * 1024) { File.Copy(FilePath, FilePath + ".1", true); File.WriteAllText(FilePath, ""); }
-                    File.AppendAllText(FilePath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  " + line + "\r\n");
+                    File.AppendAllText(FilePath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  " + CleanLine(line) + "\r\n");
                 }
                 catch { }
             }
@@ -2457,12 +2614,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // power cut mid-write leaves the old file, never a half-written one. UTF-8 without a BOM, as before.
         public static void WriteAtomic(string path, string text)
         {
+            WriteAtomicBytes(path, new UTF8Encoding(false).GetBytes(text ?? ""));
+        }
+
+        public static void WriteAtomicBytes(string path, byte[] data)
+        {
             string dir = Path.GetDirectoryName(Path.GetFullPath(path));
             Directory.CreateDirectory(dir);
             string tmp = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
             try
             {
-                File.WriteAllText(tmp, text, new UTF8Encoding(false));
+                File.WriteAllBytes(tmp, data ?? new byte[0]);
                 if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
             }
             catch
@@ -2478,7 +2640,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             for (int i = 0; ; i++)
             {
-                try { return File.ReadAllText(path, Encoding.UTF8); }
+                try
+                {
+                    using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (StreamReader r = new StreamReader(fs, Encoding.UTF8, true)) return r.ReadToEnd();
+                }
                 catch (IOException) { if (i >= 2 || !File.Exists(path)) throw; Thread.Sleep(200); }
             }
         }
@@ -2564,6 +2730,31 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 r[key] = u;
             }
             return r;
+        }
+
+        // Live config.json renames (former -> new name): move cached usage entries to the current name, keeping the newest reading.
+        internal static void ReindexUsage(Dictionary<string, UsageInfo> map)
+        {
+            List<string> move = null;
+            foreach (string k in map.Keys)
+            {
+                string c = MachineConfig.Canonical(k);
+                if (!string.IsNullOrEmpty(c) && !string.Equals(k, c, StringComparison.Ordinal))
+                {
+                    if (move == null) move = new List<string>();
+                    move.Add(k);
+                }
+            }
+            if (move == null) return;
+            foreach (string oldKey in move)
+            {
+                UsageInfo u = map[oldKey];
+                map.Remove(oldKey);
+                string dst = MachineConfig.Canonical(oldKey);
+                UsageInfo had;
+                if (map.TryGetValue(dst, out had) && (had.ReadAt ?? DateTimeOffset.MinValue) >= (u.ReadAt ?? DateTimeOffset.MinValue)) continue;
+                map[dst] = u;
+            }
         }
 
         // The last numbers from the previous run, shown until the first new read lands.
@@ -2672,18 +2863,21 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Proc.Spawn(delegate
                 {
                     string raw = DeviceRegister.ReadSource(url, path);
-                    bool changed = false;
+                    bool changed = false, invalid = false;
                     lock (regGate)
                     {
                         if (source == regSource)
                         {
-                            DeviceRegister next = DeviceRegister.Update(regGot, raw, DeviceRegister.CachePath);
-                            changed = next != null && (regGot == null || next.Raw != regGot.Raw);
+                            DeviceRegister prev = regGot;
+                            DeviceRegister next = DeviceRegister.Update(prev, raw, DeviceRegister.CachePath);
+                            changed = next != null && (prev == null || next.Raw != prev.Raw);
+                            invalid = raw != null && next == prev && (prev == null || raw != prev.Raw);
                             regGot = next;
                         }
                         regBusy = false;
                     }
                     if (raw == null) Log.Write("machines register not read; keeping last good copy");
+                    else if (invalid) Log.Write("machines register could not be parsed; keeping last good copy");
                     if (changed) Wake();
                 });
             }
@@ -2693,6 +2887,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         void RefreshUsage(List<Machine> ms, DateTimeOffset now)
         {
             if (!usageLoaded) LoadUsage();
+            lock (usage) ReindexUsage(usage);
             foreach (Machine m in ms)
             {
                 if (m.IsAndroid) continue;   // no Claude Code there
@@ -2741,7 +2936,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 r = Proc.Run(Claude, "-p \"/usage\" --no-session-persistence --strict-mcp-config", null, UsageTimeoutMs, true);
                 string acct = "";
-                try { acct = UsageInfo.AccountLine(File.ReadAllText(Path.Combine(Home, ".claude.json"))); } catch { }
+                try { acct = UsageInfo.AccountLine(Log.ReadShared(Path.Combine(Home, ".claude.json"))); } catch { }
                 if (!r.TimedOut && !r.Failed) r.Out += "\n" + acct + "@@UEND\n";
             }
             else
@@ -2835,7 +3030,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             // Sign-in state carries over between rounds; each machine is checked again after 10 minutes.
             foreach (Machine m in snap.Machines)
             {
-                Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return x.Name == m.Name; });
+                Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return m.Is(x.Name); });
                 if (old != null) { m.GhExit = old.GhExit; m.ClaudeIn = old.ClaudeIn; m.AuthAt = old.AuthAt; }
             }
             RefreshUsage(snap.Machines, now);
@@ -2865,14 +3060,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             tasks.Add(part("runners", delegate { try { runners = Runners(cfg.RunnerSources); } catch { } }));
             string plan = null;   // the plan feed's text when its file is on this PC
             if (cfg.PlanPath.Length > 0 && cfg.PlanMachine.Length == 0) tasks.Add(part("plan feed", delegate { plan = ReadPlan(cfg.PlanPath); }));
-            foreach (Machine m in snap.Machines)
+            bool[] probeDone = new bool[snap.Machines.Count];
+            for (int i = 0; i < snap.Machines.Count; i++)
             {
-                Machine mm = m;
+                int idx = i;
+                Machine mm = snap.Machines[i];
                 bool auth = !mm.IsAndroid && (force || !mm.AuthAt.HasValue || now - mm.AuthAt.Value >= TimeSpan.FromMinutes(10));
                 tasks.Add(part(mm.Code + (auth ? "+sign-in" : ""), delegate
                 {
-                    try { if (mm.Kind == "local") Local(mm, auth, withWork); else if (mm.IsAndroid) Tablet(mm, snap.Machines.Find(delegate(Machine x) { return x.Name == mm.Via; })); else Remote(mm, auth, withWork, mm.Name == cfg.PlanMachine ? cfg.PlanPath : ""); }
+                    try { if (mm.Kind == "local") Local(mm, auth, withWork); else if (mm.IsAndroid) Tablet(mm, snap.Machines.Find(delegate(Machine x) { return x.Is(mm.Via); })); else Remote(mm, auth, withWork, mm.Name == cfg.PlanMachine ? cfg.PlanPath : ""); }
                     catch (Exception e) { mm.ProbeOk = false; mm.ProbeError = Short(e); }
+                    finally { lock (parts) probeDone[idx] = true; }
                 }));
             }
             try { Task.WaitAll(tasks.ToArray(), 45000); } catch { }
@@ -2883,17 +3081,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             lock (parts)
                 for (int i = 0; i < snap.Machines.Count; i++)
                 {
-                    Machine m = snap.Machines[i];
-                    if (!pending.Contains(m.Code) && !pending.Contains(m.Code + "+sign-in")) continue;
+                    if (probeDone[i]) continue;
                     if (fresh == null) fresh = cfg.Fresh();
                     Machine n = fresh[i];
-                    Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return x.Name == n.Name; });
+                    Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return n.Is(x.Name); });
                     if (old != null) { n.GhExit = old.GhExit; n.ClaudeIn = old.ClaudeIn; n.AuthAt = old.AuthAt; }
                     Rules.MarkLate(n, 45);
                     snap.Machines[i] = n;
                 }
 
-            lock (usage) foreach (Machine m in snap.Machines) { UsageInfo u; if (usage.TryGetValue(m.Name, out u)) m.Usage = u; }
+            lock (usage) { ReindexUsage(usage); foreach (Machine m in snap.Machines) { UsageInfo u; if (usage.TryGetValue(m.Name, out u)) m.Usage = u; } }
             ApplyScores(snap.Machines, scoresOn, now);
             snap.OlympusOk = hb != null; snap.OlympusError = hbErr;
             if (hb != null) MergeHeartbeats(snap.Machines, hb);
@@ -2901,7 +3098,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (runners != null) MergeRunners(snap.Machines, runners, runnersKeptAt);
             snap.At = DateTimeOffset.Now;
             ApplyFeed(snap, cfg, plan);
-            foreach (Machine m in snap.Machines) { Rules.PickHardware(m, snap.At); Rules.Classify(m, snap.At); }
+            DateTimeOffset? prevAt = prev == null ? (DateTimeOffset?)null : prev.At;
+            foreach (Machine m in snap.Machines)
+            {
+                Rules.PickHardware(m, snap.At);
+                Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return m.Is(x.Name); });
+                Rules.TrackHighCpu(m, old, prevAt, snap.At);
+                Rules.Classify(m, snap.At);
+            }
             snap.Seconds = sw.Elapsed.TotalSeconds;
 
             StringBuilder sb = new StringBuilder();
@@ -2968,15 +3172,22 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return json.Length > 0 ? json : last;
         }
 
+        internal static HttpWebRequest BuildOlympusRequest(string url, string auth)
+        {
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;   // TLS 1.2
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "POST"; req.ContentType = "application/json"; req.Accept = "application/json, text/event-stream";
+            req.AllowAutoRedirect = false;
+            req.Headers["Authorization"] = auth;
+            req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "machines-widget";
+            return req;
+        }
+
         object Olympus()
         {
             LoadToken();
             if (tokenHeader.Length == 0) throw new Exception("no Olympus token in ~/.claude.json");
-            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;   // TLS 1.2
-            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(tokenUrl);
-            req.Method = "POST"; req.ContentType = "application/json"; req.Accept = "application/json, text/event-stream";
-            req.Headers["Authorization"] = tokenHeader;
-            req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "machines-widget";
+            HttpWebRequest req = BuildOlympusRequest(tokenUrl, tokenHeader);
             byte[] body = Encoding.UTF8.GetBytes("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"olympus_machines\",\"arguments\":{\"crossDomain\":true}}}");
             req.ContentLength = body.Length;
             using (Stream s = req.GetRequestStream()) s.Write(body, 0, body.Length);
@@ -3117,7 +3328,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             foreach (object o in runners)
             {
                 string name = J.Str(J.Get(o, "name")) ?? "";
-                Machine m = ms.Find(delegate(Machine x) { foreach (string p in x.Runners) if (name.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return true; return false; });
+                if (name.Length == 0) continue;
+                Machine m = ms.Find(delegate(Machine x) { if (x.Runners == null) return false; foreach (string p in x.Runners) if (!string.IsNullOrEmpty(p) && name.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return true; return false; });
                 if (m == null) continue;
                 m.CiTotal++;
                 if (J.Str(J.Get(o, "status")) == "online") m.CiOnline++;
@@ -3140,9 +3352,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             PlanFeed.Apply(s.Machines, feed, s.At);
         }
 
-        static string ReadPlan(string path)
+        internal static string ReadPlan(string path)
         {
-            try { return Log.ReadShared(Environment.ExpandEnvironmentVariables(Probes.Home(path))); } catch { return ""; }
+            string full = Environment.ExpandEnvironmentVariables(Probes.Home(path ?? ""));
+            try
+            {
+                if (!File.Exists(full)) return "";
+                return Log.ReadShared(full);
+            }
+            catch (IOException) { return File.Exists(full) ? null : ""; }
+            catch { return ""; }
         }
 
         // ------------------------------------------------ a remote machine over ssh
@@ -3177,21 +3396,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // establish reachability on its own. A banner or an echoed command is not a protocol line.
         static bool Complete(ProcResult r, string marker)
         {
-            return r != null && !r.Failed && !r.TimedOut && r.Exit == 0 &&
+            return r != null && !r.Failed && !r.TimedOut && r.Exit == 0 && r.Out != null &&
                 Regex.IsMatch(r.Out, @"(?m)^" + Regex.Escape(marker) + @"\r?\n?\z");
         }
 
         internal static void ApplyRemote(Machine m, ProcResult r, ProcResult xr, ProcResult wr, int timeout, bool auth, bool work)
         {
+            if (r == null) r = new ProcResult { Failed = true };
+            string rOut = r.Out ?? "";
             bool extras = m.Kind == "win" && Complete(xr, "@@XEND");
             bool winWork = m.Kind == "win" && work && Complete(wr, "@@WEND");
             if (auth) { m.GhExit = null; m.ClaudeIn = null; m.AuthAt = null; }
-            m.PlanText = PlanFeed.FromProbe(r.Out);
+            m.PlanText = PlanFeed.FromProbe(rOut);
             if (r.TimedOut)
             {
                 // Both scripts print a process count first. A slow sign-in or work check must not discard that
                 // reply or turn incomplete data into a result.
-                if (r.Failed || !(extras || winWork || Regex.IsMatch(r.Out, @"(?m)^@@PROCS [0-9]{1,9}\r?\n")))
+                if (r.Failed || !(extras || winWork || Regex.IsMatch(rOut, @"(?m)^@@PROCS [0-9]{1,9}\r?\n")))
                 {
                     m.ProbeOk = false; m.ProbeError = "no answer in " + (timeout / 1000) + " s"; return;
                 }
@@ -3201,18 +3422,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 m.ProbeOk = false;
                 string why = Proc.FirstLine(r.Err);
-                m.ProbeError = why.Length > 0 ? why : "exit code " + r.Exit;
+                m.ProbeError = why.Length > 0 ? why : !r.Failed && r.Exit == 0 ? "the probe's answer was cut off" : "exit code " + r.Exit;
                 return;
             }
-            else ParseProbe(m, r.Out, DateTimeOffset.Now);
+            else ParseProbe(m, rOut, DateTimeOffset.Now);
             // The machine answers: its hardware lines count even when the rest did not come in. They never prove an answer.
-            m.Own = Hardware.Parse(m.Kind == "win" ? (xr == null ? "" : xr.Out) : r.Out);
+            m.Own = Hardware.Parse(m.Kind == "win" ? (xr == null ? "" : xr.Out) : rOut);
             if (extras) ParseExtras(m, xr.Out);
             if (!work) return;
             // A failed work check never marks the machine offline: the extended view says the work could not be read.
             if (winWork) m.Work = WorkInfo.Parse(wr.Out);
-            else if (m.Kind != "win" && !r.TimedOut && r.Out.IndexOf("@@WEND", StringComparison.Ordinal) >= 0)
-                m.Work = WorkInfo.Parse(r.Out);
+            else if (m.Kind != "win" && !r.TimedOut && rOut.IndexOf("@@WEND", StringComparison.Ordinal) >= 0)
+                m.Work = WorkInfo.Parse(rOut);
             else
             {
                 m.Work = new WorkInfo();
@@ -3225,7 +3446,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public static void ParseProbe(Machine m, string output, DateTimeOffset now)
         {
             bool end = false;
-            foreach (string raw in output.Split('\n'))
+            foreach (string raw in (output ?? "").Split('\n'))
             {
                 string line = raw.TrimEnd('\r');
                 if (!line.StartsWith("@@", StringComparison.Ordinal)) continue;
@@ -3256,14 +3477,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             List<string> docks = new List<string>(), jobs = new List<string>();
             bool pool = false;
-            foreach (string raw in output.Split('\n'))
+            foreach (string raw in (output ?? "").Split('\n'))
             {
                 string line = raw.TrimEnd('\r');
                 if (line.StartsWith("@@DOCKER ", StringComparison.Ordinal)) m.ProbeDocker = line.Substring(9).Trim();
                 else if (line.StartsWith("@@DOCK ", StringComparison.Ordinal)) { string d = line.Substring(7).Trim(); if (d.Length > 0) docks.Add(d); }
                 else if (line == "@@POOL" || line.StartsWith("@@POOL ", StringComparison.Ordinal)) { pool = true; string j = PoolJob(line.Substring(6)); if (j.Length > 0) jobs.Add(j); }
-                else if (line.StartsWith("@@PACEJ ", StringComparison.Ordinal)) { pool = true; m.PaceTarget = JsonNum(line, "target"); }
-                else if (line.StartsWith("@@LIMJ ", StringComparison.Ordinal)) { pool = true; m.PacePct = JsonNum(line, "pct"); }
+                else if (line.StartsWith("@@PACEJ ", StringComparison.Ordinal)) { pool = true; double? t = JsonNum(line, "target"); if (t.HasValue && t.Value >= 0 && t.Value <= 1000) m.PaceTarget = t; }
+                else if (line.StartsWith("@@LIMJ ", StringComparison.Ordinal)) { pool = true; double? p = JsonNum(line, "pct"); if (p.HasValue && p.Value >= 0 && p.Value <= 1000) m.PacePct = p; }
             }
             if (docks.Count > 0 || m.ProbeDocker.Length > 0) m.DockNames = docks;
             if (pool) { m.PoolKnown = true; m.PoolJobs = jobs; }
@@ -3295,6 +3516,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return Regex.Replace(Regex.Match(json ?? "", "\"current\"\\s*:\\s*\\{[^{}]*\\}").Value, "\\s+", " ");
         }
 
+        static string TryReadText(string path) { try { return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null; } catch { return null; } }
+
         // This PC's Docker and compute pool, as the same lines the probes send.
         static string LocalExtras()
         {
@@ -3315,10 +3538,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     List<string> ws = new List<string>(); ws.Add(Path.Combine(pd, "worker.json"));
                     string lanes = Path.Combine(pd, "lanes");
                     if (Directory.Exists(lanes)) foreach (string d in SafeDirs(lanes)) ws.Add(Path.Combine(d, "worker.json"));
-                    foreach (string w in ws) if (File.Exists(w)) sb.Append("@@POOL " + PoolCurrent(File.ReadAllText(w)) + "\n");
-                    string pace = Path.Combine(pd, "pace.json"), lim = Path.Combine(pd, "limits.json");
-                    if (File.Exists(pace)) sb.Append("@@PACEJ " + Regex.Replace(File.ReadAllText(pace), "\\s+", " ") + "\n");
-                    if (File.Exists(lim)) sb.Append("@@LIMJ " + Regex.Replace(File.ReadAllText(lim), "\\s+", " ") + "\n");
+                    foreach (string w in ws) { string t = TryReadText(w); if (t != null) sb.Append("@@POOL " + PoolCurrent(t) + "\n"); }
+                    string pace = TryReadText(Path.Combine(pd, "pace.json")), lim = TryReadText(Path.Combine(pd, "limits.json"));
+                    if (pace != null) sb.Append("@@PACEJ " + Regex.Replace(pace, "\\s+", " ") + "\n");
+                    if (lim != null) sb.Append("@@LIMJ " + Regex.Replace(lim, "\\s+", " ") + "\n");
                 }
             }
             catch (Exception e) { Log.Write("compute pool read failed: " + e.Message); }
@@ -3337,19 +3560,20 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The tablet answers when its lines came in whole, or at least 1 value did. The reason why not is a whole phrase.
         internal static void ApplyTablet(Machine m, ProcResult r)
         {
-            string bridge = "the debug bridge on " + m.Via, refused = r.Out.StartsWith("FAIL ", StringComparison.Ordinal) ? r.Out : "", ssh = Proc.FirstLine(r.Err);
-            if (r.Out.StartsWith("OKAY\n", StringComparison.Ordinal))
+            string outText = r != null && r.Out != null ? r.Out : "";
+            string bridge = "the debug bridge on " + m.Via, refused = outText.StartsWith("FAIL ", StringComparison.Ordinal) ? outText : "", ssh = Proc.FirstLine(r != null ? r.Err : "");
+            if (outText.StartsWith("OKAY\n", StringComparison.Ordinal))
             {
-                Hardware h = Bridge.Parse(r.Out);
-                if (Bridge.Ended(r.Out) || h.Any) { m.ProbeOk = true; m.Own = h; return; }
+                Hardware h = Bridge.Parse(outText);
+                if (Bridge.Ended(outText) || h.Any) { m.ProbeOk = true; m.Own = h; return; }
             }
             m.ProbeOk = false;
             m.ProbeError = refused.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0 ? "not connected to " + bridge
                 : refused.IndexOf("authoriz", StringComparison.OrdinalIgnoreCase) >= 0 ? "it has not approved " + bridge
                 : refused.IndexOf("offline", StringComparison.OrdinalIgnoreCase) >= 0 ? bridge + " lists it as offline"
                 : refused.Length > 0 ? bridge + " refused the request"
-                : r.TimedOut ? "no answer in " + (Bridge.TimeoutMs / 1000) + " s"
-                : r.Out.Length > 0 ? "its answer was cut off"
+                : r != null && r.TimedOut ? "no answer in " + (Bridge.TimeoutMs / 1000) + " s"
+                : outText.Length > 0 ? "its answer was cut off"
                 : ssh.Length > 0 && ssh.IndexOf("stdio forwarding failed", StringComparison.Ordinal) < 0 ? "ssh to " + m.Via + " failed (" + ssh + ")"
                 : bridge + " did not answer";
         }
@@ -3501,7 +3725,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         }
                         List<object> heads = new List<object>(); foreach (double h in m.Work.HeadlessMinutes) heads.Add(Math.Round(h, 1));
                         List<object> cons = new List<object>();
-                        foreach (string[] c in m.Work.Containers) { Dictionary<string, object> cd = new Dictionary<string, object>(); cd["name"] = c[0]; cd["status"] = c[1]; cons.Add(cd); }
+                        foreach (string[] c in m.Work.Containers) { if (c == null || c.Length < 2) continue; Dictionary<string, object> cd = new Dictionary<string, object>(); cd["name"] = c[0]; cd["status"] = c[1]; cons.Add(cd); }
                         w["ok"] = m.Work.Ok; w["error"] = m.Work.Error; w["workHoursRuns"] = runs; w["headlessRunMinutes"] = heads; w["containers"] = cons;
                         work = w;
                     }
@@ -3509,7 +3733,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["status"] = Rules.Word(m); o["state"] = m.State;
                     if (s.Register != null) { string dk = s.Register.KindOf(m); o["deviceKind"] = dk.Length > 0 ? (object)dk : null; }
                     o["problems"] = m.Problems;
-                    o["lastSeenAt"] = m.LastSeen.HasValue ? m.LastSeen.Value.ToString("o") : null;
+                    o["lastSeenAt"] = m.LastSeen.HasValue ? m.LastSeen.Value.ToString("o", CultureInfo.InvariantCulture) : null;
                     o["cpuPercent"] = Finite(m.Cpu); o["memPercent"] = Finite(Rules.MemPercent(m));
                     List<object> disks = new List<object>();
                     foreach (double[] d in m.Disks)
@@ -3519,7 +3743,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     o["probeOk"] = m.ProbeOk; o["probeError"] = m.ProbeError; o["claudeProcesses"] = m.ClaudeProcs; o["headlessRuns"] = m.Headless;
                     o["runningJobs"] = m.RunningJobs; o["planWarning"] = m.Day == null ? "no plan data" : m.DayWarning;   // null: unknown
                     o["ghSignedIn"] = m.GhExit.HasValue ? (object)(m.GhExit.Value == 0) : null; o["claudeSignedIn"] = m.ClaudeIn;
-                    o["signInCheckedAt"] = m.AuthAt.HasValue ? m.AuthAt.Value.ToString("o") : null;
+                    o["signInCheckedAt"] = m.AuthAt.HasValue ? m.AuthAt.Value.ToString("o", CultureInfo.InvariantCulture) : null;
                     o["dockerState"] = m.DockerState; o["containersRunning"] = m.Containers; o["dockerRunners"] = m.DockerRunners; o["dockerRunnersRunning"] = m.DockerRunnersUp;
                     o["ciRunners"] = m.CiTotal; o["ciOnline"] = m.CiOnline; o["ciBusy"] = m.CiBusy; o["ciBusyNames"] = m.CiBusyNames;
                     o["work"] = work;   // null unless the extended view is open
@@ -3537,7 +3761,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         Dictionary<string, object> ud = new Dictionary<string, object>();
                         ud["sessionPercent"] = m.Usage.Session; ud["sessionResets"] = m.Usage.SessionReset;
                         ud["weeklyPercent"] = m.Usage.Week; ud["weeklyResets"] = m.Usage.WeekReset;
-                        ud["readAt"] = m.Usage.ReadAt.HasValue ? m.Usage.ReadAt.Value.ToString("o") : null;
+                        ud["readAt"] = m.Usage.ReadAt.HasValue ? m.Usage.ReadAt.Value.ToString("o", CultureInfo.InvariantCulture) : null;
                         ud["source"] = m.Usage.Source; ud["error"] = m.Usage.Error;
                         ud["account"] = m.Usage.Account; ud["organization"] = m.Usage.Org;
                         cu = ud;
@@ -3546,7 +3770,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     ms.Add(o);
                 }
                 Dictionary<string, object> root = new Dictionary<string, object>();
-                root["generatedAt"] = s.At.ToString("o"); root["seconds"] = Math.Round(s.Seconds, 1);
+                root["generatedAt"] = s.At.ToString("o", CultureInfo.InvariantCulture); root["seconds"] = Math.Round(s.Seconds, 1);
                 root["olympusOk"] = s.OlympusOk; root["olympusError"] = s.OlympusError; root["runnerListOk"] = s.CiOk; root["configError"] = s.ConfigError;
                 root["machines"] = ms;
                 Log.WriteAtomic(path, J.Write(root));
@@ -3730,17 +3954,26 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public void HideQuiet() { Native.ShowWindow(Handle, 0); }
         public void Present(Bitmap b, int x, int y)
         {
-            IntPtr screen = Native.GetDC(IntPtr.Zero), mem = Native.CreateCompatibleDC(screen);
-            IntPtr hb = b.GetHbitmap(Color.FromArgb(0)), old = Native.SelectObject(mem, hb);
+            IntPtr screen = IntPtr.Zero, mem = IntPtr.Zero, hb = IntPtr.Zero, old = IntPtr.Zero;
             try
             {
+                screen = Native.GetDC(IntPtr.Zero);
+                mem = Native.CreateCompatibleDC(screen);
+                hb = b.GetHbitmap(Color.FromArgb(0));
+                old = Native.SelectObject(mem, hb);
                 Native.SIZE size = new Native.SIZE(b.Width, b.Height);
                 Native.POINT src = new Native.POINT(0, 0), dst = new Native.POINT(x, y);
                 Native.BLENDFUNCTION bf = new Native.BLENDFUNCTION(); bf.SourceConstantAlpha = 255; bf.AlphaFormat = 1;
                 Native.UpdateLayeredWindow(Handle, screen, ref dst, ref size, mem, ref src, 0, ref bf, 2);
                 Placed = new Rectangle(x, y, b.Width, b.Height);
             }
-            finally { Native.SelectObject(mem, old); Native.DeleteObject(hb); Native.DeleteDC(mem); Native.ReleaseDC(IntPtr.Zero, screen); }
+            finally
+            {
+                if (mem != IntPtr.Zero && old != IntPtr.Zero) Native.SelectObject(mem, old);
+                if (hb != IntPtr.Zero) Native.DeleteObject(hb);
+                if (mem != IntPtr.Zero) Native.DeleteDC(mem);
+                if (screen != IntPtr.Zero) Native.ReleaseDC(IntPtr.Zero, screen);
+            }
         }
     }
 
@@ -4165,11 +4398,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             for (float x = r.X; x < r.Right - 0.5f; x += dash + gap) Fill(g, c, new RectangleF(x, r.Y, Math.Min(dash, r.Right - x), r.Height), r.Height / 2);
         }
 
-        // What the pill draws from the machines: each level, problem indicator and today's score, so a pill is redrawn when any changes.
+        // What the pill draws from the machines: each name, level, problem indicator and today's score, so a pill is redrawn when any changes.
         internal static string PillKey(List<Machine> ms)
         {
             StringBuilder sb = new StringBuilder();
-            foreach (Machine m in ms) sb.Append(m.Level[0]).Append(HasProblem(m) ? "!" : "").Append(m.Score == null ? "" : m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "-").Append(',');
+            foreach (Machine m in ms)
+            {
+                char lv = !string.IsNullOrEmpty(m.Level) ? m.Level[0] : '?';
+                sb.Append(m.Name ?? "").Append(':').Append(lv).Append(HasProblem(m) ? "!" : "").Append(m.Score == null ? "" : m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "-").Append(',');
+            }
             return sb.ToString();
         }
 
@@ -4281,12 +4518,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // A gauge: its label, percent (null: not read), value and level; Limit: the 5-hour limit, not hardware.
         internal sealed class Meter { public string Label, Value, Suffix = "", Level = ""; public double? Pct; public bool Limit; }
 
-        static Meter Gauge(string label, double? pct, string suffix)
+        static Meter Gauge(string label, double? pct, string suffix, bool warnCpu = false)
         {
             if (pct.HasValue && (double.IsNaN(pct.Value) || double.IsInfinity(pct.Value))) pct = null;
             if (!pct.HasValue) return new Meter { Label = label, Value = NoReading };
-            // Yellow: a full RAM or disk, a low battery; CPU load is never a problem.
-            bool warn = label == "Battery" ? Math.Round(pct.Value) < Rules.LowBattery : label != "CPU" && Math.Round(pct.Value) >= Rules.FullPercent;
+            // Yellow: a full RAM or disk, a low battery, or sustained high CPU (never a brief spike).
+            bool warn = label == "Battery" ? Math.Round(pct.Value) < Rules.LowBattery : label == "CPU" ? warnCpu : Math.Round(pct.Value) >= Rules.FullPercent;
             return new Meter { Label = label, Pct = pct, Value = Rules.Pct(pct.Value), Suffix = suffix, Level = warn ? "yellow" : "" };
         }
 
@@ -4294,7 +4531,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // RAM and disk. each: a gauge per disk, else the fullest one's bar with every disk's percentage in the text.
         internal static List<Meter> Meters(Machine m, bool each = false)
         {
-            List<Meter> l = new List<Meter> { m.IsAndroid ? Gauge("Battery", m.Battery, "") : Gauge("CPU", m.Cpu, ""), Gauge("RAM", Rules.MemPercent(m), m.MemTotal.HasValue ? " of " + Gb(m.MemTotal.Value) : "") };
+            List<Meter> l = new List<Meter> { m.IsAndroid ? Gauge("Battery", m.Battery, "") : Gauge("CPU", m.Cpu, "", m.HighCpu), Gauge("RAM", Rules.MemPercent(m), m.MemTotal.HasValue ? " of " + Gb(m.MemTotal.Value) : "") };
             if (m.Disks.Count == 0) l.Add(Gauge("Disk", null, ""));
             else if (m.Disks.Count == 1 || each)
                 for (int i = 0; i < m.Disks.Count; i++)
@@ -4326,7 +4563,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         internal static string FitParts(List<string> parts, int keep, Func<string, bool> fits, int shorten = -1)
         {
             Func<int, int, string> join = (from, n) => string.Join(" · ", parts.GetRange(from, n - from).ToArray());
-            if (shorten >= 0 && !fits(join(0, parts.Count)))
+            if (shorten >= 0 && shorten < parts.Count && !fits(join(0, parts.Count)))
             {
                 List<string> l = new List<string>(parts); int lo = 1, hi = parts[shorten].Length - 1;
                 Func<int, string> cut = n => { l[shorten] = Text.Cut(parts[shorten], n, "…"); return string.Join(" · ", l.ToArray()); };
@@ -4355,7 +4592,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             string gh = !m.GhExit.HasValue ? "not checked yet" : m.GhExit.Value == 0 ? "signed in" : m.GhExit.Value < 0 ? "not installed" : "signed out";
             List<string> p = new List<string>();
             p.Add("gh: " + gh);
-            if (m.Hb && m.DockerState.Length > 0)
+            if (m.Hb && !string.IsNullOrEmpty(m.DockerState))
             {
                 if (m.DockerState == "not_installed") p.Add("no Docker");
                 else if (m.DockerState != "running") p.Add("Docker " + m.DockerState.Replace('_', ' '));
@@ -4460,11 +4697,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static Row SubLine(Machine m, string seen, bool full)
         {
             List<string> sub = new List<string>();
-            if (m.Os.Length > 0) sub.Add(m.Os);
+            if (!string.IsNullOrEmpty(m.Os)) sub.Add(m.Os);
             sub.AddRange(full ? new List<string>(PowerAndUptime(m).Split(new string[] { " · " }, StringSplitOptions.RemoveEmptyEntries)) : ShortHardware(m));
             int keep = sub.Count;   // a narrow tile cuts only what follows, from the line's end
-            if (m.Seat.Length > 0) sub.Add(m.Seat + "@ seat");
-            if (seen.Length > 0 && m.HbBadge.Length == 0) sub.Add(seen);
+            if (!string.IsNullOrEmpty(m.Seat)) sub.Add(m.Seat + "@ seat");
+            if (seen.Length > 0 && string.IsNullOrEmpty(m.HbBadge)) sub.Add(seen);
             if (m.Kind == "local") sub.Add("this PC");
             return PartsRow(sub, keep, 0);
         }
@@ -4493,9 +4730,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 int cap = mi < caps.Length ? caps[mi] : 99;
                 Row ts = new Row("tstart", "", ""); ts.Level = m.Level; ts.M = m; ts.Muted = mi == focus; rows.Add(ts);
                 // The verdict first: name and state chip; then what it is and when it was seen.
-                string word = m.State, seen = "";
-                int dot = m.State.IndexOf(" · ", StringComparison.Ordinal);
-                if (dot > 0) { word = m.State.Substring(0, dot); seen = m.State.Substring(dot + 3); }
+                string word = m.State ?? "", seen = "";
+                int dot = word.IndexOf(" · ", StringComparison.Ordinal);
+                if (dot > 0) { seen = word.Substring(dot + 3); word = word.Substring(0, dot); }
                 if (open != null && (mi >= open.Length || !open[mi])) { ClosedRows(rows, m, word, seen, bare != null && mi < bare.Length && bare[mi]); rows.Add(new Row("tend", "", "")); continue; }
                 Row head = new Row("head", m.Name, word); head.Level = m.Level; head.M = m; rows.Add(head);
                 bool full = bare == null || mi >= bare.Length || !bare[mi];
@@ -4509,7 +4746,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (string[] c in facts.Cells) if (c[2] != "muted" || c[1] == "not installed" || c[1] == "none") anyFact = true;
                 if (full && facts.Cells.Count > 0 && (!off || anyFact && m.Hb)) rows.Add(facts);
                 // The running containers by name, and the compute pool's job and pace.
-                if (full && !lean && m.DockNames.Count > 0 && (!m.Hb || m.DockerState.Length == 0 || m.DockerState == "running"))
+                if (full && !lean && m.DockNames.Count > 0 && (!m.Hb || string.IsNullOrEmpty(m.DockerState) || m.DockerState == "running"))
                 { Row dn = new Row("text", "Containers: " + string.Join(", ", m.DockNames.ToArray()), ""); dn.Muted = true; dn.Icon = IcDocker; dn.Wrap = 2; rows.Add(dn); }
                 Row pool = full ? PoolRow(m, off) : null;
                 if (pool != null) rows.Add(pool);
@@ -4528,8 +4765,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 if (isRich) RichRows(rows, m, off);
                 rows.Add(new Row("tend", "", ""));
             }
-            if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer") + "): readings come from the widget's own check", ""); a.Level = "yellow"; rows.Add(a); }
-            if (s.ConfigError.Length > 0) { Row a = new Row("alert", s.ConfigError, ""); a.Level = "yellow"; rows.Add(a); }
+            if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (!string.IsNullOrEmpty(s.OlympusError) ? s.OlympusError : "no answer") + "): readings come from the widget's own check", ""); a.Level = "yellow"; rows.Add(a); }
+            if (!string.IsNullOrEmpty(s.ConfigError)) { Row a = new Row("alert", s.ConfigError, ""); a.Level = "yellow"; rows.Add(a); }
             if (!string.IsNullOrEmpty(notice)) { Row nr = new Row("text", notice, ""); nr.Muted = true; rows.Add(nr); }
             rows.Add(new Row("button", DetailsLabel, "all work on every machine"));
             double age = (now - s.At).TotalMinutes;
@@ -4549,7 +4786,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             for (int i = 0; i < jobs.Count && i < cap; i++)
             {
                 FeedJob x = jobs[i];
-                Row jr = new Row("sess", PlanFeed.Known(x.Title) + (x.Repo.Length > 0 ? " · " + x.Repo : ""), (x.State == "running" ? "" : "late · ") + "ETA " + FeedJob.Clock(x.Eta));
+                Row jr = new Row("sess", PlanFeed.Known(x.Title) + (!string.IsNullOrEmpty(x.Repo) ? " · " + x.Repo : ""), (x.State == "running" ? "" : "late · ") + "ETA " + FeedJob.Clock(x.Eta));
                 jr.Level = x.State == "running" ? "green" : "yellow"; rows.Add(jr);
                 Row st = new Row("step", x.Who, x.Checks); st.Muted = true; st.Done = x.Passed ?? 0; st.Total = x.Total ?? 0; rows.Add(st);
             }
@@ -4574,7 +4811,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (wk != null && wk.Ok && wk.Containers.Count > 0)
             {
                 Row cs = new Row("sect", "Containers", N(wk.Containers.Count, "container", "containers") + " running"); cs.Icon = IcDocker; rows.Add(cs);
-                foreach (string[] c in wk.Containers) { Row cr = new Row("sess", c[0], c[1]); cr.Level = c[1].StartsWith("Up", StringComparison.Ordinal) ? "green" : "yellow"; rows.Add(cr); }
+                foreach (string[] c in wk.Containers) if (c != null && c.Length >= 2) { string st = c[1] ?? ""; Row cr = new Row("sess", c[0] ?? "", st); cr.Level = st.StartsWith("Up", StringComparison.Ordinal) ? "green" : "yellow"; rows.Add(cr); }
             }
             UptimeRows(rows, m);
             if (m.IsAndroid) return;
@@ -4622,7 +4859,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Row r = new Row("kv", "", ""); r.Muted = off; r.M = m;
             if (m.IsAndroid) return r;
             string dv, dl = "muted";
-            if (!m.Hb || m.DockerState.Length == 0) ProbeDockerValue(m, out dv, out dl);
+            if (!m.Hb || string.IsNullOrEmpty(m.DockerState)) ProbeDockerValue(m, out dv, out dl);
             else if (m.DockerState == "not_installed") dv = "not installed";
             else if (m.DockerState != "running") { dv = m.DockerState.Replace('_', ' '); dl = "yellow"; }
             else
@@ -4692,10 +4929,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             UsageInfo u = m.Usage;
             if (u != null && u.Ok) r.Cells.Add(Idle5(m) ? new string[] { "5-hour", "0%", "muted" } : new string[] { "5-hour", Pct(u.Session ?? 0), UsageInfo.Level(u.Session ?? 0) });
             string[] pc = PaceCell(m); if (pc != null) r.Cells.Add(pc);
-            if (m.RunningJobs > 0)
+            List<FeedJob> jobs = m.JobsNow;
+            if (jobs.Count > 0)
             {
-                FeedJob x = m.JobsNow[0];
-                r.Cells.Add(new string[] { "Task", Text.Cut(PlanFeed.Known(x.Title), 60, "…") + (m.JobsNow.Count > 1 ? " +" + (m.JobsNow.Count - 1).ToString(CultureInfo.InvariantCulture) : ""), x.State == "running" ? "green" : "yellow" });
+                FeedJob x = jobs[0];
+                r.Cells.Add(new string[] { "Task", Text.Cut(PlanFeed.Known(x.Title), 60, "…") + (jobs.Count > 1 ? " +" + (jobs.Count - 1).ToString(CultureInfo.InvariantCulture) : ""), x.State == "running" ? "green" : "yellow" });
             }
             else if (m.PoolJobs.Count > 0) r.Cells.Add(new string[] { "Pool", PoolText(m), "green" });
             else r.Cells.Add(new string[] { "Jobs", m.RunningJobs.HasValue ? "none" : "unknown", "muted" });
@@ -5091,7 +5329,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // word wider than w keeps its own line, where GDI+ breaks it as before.
         internal static string WrapText(Graphics g, string text, Font f, float w)
         {
-            text = text.Replace(NoReading, NoReading.Replace(' ', '\u00A0'));   // stays in 1 piece
+            text = (text ?? "").Replace(NoReading, NoReading.Replace(' ', '\u00A0'));   // stays in 1 piece
             if (text.IndexOf('-') < 0 || w <= 0) return text;
             StringBuilder sb = new StringBuilder(); string line = "";
             using (StringFormat nf = new StringFormat(StringFormatFlags.NoWrap))
@@ -5924,6 +6162,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public static Settings Parse(string[] lines, long nowUnix)
         {
             Settings s = new Settings();
+            if (lines == null) return s;
             foreach (string l in lines)
             {
                 if (l == null) continue;
@@ -6000,6 +6239,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 if (SeenAt > 0 && now - SeenAt > StaleSeconds) { List<string> keys = new List<string>(OfflineSince.Keys); foreach (string k in keys) OfflineSince[k] = now; }
                 SeenAt = now;
+                // Live config.json renames (former -> new name): keep the earliest outage start and sent marker.
+                foreach (string k in new List<string>(OfflineSince.Keys))
+                {
+                    string c = MachineConfig.Canonical(k);
+                    if (!string.IsNullOrEmpty(c) && !string.Equals(k, c, StringComparison.Ordinal))
+                    {
+                        long t = OfflineSince[k], prev;
+                        OfflineSince.Remove(k);
+                        if (!OfflineSince.TryGetValue(c, out prev) || t < prev) OfflineSince[c] = t;
+                    }
+                }
+                for (int i = 0; i < Sent.Count; i++)
+                {
+                    string c = MachineConfig.Canonical(Sent[i]);
+                    if (!string.IsNullOrEmpty(c)) Sent[i] = c;
+                }
+                for (int i = Sent.Count - 1; i >= 0; i--) if (Sent.IndexOf(Sent[i]) < i) Sent.RemoveAt(i);
                 // A machine taken out of config.json leaves no outage behind.
                 foreach (string k in new List<string>(OfflineSince.Keys)) if (!ms.Exists(delegate(Machine x) { return x.Name == k; })) OfflineSince.Remove(k);
                 Sent.RemoveAll(delegate(string k) { return !ms.Exists(delegate(Machine x) { return x.Name == k; }); });
@@ -6030,13 +6286,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // One notification for every machine due together.
         public static string[] Message(List<Machine> due, OfflineAlerts a, long now)
         {
+            if (due == null || due.Count == 0) return new string[] { "", "" };
             if (due.Count == 1)
             {
                 Machine m = due[0];
-                int min = Math.Max(0, (int)((now - a.Since(m.Name)) / 60));
+                long since = a != null ? a.Since(m.Name) : 0;
+                long mins = since > 0 && now > since ? (now - since) / 60 : 0;
+                int min = mins > int.MaxValue ? int.MaxValue : (int)mins;
                 string how = m.IsAndroid ? "from the debug bridge" : "over ssh";
+                string err = m.ProbeError ?? "";
                 return new string[] { m.Name + " is offline", "No answer " + how + " for " + min.ToString(CultureInfo.InvariantCulture) + " min"
-                    + (m.ProbeError.Length > 0 ? " (" + m.ProbeError + ")" : "") + ". Click to open Olympus Machines." };
+                    + (err.Length > 0 ? " (" + err + ")" : "") + ". Click to open Olympus Machines." };
             }
             List<string> names = new List<string>(); bool anyTablet = false;
             foreach (Machine m in due) { names.Add(m.Name); if (m.IsAndroid) anyTablet = true; }
@@ -6094,13 +6354,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (since != null) foreach (KeyValuePair<string, object> kv in since)
             {
                 double? v = J.Num(kv.Value);
-                if (!v.HasValue || v.Value <= 0) continue;
-                string key = MachineConfig.Canonical(kv.Key);
+                if (!v.HasValue || double.IsNaN(v.Value) || double.IsInfinity(v.Value) || v.Value <= 0 || v.Value > 253402300799.0) continue;
+                string key = MachineConfig.Canonical((kv.Key ?? "").Trim());
+                if (string.IsNullOrEmpty(key)) continue;
                 long prev, t = (long)v.Value;
                 if (!a.OfflineSince.TryGetValue(key, out prev) || t < prev) a.OfflineSince[key] = t;
             }
-            foreach (object x in J.Arr(J.Get(o, "sent"))) { string n = MachineConfig.Canonical(x as string); if (!string.IsNullOrEmpty(n) && !a.Sent.Contains(n)) a.Sent.Add(n); }
-            double? seen = J.Num(J.Get(o, "seen_at")); if (seen.HasValue && seen.Value > 0) a.SeenAt = (long)seen.Value;
+            foreach (object x in J.Arr(J.Get(o, "sent"))) { string n = MachineConfig.Canonical(((x as string) ?? "").Trim()); if (!string.IsNullOrEmpty(n) && !a.Sent.Contains(n)) a.Sent.Add(n); }
+            double? seen = J.Num(J.Get(o, "seen_at"));
+            if (seen.HasValue && !double.IsNaN(seen.Value) && !double.IsInfinity(seen.Value) && seen.Value > 0 && seen.Value <= 253402300799.0) a.SeenAt = (long)seen.Value;
             return a;
         }
 
@@ -6212,10 +6474,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return sb.ToString();
         }
 
+        internal static string SafeLaunch(string launch)
+        {
+            string s = (launch ?? "").Trim();
+            if (s.Length == 0 || Regex.IsMatch(s, "\\s")) return "";
+            return s.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? s : "";
+        }
+
         // Clicking the notification opens launch; the attribution line names the widget (the app shown is PowerShell).
         public static string Xml(string title, string text, string launch)
         {
-            return "<toast" + (string.IsNullOrEmpty(launch) ? "" : " activationType=\"protocol\" launch=\"" + Esc(launch) + "\"") + "><visual><binding template=\"ToastGeneric\"><text>" + Esc(title)
+            string safe = SafeLaunch(launch);
+            return "<toast" + (safe.Length == 0 ? "" : " activationType=\"protocol\" launch=\"" + Esc(safe) + "\"") + "><visual><binding template=\"ToastGeneric\"><text>" + Esc(title)
                 + "</text><text>" + Esc(text) + "</text><text placement=\"attribution\">" + Esc(Attribution) + "</text></binding></visual></toast>";
         }
 
@@ -6242,6 +6512,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 psi.CreateNoWindow = true; psi.UseShellExecute = false; psi.WindowStyle = ProcessWindowStyle.Hidden;
                 using (Process p = Process.Start(psi))
                 {
+                    if (p == null) return false;
                     IntPtr job = Proc.TrackTree(p);
                     try
                     {
@@ -6274,6 +6545,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 System.Xml.XmlReaderSettings xs = new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null };
                 using (StringReader sr = new StringReader(xml.Trim().TrimStart('\uFEFF')))
                 using (System.Xml.XmlReader xr = System.Xml.XmlReader.Create(sr, xs)) d.Load(xr);
+                if (d.DocumentElement == null || d.DocumentElement.LocalName != "Task") return State.Missing;
                 System.Xml.XmlNode n = d.SelectSingleNode("/*[local-name()='Task']/*[local-name()='Settings']/*[local-name()='Enabled']");
                 return n != null && n.InnerText.Trim().Equals("false", StringComparison.OrdinalIgnoreCase) ? State.Off : State.On;
             }
@@ -6358,10 +6630,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // counts it as failed), ready, or what it needs.
         internal static string AccountText(Machine m, FeedAccount a)
         {
+            if (a == null) return "";
             if (a.Active == true)
             {
                 int run = 0, late = 0;
-                foreach (FeedJob j in m.Day.Now) if (string.Equals(j.Account, a.Name, StringComparison.OrdinalIgnoreCase)) { if (j.State == "running") run++; else late++; }
+                if (m != null && m.Day != null)
+                    foreach (FeedJob j in m.Day.Now) if (string.Equals(j.Account, a.Name, StringComparison.OrdinalIgnoreCase)) { if (j.State == "running") run++; else late++; }
                 return a.Name + " · " + (run + late == 0 ? "active" : (run > 0 ? run + (late > 0 ? " + " : "") : "") + (late > 0 ? late + " late" : ""));
             }
             return a.Name + (a.Ready == false ? " · sign-in needed" : a.Ready.HasValue ? "" : " · unknown");
@@ -6377,24 +6651,26 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The last 24 hours in 2 parts, succeeded and failed ("" = no such part): no rate without a finished job or a count.
         internal static string[] LastDay(FeedMachine d)
         {
-            if (!d.DaySucceeded.HasValue || !d.DayFailed.HasValue) return new string[] { "unknown", "" };
-            int ok = d.DaySucceeded.Value, bad = d.DayFailed.Value, all = ok + bad;
+            if (d == null || !d.DaySucceeded.HasValue || !d.DayFailed.HasValue || d.DaySucceeded.Value < 0 || d.DayFailed.Value < 0) return new string[] { "unknown", "" };
+            int ok = d.DaySucceeded.Value, bad = d.DayFailed.Value;
+            long all = (long)ok + bad;
             if (all == 0) return new string[] { "no finished job yet", "" };
             int pct = (int)Math.Round(100.0 * ok / all, MidpointRounding.AwayFromZero);
             // 1 failure in 300 is not "100%": a rate only rounds to 0 or 100 when it is.
             if (ok > 0 && bad > 0) pct = Math.Max(1, Math.Min(99, pct));
-            return new string[] { ok + " of " + all + " succeeded (" + pct + "%)", bad + " failed (" + (100 - pct) + "%)" };
+            return new string[] { ok + " of " + all.ToString(CultureInfo.InvariantCulture) + " succeeded (" + pct + "%)", bad + " failed (" + (100 - pct) + "%)" };
         }
 
         // A job's last column.
         internal static string Result(FeedJob j)
         {
+            if (j == null) return "unknown";
             switch (j.State)
             {
-                case "running": return j.Checks;
+                case "running": return j.Checks ?? "";
                 case "waiting": return "not started";
                 case "succeeded": return "passed" + (j.End.HasValue ? " " + FeedJob.Clock(j.End) : ", time unknown");
-                case "failed": return "failed: " + (j.Note.Length > 0 ? j.Note : "reason unknown");
+                case "failed": return "failed: " + (!string.IsNullOrEmpty(j.Note) ? j.Note : "reason unknown");
                 default: return "unknown";
             }
         }
@@ -6402,6 +6678,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The 5-hour limit's reset, "Nov 22, 4:20pm", as 16:20 (it is never a day away). Another form stays as it is.
         internal static string ResetClock(string reset)
         {
+            if (string.IsNullOrEmpty(reset)) return "";
             DateTime t;
             return DateTime.TryParseExact(reset, new string[] { "MMM d, h:mmtt", "MMM d, htt" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out t) ? t.ToString("HH:mm", CultureInfo.InvariantCulture) : reset;
         }
@@ -6605,7 +6882,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 string[] t = Cells(j);
                 for (int c = 0; c < 5; c++) colW[c] = Math.Max(colW[c], Wide(t[c], c == 4 ? bold : body));
-                job = Math.Max(job, Wide(PlanFeed.Known(j.Title) + (j.Repo.Length > 0 ? " · " + j.Repo : ""), body));
+                job = Math.Max(job, Wide(PlanFeed.Known(j.Title) + (!string.IsNullOrEmpty(j.Repo) ? " · " + j.Repo : ""), body));
             }
             for (int c = 0; c < 5; c++) { colW[c] = Math.Min(colW[c] + 1 * u, room * (c == 4 ? 0.2f : c == 3 ? 0.12f : 0.16f)); jobW -= colW[c] + colGap; }
             float spare = Math.Max(0, jobW - job - 1 * u); jobW -= spare; colGap += spare / 5;
@@ -6635,7 +6912,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // ---------------------------------------------------------------- the pieces of a card
         float Wide(string t, Font f) { return g.MeasureString(Percent(t), f, PointF.Empty, one).Width; }
         // "78%", as the day's lines have it: the texts shared with the hover card say "78 %".
-        static string Percent(string t) { return t.Replace(" %", "%"); }
+        internal static string Percent(string t) { return (t ?? "").Replace(" %", "%"); }
 
         // 1 line of text from x, at most to right, centred on y..y+h; returns where it ends.
         float Say(string t, Font f, Color c, float x, float right, float y, float h)
@@ -6712,7 +6989,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             bool off = m.Level == "red", unseen = Unseen(m), tight = !open && box.Height < LowH * u;
             Color mark = unseen ? muted : Palette.DayMark(m.Level, dark);
             if (tight) low = true;
-            old = m.DayWarning.Length > 0;
+            old = !string.IsNullOrEmpty(m.DayWarning);
             lh = (tight ? 22 : LineH) * u;
             RectangleF r = box; float edge = (tight ? 6 : 10) * u, x = r.X + Pad * u, right = r.Right - Pad * u, y = r.Y + edge;
             if (paint) Surface(r, mark, off || unseen ? "" : m.Level);
@@ -6730,7 +7007,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (tight) Gauges(m, hx, right, y, off, true);
             else
             {
-                List<string> what = new List<string>(); if (m.Os.Length > 0) what.Add(m.Os); if (m.Kind == "local") what.Add("this PC");
+                List<string> what = new List<string>(); if (!string.IsNullOrEmpty(m.Os)) what.Add(m.Os); if (m.Kind == "local") what.Add("this PC");
                 what.Add(Painter.PowerAndUptime(m));
                 string sub = Fit(what, right - hx, false);
                 if (sub.Length > 0) SayRight(sub, body, muted, hx, right, y, HeadH * u);
@@ -6760,7 +7037,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             else
             {
                 Say(AccountsTitle(m), bold, text, x, right, ay, ChipH * u); float first = x + titleW + 12 * u, ax = first;
-                float stop = m.DayWarning.Length > 0 ? SayRight(m.DayWarning, body, Palette.DayInk("yellow", dark), ax, right, ay, ChipH * u) - 12 * u : right;
+                float stop = !string.IsNullOrEmpty(m.DayWarning) ? SayRight(m.DayWarning, body, Palette.DayInk("yellow", dark), ax, right, ay, ChipH * u) - 12 * u : right;
                 foreach (FeedAccount a in d.Accounts)
                 {
                     string t = AccountText(m, a); float w = Wide(t, body) + 20 * u;
@@ -6941,8 +7218,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The last 24 hours as 1 bar in 2 parts.
         void Split(int ok, int bad, RectangleF r)
         {
-            if (r.Width < 40 * u || ok < 0 || bad < 0 || ok + bad <= 0) return;
-            float gap = ok > 0 && bad > 0 ? 2 * u : 0, a = (r.Width - gap) * ok / (ok + bad);
+            long total = (long)ok + bad;
+            if (r.Width < 40 * u || ok < 0 || bad < 0 || total <= 0) return;
+            float gap = ok > 0 && bad > 0 ? 2 * u : 0, a = (float)((r.Width - gap) * (double)ok / total);
             if (ok > 0 && bad > 0) a = Math.Max(r.Height, Math.Min(r.Width - gap - r.Height, a));
             if (ok > 0) Painter.Fill(g, Palette.Dot("green"), new RectangleF(r.X, r.Y, a, r.Height), r.Height / 2);
             if (bad > 0) Painter.Fill(g, Palette.DayMark("red", dark), new RectangleF(r.X + a + gap, r.Y, r.Width - a - gap, r.Height), r.Height / 2);
@@ -6981,7 +7259,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             for (int i = 0; i < n; i++)
             {
                 title[i] = Wrap(PlanFeed.Known(jobs[i].Title), body, jobW, 3); result[i] = Wrap(Result(jobs[i]), bold, colW[4], 3);
-                own[i] = jobs[i].Repo.Length > 0 && Wide(title[i][title[i].Count - 1], body) + Wide(" · " + jobs[i].Repo, body) > jobW;
+                own[i] = !string.IsNullOrEmpty(jobs[i].Repo) && Wide(title[i][title[i].Count - 1], body) + Wide(" · " + jobs[i].Repo, body) > jobW;
                 h[i] = rh + (Math.Max(title[i].Count + (own[i] ? 1 : 0), result[i].Count) - 1) * step;
             }
             // As many jobs as fit; the rest stand behind 1 row, at the end of the last table.
@@ -7010,7 +7288,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     if (paint) StateMark(j.State, new RectangleF(tx + 1 * u, ty + (rh - s) / 2, s, s));
                     foreach (string t in title[i]) { end = Say(t, body, text, jx, jr, ly, rh); ly += step; }
                     if (own[i]) Say(j.Repo, body, muted, jx, jr, ly, rh);
-                    else if (j.Repo.Length > 0) Say(" · " + j.Repo, body, muted, end, jr, ly - step, rh);
+                    else if (!string.IsNullOrEmpty(j.Repo)) Say(" · " + j.Repo, body, muted, end, jr, ly - step, rh);
                     string[] cells = Cells(j); cx = jr + colGap;
                     for (int c = 0; c < 4; c++) { Say(cells[c], body, text, cx, cx + colW[c], ty, rh); cx += colW[c] + colGap; }
                     ly = ty;
@@ -7041,7 +7319,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         readonly ScrollPanel panel = new ScrollPanel();
         readonly PictureBox pic = new PictureBox();
         readonly List<string> opened = new List<string>(), told = new List<string>();   // the machines whose whole plan is shown; whose score lines are
-        Snapshot snap; DayView view; bool dark, checking; float scale = 1f; Size drawn;
+        Snapshot snap; DayView view; bool dark, checking; float scale = 1f; Size drawn; Icon appIcon;
         internal DateTimeOffset? Now;                        // the tests' fixed time; null = this moment
         internal DayView View { get { return view; } }
 
@@ -7049,7 +7327,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             Text = "Machines · all work";
             FormBorderStyle = FormBorderStyle.Sizable; StartPosition = FormStartPosition.Manual; ShowInTaskbar = true;
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            try { appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); if (appIcon != null) Icon = appIcon; } catch { }
             pic.SizeMode = PictureBoxSizeMode.AutoSize; pic.Location = Point.Empty;
             pic.MouseEnter += delegate { panel.Focus(); };
             panel.Dock = DockStyle.Fill;
@@ -7081,7 +7359,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         void Flip(List<string> shown, int machine)
         {
-            if (machine < 0 || machine >= snap.Machines.Count) return;
+            if (snap == null || machine < 0 || machine >= snap.Machines.Count) return;
             string name = snap.Machines[machine].Name;
             if (!shown.Remove(name)) shown.Add(name);
             Render();
@@ -7093,8 +7371,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             double age = (now - s.At).TotalMinutes;
             return "Machines · all work · " + (checking ? "checking now, last update " : "updated ") + UsageInfo.Clock(s.At).ToString("HH:mm", CultureInfo.InvariantCulture)
                 + (age >= Painter.StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "")
-                + (s.OlympusOk ? "" : " · Olympus not reached (" + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer") + "): readings come from the widget's own check")
-                + (s.ConfigError.Length > 0 ? " · " + s.ConfigError : "");
+                + (s.OlympusOk ? "" : " · Olympus not reached (" + (!string.IsNullOrEmpty(s.OlympusError) ? s.OlympusError : "no answer") + "): readings come from the widget's own check")
+                + (!string.IsNullOrEmpty(s.ConfigError) ? " · " + s.ConfigError : "");
         }
 
         public void Display(Snapshot s, bool dark, float scale, bool checking)
@@ -7141,6 +7419,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             base.OnFormClosed(e);
             if (pic.Image != null) { pic.Image.Dispose(); pic.Image = null; }
         }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (pic.Image != null) { pic.Image.Dispose(); pic.Image = null; }
+                if (appIcon != null) { appIcon.Dispose(); appIcon = null; }
+            }
+            base.Dispose(disposing);
+        }
     }
 
     // ------------------------------------------------------------------ "Show all machines": a sortable, filterable list
@@ -7161,7 +7448,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public static double? Disk(Machine m)
         {
             double? max = null;
-            foreach (double[] d in m.Disks) if (d[1] > 0) { double p = d[0] / d[1] * 100; if (!max.HasValue || p > max.Value) max = p; }
+            foreach (double[] d in m.Disks)
+            {
+                if (d == null || d.Length < 2) continue;
+                if (double.IsNaN(d[0]) || double.IsInfinity(d[0]) || double.IsNaN(d[1]) || double.IsInfinity(d[1])) continue;
+                if (d[1] > 0 && d[0] >= 0) { double p = d[0] / d[1] * 100; if (!max.HasValue || p > max.Value) max = p; }
+            }
             return max;
         }
 
@@ -7170,15 +7462,19 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // "offline". os: "", "windows", "linux", "macos" or "android". sort: one of SortKeys, or "" for the configured order.
         public static List<Machine> Apply(List<Machine> ms, string search, string state, string os, string sort)
         {
+            List<Machine> list = new List<Machine>();
+            if (ms == null) return list;
             string[] words = (search ?? "").Trim().ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             string level = state == "working" ? "green" : state == "idle" ? "yellow" : state == "offline" ? "red" : "";
-            List<Machine> list = new List<Machine>();
             foreach (Machine m in ms)
             {
+                if (m == null) continue;
                 if (level.Length > 0 && m.Level != level) continue;
                 if (!string.IsNullOrEmpty(os) && !string.Equals(OsFamily(m), os, StringComparison.OrdinalIgnoreCase)) continue;
                 StringBuilder hay = new StringBuilder();
-                hay.Append(m.Name + " " + m.Code + " " + m.Os + " " + OsFamily(m) + " " + m.State + " " + Rules.Word(m) + " " + m.ProbeError + " " + string.Join(" ", m.Problems.ToArray()) + " " + string.Join(" ", m.CiBusyNames.ToArray()));
+                hay.Append(m.Name + " " + m.Code + " " + m.Os + " " + OsFamily(m) + " " + m.State + " " + Rules.Word(m) + " " + m.ProbeError
+                    + " " + (m.Problems != null ? string.Join(" ", m.Problems.ToArray()) : "")
+                    + " " + (m.CiBusyNames != null ? string.Join(" ", m.CiBusyNames.ToArray()) : ""));
                 foreach (FeedJob x in m.JobsNow) hay.Append(" " + x.Title + " " + x.Repo + " " + x.Who);
                 string h = hay.ToString().ToLowerInvariant();
                 bool all = true;
@@ -7186,7 +7482,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 if (all) list.Add(m);
             }
             Dictionary<Machine, int> order = new Dictionary<Machine, int>();
-            for (int i = 0; i < ms.Count; i++) order[ms[i]] = i;
+            for (int i = 0; i < ms.Count; i++) if (ms[i] != null && !order.ContainsKey(ms[i])) order[ms[i]] = i;
             Func<Machine, int> rank = delegate(Machine m) { return m.Level == "green" ? 0 : m.Level == "yellow" ? 1 : 2; };
             // Numbers sort largest first (the busiest, the fullest, the oldest heartbeat); a missing number sorts last.
             Func<double?, double?, int> desc = delegate(double? a, double? b) { return a.HasValue && b.HasValue ? b.Value.CompareTo(a.Value) : a.HasValue ? -1 : b.HasValue ? 1 : 0; };
@@ -7232,8 +7528,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static List<string> Notes(Machine m)
         {
             List<string> l = new List<string>();
-            if (m.HbBadge.Length > 0) l.Add(char.ToUpperInvariant(m.HbBadge[0]) + m.HbBadge.Substring(1));
-            l.AddRange(m.Problems);
+            if (!string.IsNullOrEmpty(m.HbBadge)) l.Add(char.ToUpperInvariant(m.HbBadge[0]) + m.HbBadge.Substring(1));
+            if (m.Problems != null) l.AddRange(m.Problems);
             return l;
         }
     }
@@ -7249,6 +7545,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         Snapshot snap = new Snapshot();
         string sort;
         bool loading;
+        Icon appIcon;
         public bool NoSave;   // --render-sample: never write settings.txt
 
         static readonly string[] Columns = { "Machine", "State", "OS", "Seen", "Running jobs", "CPU", "Disk", "Uptime (15 days)", "Problems" };
@@ -7268,7 +7565,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Size = new Size(1140, 420);
             MinimumSize = new Size(640, 260);
             ShowInTaskbar = true;
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            try { appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); if (appIcon != null) Icon = appIcon; } catch { }
 
             FlowLayoutPanel bar = new FlowLayoutPanel();
             bar.Dock = DockStyle.Top; bar.Height = 40; bar.Padding = new Padding(8, 8, 8, 4); bar.WrapContents = false;
@@ -7312,6 +7609,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             os.SelectedIndexChanged += delegate { if (!loading) { Save(); Fill(); } };
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && appIcon != null) { appIcon.Dispose(); appIcon = null; }
+            base.Dispose(disposing);
+        }
+
         string StateKey { get { return StateKeys[Math.Max(0, state.SelectedIndex)]; } }
         string OsKey { get { return OsKeys[Math.Max(0, os.SelectedIndex)]; } }
 
@@ -7348,7 +7651,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             DateTimeOffset now = snap.At == default(DateTimeOffset) ? DateTimeOffset.Now : snap.At;
             List<Machine> rows = MachineFilter.Apply(snap.Machines, search.Text, StateKey, OsKey, sort);
             string sel = SelectedName;
-            string topName = list.Items.Count > 0 && list.TopItem != null ? list.TopItem.Tag as string : null;
+            string topName = null;
+            if (!list.ShowGroups && list.Items.Count > 0) try { if (list.TopItem != null) topName = list.TopItem.Tag as string; } catch { }
             list.BeginUpdate();
             list.Items.Clear();
             list.Groups.Clear();
@@ -7592,6 +7896,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return Math.Max(work.Top + gap, Math.Min(work.Bottom - cardH - gap, y));
         }
 
+        float DetailsScale()
+        {
+            if (details != null && !details.IsDisposed && details.IsHandleCreated)
+            {
+                uint dpi = 0; try { dpi = Native.GetDpiForWindow(details.Handle); } catch { }
+                if (dpi > 0) return dpi / 96f;
+            }
+            return AScale;
+        }
+
         // ------------------------------------------------ the extended view
         void ShowDetails()
         {
@@ -7612,7 +7926,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             collector.WantWork = true;
             if (!have) collector.Wake();
             detailsBusy = collector.Busy;
-            details.Display(shown, dark, scale, detailsBusy);
+            details.Display(shown, dark, DetailsScale(), detailsBusy);
+            if (details.WindowState == FormWindowState.Minimized) details.WindowState = FormWindowState.Maximized;
             if (!details.Visible) details.Show();
             details.Activate();
         }
@@ -7626,6 +7941,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 allView.FormClosed += delegate { allView = null; };
             }
             allView.SetData(shown);
+            if (allView.WindowState == FormWindowState.Minimized) allView.WindowState = FormWindowState.Normal;
             if (!allView.Visible) allView.Show();
             allView.Activate();
         }
@@ -7636,7 +7952,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             string path = MachineConfig.FilePath;
             try
             {
-                if (!File.Exists(path)) { Directory.CreateDirectory(Log.Dir); File.WriteAllText(path, MachineConfig.Starter(MachineConfig.HostName), new UTF8Encoding(false)); Log.Write("config.json created for this PC (config.example.json shows every key)"); }
+                if (!File.Exists(path)) { Log.WriteAtomic(path, MachineConfig.Starter(MachineConfig.HostName)); Log.Write("config.json created for this PC (config.example.json shows every key)"); }
             }
             catch (Exception e) { Log.Write("config.json not created: " + e.Message); }
             try { Process.Start(path); }
@@ -7653,11 +7969,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Snapshot s = collector.Latest;
             // A config.json change can make the list shorter: a pointed-at cell past its end means none.
             if (s != null && s != shown && focus >= s.Machines.Count) focus = -1;
-            if (s != null && s != shown) { shown = s; if (allView != null) allView.SetData(shown); Redraw(); RedrawExtras(); if (card.Shown2) ShowCard(); if (details != null) { detailsBusy = collector.Busy; details.Display(shown, dark, scale, detailsBusy); } }
+            if (s != null && s != shown) { shown = s; if (allView != null) allView.SetData(shown); Redraw(); RedrawExtras(); if (card.Shown2) ShowCard(); if (details != null) { detailsBusy = collector.Busy; details.Display(shown, dark, DetailsScale(), detailsBusy); } }
             else
             {
                 if (card.Shown2 && (collector.Busy != cardBusy || ticks % 60 == 0)) ShowCard();   // "Checking now", and the age of old data
-                if (details != null && (collector.Busy != detailsBusy || ticks % 60 == 0)) { detailsBusy = collector.Busy; details.Display(shown, dark, scale, detailsBusy); }
+                if (details != null && (collector.Busy != detailsBusy || ticks % 60 == 0)) { detailsBusy = collector.Busy; details.Display(shown, dark, DetailsScale(), detailsBusy); }
             }
             if (ticks % 4 == 0) Housekeep(); else { KeepAboveTaskbar(pill); foreach (Bar b in extras) if (b.Want) KeepAboveTaskbar(b.Win); }
             HoverLogic();
@@ -7675,7 +7991,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         void Housekeep()
         {
-            if (ticks % 16 == 0) { bool d = ReadDark(); if (d != dark) { dark = d; drawn = ""; foreach (Bar b in extras) b.Drawn = ""; if (card.Shown2) ShowCard(); if (details != null) details.Display(shown, dark, scale, collector.Busy); } }
+            if (ticks % 16 == 0) { bool d = ReadDark(); if (d != dark) { dark = d; drawn = ""; foreach (Bar b in extras) b.Drawn = ""; if (card.Shown2) ShowCard(); if (details != null) details.Display(shown, dark, DetailsScale(), collector.Busy); } }
             IntPtr tray = Native.FindWindowW("Shell_TrayWnd", null);
             // The shared widget strip at the top of the primary monitor (WidgetStrip.cs): Quick Settings lifts the
             // taskbar above every always-on-top window, so the pill sits in the strip and falls back to the taskbar
@@ -8085,6 +8401,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         bool menuOpen;
         DateTime menuClosed = DateTime.MinValue;
 
+        internal static string EscapeMenuText(string text) { return (text ?? "").Replace("&", "&&"); }
+
         // The menu for a right-click on a machine's cell (or on the card while it shows that machine).
         public static List<string> MenuLabels(Machine m)
         {
@@ -8145,7 +8463,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (m != null && !string.IsNullOrEmpty(m.Alias))
             {
                 string alias = m.Alias;
-                ToolStripItem t = new ToolStripMenuItem(MenuLabels(m)[0], null, delegate { OpenTerminal(alias); });
+                ToolStripItem t = new ToolStripMenuItem(EscapeMenuText(MenuLabels(m)[0]), null, delegate { OpenTerminal(alias); });
                 t.Padding = menu.Items[0].Padding;
                 menu.Items.Insert(0, t);
                 menu.Items.Insert(1, new ToolStripSeparator());
@@ -8179,6 +8497,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // Windows Terminal running ssh to the machine's alias; plain cmd when Windows Terminal is missing.
         internal static void OpenTerminal(string alias)
         {
+            if (!MachineConfig.IsValidAlias(alias)) return;
             try { Process.Start(new ProcessStartInfo("wt.exe", "ssh " + alias) { UseShellExecute = true }); return; } catch { }
             try { Process.Start(new ProcessStartInfo("cmd.exe", "/k ssh " + alias) { UseShellExecute = true }); } catch { }
         }
@@ -8322,10 +8641,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         void Quit()
         {
             // The scheduled task restarts the widget every 5 minutes; a marker for this sign-in keeps it closed.
-            try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(Path.Combine(Log.Dir, "closed.txt"), Program.SessionKey()); } catch { }
+            try { Log.WriteAtomic(Path.Combine(Log.Dir, "closed.txt"), Program.SessionKey()); } catch { }
             Log.Write("closed until the next sign-in");
             if (collector.History != null) collector.History.Save(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-            timer.Stop(); pill.HideQuiet(); card.HideQuiet();
+            timer.Stop(); outside.Stop(); timer.Dispose(); outside.Dispose(); pill.HideQuiet(); card.HideQuiet();
             foreach (Bar b in extras) b.Win.HideQuiet();
             SolarityWidgets.Strip.Leave(pill.Handle);   // out of the strip's layout before the strip may close
             SolarityWidgets.Strip.Close();   // gives the strip's space back when this widget hosted it
@@ -8345,7 +8664,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             uint pid = 0; IntPtr tray = Native.FindWindowW("Shell_TrayWnd", null);
             if (tray != IntPtr.Zero) Native.GetWindowThreadProcessId(tray, out pid);
             string explorerStart = "";
-            try { if (pid != 0) explorerStart = Process.GetProcessById((int)pid).StartTime.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture); } catch { }
+            try { if (pid != 0) using (Process p = Process.GetProcessById((int)pid)) explorerStart = p.StartTime.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture); } catch { }
             return Process.GetCurrentProcess().SessionId.ToString(CultureInfo.InvariantCulture) + "|" + explorerStart;
         }
 
@@ -10160,6 +10479,424 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     && Collector.UnwrapSse("text/event-stream", sseEmpty) == "{\"result\":{\"ok\":true}}"
                     && masked.IndexOf(secret, StringComparison.Ordinal) < 0 && masked.IndexOf("[hidden]", StringComparison.Ordinal) >= 0;
             });
+            check("Text.Cut respects tiny max, Hardware.Part rejects infinity, UptimeHistory rejects negative/fractional rows and Proc.Find ignores empty PATH entries", delegate
+            {
+                bool cutOk = Text.Cut("abcdef", 2, "...").Length <= 2 && Text.Cut("abcdef", 0, "...").Length == 0 && Text.Cut("abcdef", 4, null) == "abcd";
+                bool partOk = Hardware.Part(1, double.PositiveInfinity) == null && Hardware.Part(double.PositiveInfinity, double.PositiveInfinity) == null;
+                UptimeHistory uh = UptimeHistory.Parse("{\"v\":1,\"m\":{\"A\":[[-10,1],[100,1.5],[200.5,2],[300,2]]}}");
+                bool histOk = uh.Rows.ContainsKey("A") && uh.Rows["A"].Count == 1 && uh.Rows["A"][0][0] == 300;
+                string cwdFile = null;
+                try { string[] fs = Directory.GetFiles(Directory.GetCurrentDirectory()); if (fs.Length > 0) cwdFile = Path.GetFileName(fs[0]); } catch { }
+                bool findOk = cwdFile == null || Proc.FindIn(cwdFile, ";;\"\" ;") == null;
+                return cutOk && partOk && histOk && findOk;
+            });
+            check("Windows/Unix probes guard battery/CPU/uptime bounds and DeviceRegister matches optional id, host and seat", delegate
+            {
+                DeviceRegister reg = DeviceRegister.Parse("{\"devices\":[{\"name\":\"BoxOne\",\"id\":\"box-id-1\",\"host\":\"box1.test\",\"kind\":\"PC\"},{\"name\":\"seat-box-2\",\"kind\":\"PC\"}]}");
+                Machine byId = new Machine { Name = "RenamedPC", Id = "box-id-1" };
+                Machine byHost = new Machine { Name = "OtherPC", Host = "box1.test" };
+                Machine bySeat = new Machine { Name = "SeatPC", Seat = "seat-box-2" };
+                bool regOk = reg != null && reg.KindOf(byId) == "PC" && reg.KindOf(byHost) == "PC" && reg.KindOf(bySeat) == "PC";
+                bool probeOk = Probes.WinHardware.IndexOf("BatteryLifePercent -le 1", StringComparison.Ordinal) >= 0
+                    && Probes.WinHardware.IndexOf("[Math]::Max(0, [Math]::Min(100,", StringComparison.Ordinal) >= 0
+                    && Probes.WinWork.IndexOf("[Math]::Max(0, [long]", StringComparison.Ordinal) >= 0
+                    && Probes.Unix.IndexOf("grep -Ev ' (-p|--print) \"?/usage'", StringComparison.Ordinal) >= 0;
+                return regOk && probeOk;
+            });
+            check("J.StringAt, ApplyTablet and Collector.Save guard nulls/malformed rows, and Olympus HTTP requests disallow auto-redirects", delegate
+            {
+                bool strOk = false;
+                try { strOk = J.StringAt(null, 0) == null && J.StringAt("\"hi\"", 0) == "hi"; } catch { strOk = false; }
+                bool tabOk = false;
+                try
+                {
+                    Machine tab = new Machine { Name = "Echo", Kind = "android", Via = "Atlas" };
+                    Collector.ApplyTablet(tab, null);
+                    tabOk = tab.ProbeOk == false && tab.ProbeError.IndexOf("Atlas", StringComparison.Ordinal) >= 0;
+                }
+                catch { tabOk = false; }
+                bool saveOk = false;
+                string tmp = Path.Combine(Path.GetTempPath(), "mw-save-selftest-" + Guid.NewGuid().ToString("N") + ".json");
+                try
+                {
+                    Snapshot snapSave = Sample();
+                    snapSave.Machines[0].Work = new WorkInfo { Ok = true };
+                    snapSave.Machines[0].Work.Containers.Add(null);
+                    snapSave.Machines[0].Work.Containers.Add(new string[] { "only-one" });
+                    snapSave.Machines[0].Work.Containers.Add(new string[] { "runner", "Up 2 hours" });
+                    Collector.Save(snapSave, tmp);
+                    string saved = File.Exists(tmp) ? File.ReadAllText(tmp, Encoding.UTF8) : "";
+                    saveOk = saved.Contains("\"runner\"") && !saved.Contains("\"only-one\"");
+                }
+                catch { saveOk = false; }
+                finally { try { File.Delete(tmp); } catch { } }
+                bool reqOk = false;
+                try
+                {
+                    HttpWebRequest req = Collector.BuildOlympusRequest("https://olympus.example.test/api/mcp", "Bearer omcp_demo");
+                    reqOk = req != null && !req.AllowAutoRedirect && req.Method == "POST";
+                }
+                catch { reqOk = false; }
+                return strOk && tabOk && saveOk && reqOk;
+            });
+            check("ApplyRemote reports cut-off exit-0 probes clearly, ParseProbe/ParseExtras guard nulls and negative pace, and AccountLine decodes JSON safely", delegate
+            {
+                Machine cutM = new Machine { Name = "Iris", Kind = "win" };
+                Collector.ApplyRemote(cutM, new ProcResult { Exit = 0, Out = "@@PROCS 1\n" }, null, null, 10000, false, false);
+                bool cutOk = cutM.ProbeOk == false && cutM.ProbeError == "the probe's answer was cut off";
+                bool nullOk = false;
+                try
+                {
+                    Machine nm = new Machine { Name = "Selene", Kind = "unix" };
+                    Collector.ParseProbe(nm, null, DateTimeOffset.UtcNow);
+                    Collector.ParseExtras(nm, null);
+                    Collector.ParseExtras(nm, "@@PACEJ {\"target\":-5}\n@@LIMJ {\"pct\":-10}\n");
+                    nullOk = nm.ProbeOk == false && !nm.PaceTarget.HasValue && !nm.PacePct.HasValue;
+                }
+                catch { nullOk = false; }
+                bool acctOk = false;
+                try
+                {
+                    string aNull = UsageInfo.AccountLine(null);
+                    string aEsc = UsageInfo.AccountLine("{\"oauthAccount\":{\"emailAddress\":\"demo@example.test\",\"organizationName\":\"R\\u0026D|Org\"}}");
+                    acctOk = aNull == "" && aEsc == "@@UACCT demo@example.test|R&D Org\n";
+                }
+                catch { acctOk = false; }
+                return cutOk && nullOk && acctOk;
+            });
+            check("Bridge guards port/device/UTF-8 framing, MergeRunners skips empty prefixes, and Machine/DetailsForm guard nulls", delegate
+            {
+                Machine mNull = new Machine { Name = null, Id = null, Host = null, Alias = null, RunningJobs = 1, Day = null, DayWarning = null };
+                Machine mWarn = new Machine { Name = "Atlas", Day = new FeedMachine(), DayWarning = null };
+                bool machOk = mNull.JobsNow.Count == 0 && !mNull.InFeed("Atlas") && !mWarn.InFeed(null) && mWarn.JobsText == "unknown";
+                ProcResult b0 = Bridge.Local(0, "echo", 50), bHi = Bridge.Local(70000, "echo", 50);
+                string badDev, utfOut;
+                byte[] utfSent;
+                using (MemoryStream to1 = new MemoryStream()) using (MemoryStream fr1 = new MemoryStream()) { badDev = Bridge.Talk(to1, fr1, "echo\nbad"); if (to1.Length != 0) badDev = "wrote"; }
+                using (MemoryStream to2 = new MemoryStream()) using (MemoryStream fr2 = new MemoryStream(Encoding.ASCII.GetBytes("FAIL0002no")))
+                {
+                    utfOut = Bridge.Talk(to2, fr2, "echo-\u00e9");
+                    utfSent = to2.ToArray();
+                }
+                string hdr = utfSent.Length >= 4 ? Encoding.ASCII.GetString(utfSent, 0, 4) : "";
+                bool bridgeOk = !b0.TimedOut && b0.Out == "" && !bHi.TimedOut && bHi.Out == "" && badDev == ""
+                    && utfOut == "FAIL no" && hdr == Encoding.UTF8.GetByteCount("host:transport:echo-\u00e9").ToString("x4", CultureInfo.InvariantCulture);
+                Machine rEmpty = new Machine { Name = "Atlas", Runners = new string[] { "", null } };
+                Collector.MergeRunners(new List<Machine> { rEmpty }, new object[] { J.Parse("{\"name\":\"some-runner-1\",\"status\":\"online\",\"busy\":true}") });
+                Snapshot sNull = new Snapshot { At = Sample().At, OlympusOk = false, OlympusError = null, ConfigError = null };
+                string cap = DetailsForm.Caption(sNull, false, Sample().At);
+                return machOk && bridgeOk && rEmpty.CiTotal == 0 && cap.IndexOf("no answer", StringComparison.Ordinal) >= 0;
+            });
+            check("locked local plan feed keeps last good feed, live rename keeps cached usage, and FitParts/DayView.Percent guard bounds and nulls", delegate
+            {
+                MachineConfig prevCfg = MachineConfig.Current;
+                string tmp = Path.Combine(Path.GetTempPath(), "mw-plan-lock-" + Guid.NewGuid().ToString("N") + ".json");
+                string missing = Path.Combine(Path.GetTempPath(), "mw-plan-missing-" + Guid.NewGuid().ToString("N") + ".json");
+                try
+                {
+                    File.WriteAllText(tmp, "{\"schema\":1,\"generatedAt\":\"2026-11-22T06:00:00-06:00\",\"machines\":[]}", new UTF8Encoding(false));
+                    string lockedRead = "not-run";
+                    using (new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.None)) lockedRead = Collector.ReadPlan(tmp);
+                    string missingRead = Collector.ReadPlan(missing);
+                    bool planLockOk = lockedRead == null && missingRead == "";
+                    MachineConfig.Current = MachineConfig.Parse("{\"machines\":[{\"name\":\"Atlas\",\"former\":[\"Kronos\"],\"kind\":\"win\",\"ssh\":\"atlas\"}]}");
+                    Dictionary<string, UsageInfo> umap = new Dictionary<string, UsageInfo>();
+                    umap["Kronos"] = new UsageInfo { Session = 42, ReadAt = DateTimeOffset.UtcNow };
+                    Collector.ReindexUsage(umap);
+                    bool usageOk = umap.ContainsKey("Atlas") && !umap.ContainsKey("Kronos") && umap["Atlas"].Session == 42;
+                    bool fitOk = Painter.FitParts(new List<string> { "one" }, 1, delegate { return false; }, 5) == "one";
+                    bool pctOk = DayView.Percent(null) == "";
+                    return planLockOk && usageOk && fitOk && pctOk;
+                }
+                catch { return false; }
+                finally { MachineConfig.Current = prevCfg; try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+            });
+            check("config.json rejects non-list former/runnerSources, self-duplicate former names and dot runner segments; MachineFilter.Disk and DetailsForm.Toggle guard bad inputs", delegate
+            {
+                MachineConfig badFormerType = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\",\"former\":42}]}", null);
+                MachineConfig badSrcType = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\"}],\"runnerSources\":{}}", null);
+                MachineConfig selfFormer = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\",\"former\":[\"atlas\"]}]}", null);
+                MachineConfig dupSelfFormer = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\",\"former\":[\"Old\",\"old\"]}]}", null);
+                MachineConfig dotOrg = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\"}],\"runnerSources\":[\"orgs/..\"]}", null);
+                MachineConfig dotRepo = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\"}],\"runnerSources\":[\"repos/org/..\"]}", null);
+                bool cfgOk = badFormerType.Error.Length > 0 && badSrcType.Error.Length > 0
+                    && selfFormer.Error.Length > 0 && dupSelfFormer.Error.Length > 0
+                    && dotOrg.Error.Length > 0 && dotRepo.Error.Length > 0
+                    && MachineConfig.IsValidAlias("demo-host")
+                    && !MachineConfig.IsValidAlias("-oProxyCommand=calc")
+                    && !MachineConfig.IsValidAlias("a;calc")
+                    && !MachineConfig.IsValidAlias("a & calc")
+                    && !MachineConfig.IsValidAlias("")
+                    && !MachineConfig.IsValidAlias(null);
+                Machine dm = new Machine { Name = "Atlas" };
+                dm.Disks.Add(null);
+                dm.Disks.Add(new double[] { 10 });
+                dm.Disks.Add(new double[] { double.NaN, 100 });
+                dm.Disks.Add(new double[] { -5, 100 });
+                dm.Disks.Add(new double[] { 40, 100 });
+                double? dp = null;
+                bool diskOk = false;
+                try { dp = MachineFilter.Disk(dm); diskOk = dp.HasValue && Math.Abs(dp.Value - 40) < 0.01; } catch { diskOk = false; }
+                bool toggleOk = true;
+                try { using (DetailsForm df = new DetailsForm()) df.Toggle(0); } catch { toggleOk = false; }
+                bool groupRefreshOk = true;
+                try
+                {
+                    Snapshot gs = Sample();
+                    gs.Register = DeviceRegister.Parse("{\"kinds\":[\"PC\",\"tablet\",\"phone\"],\"devices\":[{\"name\":\"Atlas\",\"kind\":\"PC\"},{\"name\":\"Iris\",\"kind\":\"PC\"}]}");
+                    using (AllMachinesForm am = new AllMachinesForm(new Settings())) { am.NoSave = true; am.SetData(gs); am.SetData(gs); groupRefreshOk = am.ShownText().Contains("Atlas"); }
+                }
+                catch { groupRefreshOk = false; }
+                return cfgOk && diskOk && toggleOk && groupRefreshOk;
+            });
+            check("live config rename preserves uptime history and offline alerts, OfflineAlerts guards extreme times and empty due, and ReadShared reads shared-write files", delegate
+            {
+                MachineConfig prevCfg = MachineConfig.Current;
+                string tmp = Path.Combine(Path.GetTempPath(), "mw-readshared-" + Guid.NewGuid().ToString("N") + ".txt");
+                try
+                {
+                    long t0 = 1763800000L;
+                    // Start under old name "Kronos" with history + an already-alerted offline outage.
+                    MachineConfig.Current = MachineConfig.Parse("{\"machines\":[{\"name\":\"Kronos\",\"kind\":\"win\",\"ssh\":\"kronos\"}]}");
+                    UptimeHistory uh = new UptimeHistory(); uh.Path2 = "";
+                    uh.Rows["Kronos"] = new List<long[]> { new long[] { t0 - 1800, 2 }, new long[] { t0 - 1200, 2 }, new long[] { t0 - 600, 2 } };
+                    OfflineAlerts oa = new OfflineAlerts(); oa.Path2 = ""; oa.SeenAt = t0;
+                    oa.OfflineSince["Kronos"] = t0 - 900; oa.Sent.Add("Kronos");
+                    // Live reload config renaming "Kronos" -> "Atlas" with former=["Kronos"].
+                    MachineConfig.Current = MachineConfig.Parse("{\"machines\":[{\"name\":\"Atlas\",\"former\":[\"Kronos\"],\"kind\":\"win\",\"ssh\":\"atlas\"}]}");
+                    List<Machine> ms = MachineConfig.Current.Fresh();
+                    ms[0].ProbeOk = false; ms[0].Level = "red"; ms[0].ProbeError = null;
+                    oa.Observe(ms, t0 + 60);
+                    bool alertKept = oa.Since("Atlas") == t0 - 900 && oa.Due(ms, 10, t0 + 60).Count == 0 && !oa.OfflineSince.ContainsKey("Kronos");
+                    double? tot; uh.Daily("Atlas", t0, TimeSpan.Zero, out tot);
+                    bool histKept = tot.HasValue && tot.Value > 0.99 && uh.Rows.ContainsKey("Atlas") && !uh.Rows.ContainsKey("Kronos");
+                    // OfflineAlerts.Parse rejects huge overflowing timestamps and blank sent entries; Message handles empty due, missing since and null ProbeError.
+                    OfflineAlerts badOa = OfflineAlerts.Parse("{\"offline_since\":{\"Atlas\":1e30,\"Iris\":1763800000},\"sent\":[\"   \"],\"seen_at\":1e30}");
+                    bool parseOk = badOa.OfflineSince.Count == 1 && badOa.OfflineSince.ContainsKey("Iris") && badOa.Sent.Count == 0 && badOa.SeenAt == 0;
+                    string[] emptyMsg = OfflineAlerts.Message(new List<Machine>(), oa, t0);
+                    string[] nullErrMsg = OfflineAlerts.Message(new List<Machine> { new Machine { Name = "NewBox", ProbeError = null } }, oa, t0);
+                    bool msgOk = emptyMsg.Length == 2 && emptyMsg[0] == "" && nullErrMsg[1].IndexOf("for 0 min.", StringComparison.Ordinal) >= 0;
+                    // Log.ReadShared reads a file held open for writing with FileShare.ReadWrite.
+                    File.WriteAllText(tmp, "shared-ok", new UTF8Encoding(true));
+                    string readBack = "";
+                    using (new FileStream(tmp, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) readBack = Log.ReadShared(tmp);
+                    return alertKept && histKept && parseOk && msgOk && readBack == "shared-ok";
+                }
+                catch { return false; }
+                finally
+                {
+                    MachineConfig.Current = prevCfg;
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                }
+            });
+            check("sustained high CPU (>=90% for 5+ min) raises a problem and yellow CPU gauge without alerting on brief spikes, gaps or tablets", delegate
+            {
+                DateTimeOffset t0 = Sample().At;
+                // Round 0: first 95% reading is a brief spike, not sustained yet.
+                Machine r0 = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, Cpu = 95, RunningJobs = 1 };
+                Rules.TrackHighCpu(r0, null, null, t0);
+                Rules.Classify(r0, t0);
+                bool spikeQuiet = r0.HighCpuSince == t0 && !r0.HighCpu && r0.Problems.Count == 0 && !Painter.HasProblem(r0)
+                    && Painter.Meters(r0)[0].Level == "" && r0.Level == "green";
+                // Round 1 (+4 min): still under 5 min, no problem yet.
+                Machine r1 = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, Cpu = 92, RunningJobs = 1 };
+                Rules.TrackHighCpu(r1, r0, t0, t0.AddMinutes(4));
+                Rules.Classify(r1, t0.AddMinutes(4));
+                bool underFiveQuiet = r1.HighCpuSince == t0 && !r1.HighCpu && r1.Problems.Count == 0;
+                // Round 2 (+5 min at 89.6%, which rounds to 90%): sustained problem active, CPU gauge yellow, pill dot on, state stays green.
+                Machine r2 = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, Cpu = 89.6, RunningJobs = 1 };
+                Rules.TrackHighCpu(r2, r1, t0.AddMinutes(4), t0.AddMinutes(5));
+                Rules.Classify(r2, t0.AddMinutes(5));
+                bool sustainedActive = r2.HighCpuSince == t0 && r2.HighCpu && r2.Level == "green" && Painter.HasProblem(r2)
+                    && r2.Problems.Count == 1 && r2.Problems[0] == "CPU is at 90 % for 5 min"
+                    && Painter.Meters(r2)[0].Level == "yellow";
+                // After a sleep gap (> 15 min), timer resets instead of falsely alerting across the gap.
+                Machine rGap = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, Cpu = 96, RunningJobs = 1 };
+                Rules.TrackHighCpu(rGap, r2, t0.AddMinutes(5), t0.AddMinutes(25));
+                Rules.Classify(rGap, t0.AddMinutes(25));
+                bool gapResets = rGap.HighCpuSince == t0.AddMinutes(25) && !rGap.HighCpu && rGap.Problems.Count == 0;
+                // Normal CPU reading clears HighCpuSince and problem.
+                Machine rCool = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, Cpu = 45, RunningJobs = 1 };
+                Rules.TrackHighCpu(rCool, r2, t0.AddMinutes(5), t0.AddMinutes(6));
+                Rules.Classify(rCool, t0.AddMinutes(6));
+                bool coolResets = !rCool.HighCpuSince.HasValue && !rCool.HighCpu && rCool.Problems.Count == 0 && Painter.Meters(rCool)[0].Level == "";
+                // Offline round or Android tablet resets/ignores CPU problem.
+                Machine rOff = new Machine { Name = "Selene", Code = "SE", Kind = "unix", ProbeOk = false, ProbeError = "ssh failed", Cpu = 99 };
+                Rules.TrackHighCpu(rOff, r2, t0.AddMinutes(5), t0.AddMinutes(6));
+                Rules.Classify(rOff, t0.AddMinutes(6));
+                Machine tab = new Machine { Name = "Echo", Code = "EC", Kind = "android", Via = "Atlas", ProbeOk = true, Cpu = 99 };
+                Rules.TrackHighCpu(tab, r2, t0.AddMinutes(5), t0.AddMinutes(6));
+                Rules.Classify(tab, t0.AddMinutes(6));
+                return spikeQuiet && underFiveQuiet && sustainedActive && gapResets && coolResets
+                    && !rOff.HighCpuSince.HasValue && !rOff.HighCpu && !tab.HighCpuSince.HasValue && !tab.HighCpu && tab.Problems.Count == 0;
+            });
+            check("running job 2+ hours past ETA raises a problem while <2h late, finished, no-ETA and stale-feed jobs do not", delegate
+            {
+                DateTimeOffset tNow = Sample().At;
+                Machine m = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true };
+                m.Day = new FeedMachine
+                {
+                    Jobs = new List<FeedJob>
+                    {
+                        new FeedJob { Title = "Slightly late job", State = "failed", Note = FeedJob.LateRunning, Eta = tNow.AddMinutes(-119) },
+                        new FeedJob { Title = "Stuck migration", State = "failed", Note = FeedJob.LateRunning, Eta = tNow.AddMinutes(-120) },
+                        new FeedJob { Title = "Long running build", State = "running", Eta = tNow.AddMinutes(-210) },
+                        new FeedJob { Title = "Days overdue", State = "running", Eta = tNow.AddHours(-50) },
+                        new FeedJob { Title = "No ETA job", State = "running", Eta = null },
+                        new FeedJob { Title = "Finished late", State = "failed", End = tNow.AddHours(-1), Eta = tNow.AddHours(-5), Note = "passed late" },
+                        new FeedJob { Title = "Waiting job", State = "waiting", Eta = tNow.AddHours(-5) }
+                    }
+                };
+                m.RunningJobs = m.Day.Now.Count;
+                Rules.Classify(m, tNow);
+                bool activeOk = m.Level == "green" && Painter.HasProblem(m) && m.Problems.Count == 3
+                    && m.Problems.Contains("Job \"Stuck migration\" is 2 h past ETA")
+                    && m.Problems.Contains("Job \"Long running build\" is 3 h past ETA")
+                    && m.Problems.Contains("Job \"Days overdue\" is 2 d past ETA");
+                // Stale feed (RunningJobs == null) must not raise overdue job problems.
+                Machine stale = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, Day = m.Day, DayWarning = "plan data is 20 min old", RunningJobs = null };
+                Rules.Classify(stale, tNow);
+                // Existing sample feed's 15-min-late job stays problem-free.
+                Snapshot samp = Sample();
+                bool sampleClean = samp.Machines[0].Problems.Count == 0;
+                return activeOk && stale.Problems.Count == 0 && sampleClean;
+            });
+            check("Scores, Prompts and SessionInfo guard non-finite/extreme score parts, null errors, spaced meta/sidechain lines and empty plan steps", delegate
+            {
+                // Negative weights and extreme points must not corrupt measured totals or overflow Lost into int.MinValue.
+                Dictionary<string, DayScore> sc = Scores.Parse("{\"machines\":[{\"id\":\"atlas\",\"score\":72,\"parts\":[{\"key\":\"a\",\"label\":\"A\",\"weight\":-50,\"share\":0.5},{\"key\":\"b\",\"label\":\"B\",\"weight\":50,\"share\":0.5,\"points\":-1e20}]}]}");
+                bool scoreOk = sc != null && sc.ContainsKey("atlas") && sc["atlas"].Parts.Count == 2
+                    && sc["atlas"].Parts[0].Weight == 0 && !sc["atlas"].Parts[0].Lost.HasValue
+                    && sc["atlas"].Parts[1].Lost == 100;
+                // Scores.Apply with null why must not throw.
+                bool applyOk = true;
+                try
+                {
+                    List<Machine> ms = new List<Machine> { new Machine { Name = "Atlas" } };
+                    Scores.Apply(ms, true, null, null, null, DateTimeOffset.UtcNow);
+                    Scores.Apply(ms, true, sc, DateTimeOffset.UtcNow.AddMinutes(-30), null, DateTimeOffset.UtcNow);
+                    applyOk = ms[0].Score != null && ms[0].Score.Note.StartsWith("last read ", StringComparison.Ordinal);
+                }
+                catch { applyOk = false; }
+                // Prompts.Of must skip spaced "isMeta": true / "isSidechain": true; Prompts.Mask(null) must not throw.
+                bool promptOk = Prompts.Of("{\"type\":\"user\", \"isMeta\": true, \"message\":{\"content\":\"injected\"}}") == null
+                    && Prompts.Of("{\"type\":\"user\", \"isSidechain\": true, \"message\":{\"content\":\"subagent\"}}") == null;
+                try { promptOk = promptOk && Prompts.Mask(null) == ""; } catch { promptOk = false; }
+                // SessionInfo.From must not produce NaN age, dangling "next: ", or NRE on null file.
+                SessionParser sp = new SessionParser();
+                sp.Plan.Apply("TodoWrite", J.Parse("{\"todos\":[{\"content\":\"\",\"status\":\"in_progress\"}]}"));
+                bool sessOk = false;
+                try
+                {
+                    SessionInfo si = SessionInfo.From(sp, null, double.NaN, 0);
+                    sessOk = !double.IsNaN(si.AgeMinutes) && si.AgeMinutes == 0 && si.Step == "" && si.Project == "";
+                }
+                catch { sessOk = false; }
+                return scoreOk && applyOk && promptOk && sessOk;
+            });
+            check("DayView avoids 24h int overflow and null crashes, MachineFilter handles nulls, and WinUsage guards missing .claude.json", delegate
+            {
+                FeedMachine big = new FeedMachine { DaySucceeded = int.MaxValue, DayFailed = 1 };
+                string[] ld = DayView.LastDay(big);
+                FeedMachine neg = new FeedMachine { DaySucceeded = -1, DayFailed = 5 };
+                string[] lNeg = DayView.LastDay(neg);
+                string acct = DayView.AccountText(new Machine { Name = "Atlas", Day = null }, new FeedAccount { Name = "A", Active = true });
+                string resNull = DayView.Result(new FeedJob { State = "failed", Note = null });
+                string rcNull = DayView.ResetClock(null);
+                List<Machine> fNull = MachineFilter.Apply(null, "atlas", "", "", "");
+                Machine mBad = new Machine { Name = "Atlas", HbBadge = null, Problems = null, CiBusyNames = null };
+                List<Machine> fOne = MachineFilter.Apply(new List<Machine> { null, mBad }, "atlas", "", "", "");
+                string[] cells = MachineFilter.Cells(mBad, Sample().At);
+                return ld[0].IndexOf("2147483648", StringComparison.Ordinal) >= 0 && ld[0].IndexOf("99%", StringComparison.Ordinal) >= 0
+                    && lNeg[0] == "unknown" && acct == "A · active" && resNull == "failed: reason unknown" && rcNull == ""
+                    && fNull.Count == 0 && fOne.Count == 1 && cells.Length == 9
+                    && Probes.WinUsage.IndexOf("Test-Path -LiteralPath", StringComparison.Ordinal) >= 0
+                    && Probes.UnixUsage.IndexOf("tr -d '\\r\\n'", StringComparison.Ordinal) >= 0;
+            });
+            check("Painter.Summary handles RunningJobs > 0 with empty JobsNow and CardRows/WrapText guard null strings", delegate
+            {
+                Machine m = new Machine { Name = "Atlas", State = null, Os = null, Seat = null, HbBadge = null, DockerState = null, Hb = true, RunningJobs = 2, Day = new FeedMachine(), Level = "green" };
+                Row sum = Painter.Summary(m);
+                Snapshot sn = new Snapshot { At = Sample().At, OlympusOk = false, OlympusError = null, ConfigError = null };
+                sn.Machines.Add(m);
+                List<Row> rows = Painter.CardRows(sn, 5, false, -1, false, sn.At);
+                string gh = Painter.GhLine(m);
+                string wrapped;
+                using (Bitmap b = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(b)) using (Font f = new Font("Segoe UI", 12f, FontStyle.Regular, GraphicsUnit.Pixel))
+                    wrapped = Painter.WrapText(g, null, f, 100);
+                return sum != null && rows.Count > 0 && gh.IndexOf("gh:", StringComparison.Ordinal) == 0 && wrapped == "";
+            });
+            check("PillKey changes when a machine is renamed, guards empty Level, and menu text escapes ampersands", delegate
+            {
+                List<Machine> a = new List<Machine> { new Machine { Name = "Atlas", Level = "green" } };
+                List<Machine> b = new List<Machine> { new Machine { Name = "Nova", Level = "green" } };
+                bool renamed = Painter.PillKey(a) != Painter.PillKey(b);
+                bool emptyOk = false;
+                try { string k = Painter.PillKey(new List<Machine> { new Machine { Name = "Atlas", Level = "" } }); emptyOk = k.Length > 0; } catch { emptyOk = false; }
+                return renamed && emptyOk
+                    && Widget.EscapeMenuText("Open a terminal on R&D") == "Open a terminal on R&&D"
+                    && Widget.EscapeMenuText(null) == "";
+            });
+            check("Rules, UsageInfo, Prompts, HangGuard, Log and extras probes guard malformed inputs, nulls and clock jumps", delegate
+            {
+                DateTimeOffset tNow = Sample().At;
+                Machine bad = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, MemUsed = double.NaN, MemTotal = 100, OnAc = false, Battery = double.NegativeInfinity };
+                bad.Disks.Add(null);
+                bad.Disks.Add(new double[] { 95 });
+                bad.Disks.Add(new double[] { double.NaN, 100 });
+                bad.Disks.Add(new double[] { 95, double.PositiveInfinity });
+                bool rulesSafe = false;
+                try
+                {
+                    Rules.Classify(bad, tNow);
+                    Machine macBad = new Machine { Name = "Selene", Kind = "unix", Os = "macOS", MacMemFree = double.NaN };
+                    Machine macOob = new Machine { Name = "Selene", Kind = "unix", Os = "macOS", MacMemFree = 150 };
+                    Machine nullDisks = new Machine { Name = "Iris", Kind = "local", Os = "Windows 11", Disks = null };
+                    Rules.Classify(nullDisks, tNow);
+                    rulesSafe = bad.Problems.Count == 0 && !Rules.MemPercent(bad).HasValue && !Rules.MemPercent(macBad).HasValue && !Rules.MemPercent(macOob).HasValue;
+                }
+                catch { }
+                bool nullSafe = false;
+                try
+                {
+                    UsageInfo un = new UsageInfo { Session = 10, Account = null, Org = null, Error = null, ReadAt = tNow };
+                    nullSafe = un.Who == "" && un.Stale(tNow) == "" && Prompts.Of(null) == null && !HangGuard.TakeOver(null, null);
+                }
+                catch { }
+                bool probesSafe = Probes.Unix.IndexOf("| head -n 1)", StringComparison.Ordinal) >= 0
+                    && Probes.Unix.IndexOf("tr -d '\\r\\n'", StringComparison.Ordinal) >= 0
+                    && Probes.WinExtras.IndexOf("try { '@@POOL '", StringComparison.Ordinal) >= 0
+                    && Probes.WinExtras.IndexOf("try { $t[$n]", StringComparison.Ordinal) >= 0;
+                bool hangMono = Math.Abs(HangGuard.ElapsedSeconds(100, 100 + Stopwatch.Frequency * 5) - 5.0) < 0.01
+                    && HangGuard.ElapsedSeconds(500, 100) == 0;
+                bool logClean = Log.CleanLine("a\r\nb\nc") == "a b c" && Log.CleanLine(null) == "";
+                string binPath = Path.Combine(Path.GetTempPath(), "mw-bin-test-" + Guid.NewGuid().ToString("N") + ".dat");
+                bool binOk = false;
+                try
+                {
+                    Log.WriteAtomicBytes(binPath, new byte[] { 1, 2, 3 });
+                    Log.WriteAtomicBytes(binPath, new byte[] { 4, 5, 6, 7 });
+                    byte[] got = File.ReadAllBytes(binPath);
+                    binOk = got.Length == 4 && got[0] == 4 && got[3] == 7;
+                }
+                catch { }
+                finally { try { if (File.Exists(binPath)) File.Delete(binPath); } catch { } }
+                return rulesSafe && nullSafe && probesSafe && hangMono && logClean && binOk;
+            });
+            check("Toast allows only http/https launch URLs, StartupTask rejects non-Task XML, Settings.Parse handles null, and unknown CLI args are refused", delegate
+            {
+                string badToast = Toast.Xml("A", "B", "file:///C:/Windows/System32/cmd.exe");
+                string msdtToast = Toast.Xml("A", "B", "ms-msdt:foo");
+                string goodToast = Toast.Xml("A", "B", "https://example.com/a");
+                bool toastOk = !badToast.Contains("launch=") && !msdtToast.Contains("launch=") && goodToast.Contains("launch=\"https://example.com/a\"");
+                bool taskOk = StartupTask.FromXml("<Error><Settings><Enabled>true</Enabled></Settings></Error>") == StartupTask.State.Missing
+                    && StartupTask.FromXml("<Task><Settings><Enabled>true</Enabled></Settings></Task>") == StartupTask.State.On;
+                bool setOk = false;
+                try { setOk = Settings.Parse(null).IntervalSec == 60; } catch { }
+                bool cliOk = Program.IsWidgetStartArgs(new string[0]) && Program.IsWidgetStartArgs(new string[] { "--replace" })
+                    && !Program.IsWidgetStartArgs(new string[] { "--unknown" }) && !Program.IsWidgetStartArgs(new string[] { "--replace", "extra" });
+                return toastOk && taskOk && setOk && cliOk;
+            });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
             return fail == 0 ? 0 : 1;
@@ -10960,7 +11697,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 // The day scores' read token from standard input, saved with DPAPI; the widget picks it up within 5 min.
                 // A second argument saves to that file instead (the tests, so they never touch the real token).
-                try { int rc = Scores.SaveToken(Console.In.ReadToEnd(), args.Length == 2 ? args[1] : Scores.TokenPath); Log.Write(rc == 0 ? "score token saved or removed" : "score token refused (bad shape)"); return rc; }
+                try
+                {
+                    int rc = Scores.SaveToken(Console.In.ReadToEnd(), args.Length == 2 ? args[1] : Scores.TokenPath);
+                    if (args.Length == 1) Log.Write(rc == 0 ? "score token saved or removed" : "score token refused (bad shape)");
+                    return rc;
+                }
                 catch (Exception e) { Console.WriteLine("\u274C could not save the token: " + e.Message); return 1; }
             }
             if (args.Length == 2 && args[0] == "--selftest")
@@ -10984,6 +11726,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 File.AppendAllText(args[1], "reachability " + result + "\nplan feed " + plan + "\nhardware " + hardware + "\nbridge " + bridge + "\n");
                 return result == "passed" && plan == "passed" && hardware == "passed" && bridge == "passed" ? 0 : 1;
             }
+            if (!IsWidgetStartArgs(args))
+            {
+                try { Console.Error.WriteLine("Unknown arguments: " + string.Join(" ", args)); } catch { }
+                return 2;
+            }
 
             try
             {
@@ -11002,12 +11749,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { try { Native.SetProcessDPIAware(); } catch { } }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(Path.Combine(Log.Dir, "running.txt"), "running " + DateTime.Now.ToString("o") + "\n"); } catch { }
+                try { Log.WriteAtomic(Path.Combine(Log.Dir, "running.txt"), "running " + DateTime.Now.ToString("o", CultureInfo.InvariantCulture) + "\n"); } catch { }
                 Log.Write("started (pid " + Process.GetCurrentProcess().Id + (args.Length == 1 && args[0] == "--replace" ? ", replacing a hung copy" : "") + ")");
                 HangGuard.Start(Log.Write);
                 Application.Run(new Widget());
             }
             return 0;
         }
+
+        internal static bool IsWidgetStartArgs(string[] args) { return args == null || args.Length == 0 || (args.Length == 1 && args[0] == "--replace"); }
     }
 }

@@ -50,16 +50,22 @@ function ConvertTo-ZipReadme([string]$Text, [string]$Version) {
     # The zip has no docs\ folder: point the README's relative links and images at this release on GitHub.
     $repo = 'Solarity-AI/hephaestus-machine-fleet-status-widget'
     $isLocal = { param($u) $u -and $u -notmatch '^(?:[a-z][a-z0-9+.-]*:|#|/)' }
+    $rewrite = { param($u, [bool]$forceRaw)
+        $u = $u -replace '^\./', ''
+        $hash = ''; $hi = $u.IndexOf('#'); if ($hi -ge 0) { $hash = $u.Substring($hi); $u = $u.Substring(0, $hi) }
+        $raw = ($forceRaw -or ($u -replace '\?.*$', '') -match '\.(png|jpe?g|gif|svg|webp)$') -and $u -notmatch '[?&]raw='
+        $sep = $(if ($u.IndexOf('?') -ge 0) { '&' } else { '?' })
+        $suffix = $(if ($raw) { "${sep}raw=true" } else { '' })
+        return "https://github.com/$repo/blob/v$Version/$u$suffix$hash"
+    }
     $Text = [regex]::Replace($Text, '(src|href)="([^"]+)"', { param($m)
         $u = $m.Groups[2].Value
         if (-not (& $isLocal $u)) { return $m.Value }
-        $suffix = $(if ($m.Groups[1].Value -eq 'src' -or $u -match '\.(png|jpe?g|gif|svg|webp)$') { '?raw=true' } else { '' })
-        return '{0}="https://github.com/{1}/blob/v{2}/{3}{4}"' -f $m.Groups[1].Value, $repo, $Version, $u, $suffix })
+        return '{0}="{1}"' -f $m.Groups[1].Value, (& $rewrite $u ($m.Groups[1].Value -eq 'src')) })
     $Text = [regex]::Replace($Text, '\]\(([^)\s]+)\)', { param($m)
         $u = $m.Groups[1].Value
         if (-not (& $isLocal $u)) { return $m.Value }
-        $suffix = $(if ($u -match '\.(png|jpe?g|gif|svg|webp)$') { '?raw=true' } else { '' })
-        return '](' + "https://github.com/$repo/blob/v$Version/" + $u + $suffix + ')' })
+        return '](' + (& $rewrite $u $false) + ')' })
     return $Text
 }
 

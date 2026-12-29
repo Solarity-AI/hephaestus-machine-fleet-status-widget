@@ -53,9 +53,14 @@ if (-not $TaskLog -and (Test-AppDataRedirected)) {
 # Stop a running copy so the exe can be replaced; a reinstall also ends "Close until the next sign-in".
 # Wait until it has exited: Windows keeps the exe locked for a moment after the kill.
 function Stop-Widget {
-    # Its running probes (ssh.exe, gh.exe, claude.exe) do not end with it: note them first, stop them after.
-    $kids = @(foreach ($w in @(Get-Process MachinesWidget -ErrorAction SilentlyContinue)) {
+    # Its running probes (ssh.exe, gh.exe, claude.exe) and their grandchildren do not end with it: stop each widget
+    # process tree first, then fall back to Stop-Process on any remaining widget or direct child processes.
+    $procs = @(Get-Process MachinesWidget -ErrorAction SilentlyContinue)
+    $kids = @(foreach ($w in $procs) {
         Get-CimInstance Win32_Process -Filter "ParentProcessId=$($w.Id)" -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessId } })
+    foreach ($w in $procs) {
+        try { & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $w.Id /T /F 2>$null | Out-Null } catch { }
+    }
     Get-Process MachinesWidget -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     foreach ($k in $kids) { Stop-Process -Id $k -Force -ErrorAction SilentlyContinue }
     # Ending can take several seconds; the exe stays locked until it has.
@@ -108,20 +113,23 @@ $updater = Join-Path $PSScriptRoot 'widget-release-update.ps1'
 if (Test-Path -LiteralPath $updater) { Copy-Item $updater (Join-Path $dir 'widget-release-update.ps1') -Force }
 
 $task = 'Machines Widget'
-$user = "$env:USERDOMAIN\$env:USERNAME"
-$logon = New-ScheduledTaskTrigger -AtLogOn -User $user
-$every = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
-$logon.Repetition = $every.Repetition
-$action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $dir
-$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-# Priority 4 = normal (the default, 7, is below normal: under full CPU load the probes then wait seconds to start).
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
-  -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4
-Register-ScheduledTask -TaskName $task -Action $action -Trigger @($logon, $every) -Principal $principal -Settings $settings `
-  -Description 'Taskbar pill: the state of the machines in config.json. Restarts the widget if it is not running.' -Force | Out-Null
-Write-Step 'OK' "Scheduled task '$task' (at sign-in and every 5 minutes)" 'Green'
-
-Start-ScheduledTask -TaskName $task
+try {
+    $user = "$env:USERDOMAIN\$env:USERNAME"
+    $logon = New-ScheduledTaskTrigger -AtLogOn -User $user
+    $every = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
+    $logon.Repetition = $every.Repetition
+    $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $dir
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    # Priority 4 = normal (the default, 7, is below normal: under full CPU load the probes then wait seconds to start).
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+      -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4
+    Register-ScheduledTask -TaskName $task -Action $action -Trigger @($logon, $every) -Principal $principal -Settings $settings `
+      -Description 'Taskbar pill: the state of the machines in config.json. Restarts the widget if it is not running.' -Force | Out-Null
+    Write-Step 'OK' "Scheduled task '$task' (at sign-in and every 5 minutes)" 'Green'
+    Start-ScheduledTask -TaskName $task
+} catch {
+    Undo-Install "Could not register or start scheduled task '$task': $($_.Exception.Message)"
+}
 Start-Sleep -Seconds 2
 # Right after the old copy is stopped, Task Scheduler may still count it as running and ignore the start (IgnoreNew);
 # start the exe itself then (its mutex keeps it to one copy).

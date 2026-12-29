@@ -286,6 +286,18 @@ if (Test-Section 'install') {
     # A failed install names where to look: the rollback prints the log's path before it stops.
     $undo = [regex]::Match($text, '(?s)function Undo-Install.*?\n\}').Value
     Write-Result ($undo -match "widget\.log" -and $undo.IndexOf('widget.log') -lt $undo.IndexOf('throw')) 'a rolled-back install points to widget.log' ''
+    # A build that writes "0 passed, 0 failed" must also fail the gate: at least 1 check must pass.
+    $zeroStub = Join-Path $tmp 'ZeroSelfTest.cmd'
+    Set-Content -LiteralPath $zeroStub -Value "@echo off`r`necho 0 passed, 0 failed>`"%~2`"`r`nexit /b 0" -Encoding ASCII
+    Write-Result ((-not (Invoke-SelfTest $zeroStub $report)) -and (Test-Path -LiteralPath $report)) 'a 0 passed, 0 failed report fails the gate' ''
+    # uninstall.ps1 itself parses and moves out of the widget folder before deleting it.
+    $uErrs = $null; $uText = [IO.File]::ReadAllText((Join-Path $root 'uninstall.ps1'))
+    [void][System.Management.Automation.Language.Parser]::ParseInput($uText, [ref]$null, [ref]$uErrs)
+    Write-Result ($uErrs.Count -eq 0 -and $uText.IndexOf('Set-Location') -gt 0 -and $uText.IndexOf('Set-Location') -lt $uText.IndexOf('Remove-Item -LiteralPath $dir')) 'uninstall.ps1 parses and leaves the widget folder before deleting it' (($uErrs | ForEach-Object { $_.Message }) -join ' | ')
+    # Stop-Widget terminates the whole process tree (not only direct children), and a task registration/start error rolls back.
+    $stopFn = [regex]::Match($text, '(?s)function Stop-Widget.*?\n\}').Value
+    Write-Result ($stopFn -match 'taskkill\.exe.*\/T \/F') 'install.ps1 Stop-Widget terminates the full widget process tree' ''
+    Write-Result ($text -match '(?s)Register-ScheduledTask.*?Start-ScheduledTask.*?catch\s*\{\s*Undo-Install') 'install.ps1 rolls back via Undo-Install if scheduled task registration or start fails' ''
     # The hourly release check is turned on last, after the new version runs, and a failure there never stops it.
     $iOld = $text.IndexOf('Remove-OldExe $exe'); $iRu = $text.IndexOf('Register-ReleaseUpdate -Updater')
     Write-Result ($iOld -gt 0 -and $iRu -gt $iOld -and $text.Substring($iRu) -notmatch 'throw|Undo-Install') 'install.ps1 turns on the release check only after a good install, and never fails on it' "(reported in $iOld, release check $iRu)"
@@ -377,7 +389,7 @@ exit 0
     Write-Result ($iSand -gt 0 -and $iOut -gt $iSand -and $iBuild -gt $iOut -and $iEnd -gt $iRu -and ([regex]::Matches($text, 'Test-AppDataRedirected')).Count -eq 1 -and $text -match 'if \(\$outside -ge 0\) \{ exit \$outside \}' -and $text -match '(?s)if \(\$sandboxed\) \{.*Register-ReleaseUpdate -Updater') 'install.ps1 re-runs itself outside a sandbox before the build, registers the release check there, and installs in the sandbox when that run never starts' "(check $iSand, re-run $iOut, build $iBuild, release check $iRu, exit marker $iEnd)"
     # The uninstaller turns the release check off (its task and folder) before it removes the widget's folder.
     $un = [IO.File]::ReadAllText((Join-Path $root 'uninstall.ps1'))
-    $iUnreg = $un.IndexOf('-Unregister -Widget'); $iTask = $un.IndexOf("'Machines Widget release update'"); $iRm = $un.IndexOf('Remove-Item $dir')
+    $iUnreg = $un.IndexOf('-Unregister -Widget'); $iTask = $un.IndexOf("'Machines Widget release update'"); $iRm = $un.IndexOf('Remove-Item -LiteralPath $dir')
     Write-Result ($iUnreg -gt 0 -and $iTask -gt 0 -and $iRm -gt $iUnreg -and $iRm -gt $iTask) 'uninstall.ps1 removes the release check before the widget folder' "(unregister $iUnreg, task $iTask, remove $iRm)"
     $errs = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($un, [ref]$null, [ref]$errs)
     Write-Result ($errs.Count -eq 0) 'uninstall.ps1 parses' (($errs | ForEach-Object { $_.Message }) -join ' | ')
@@ -470,6 +482,9 @@ if (Test-Section 'package') {
         . ([scriptblock]::Create($pkgFn))
         $zipHtml = ConvertTo-ZipReadme '<a href="docs/what-is-proven.md"><img src="docs/a.png"></a>' '1.11.0'
         Write-Result ($zipHtml -eq '<a href="https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/what-is-proven.md"><img src="https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/a.png?raw=true"></a>') 'ConvertTo-ZipReadme adds ?raw=true to HTML src/images only, never doc href links' "(got '$zipHtml')"
+        $zipFrag = ConvertTo-ZipReadme '[Guide](./docs/PRODUCT.md#top) ![](docs/shot.png#gh-dark-mode-only) <img src="./docs/b.png#gh-light-mode-only">' '1.11.0'
+        $wantFrag = '[Guide](https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/PRODUCT.md#top) ![](https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/shot.png?raw=true#gh-dark-mode-only) <img src="https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/b.png?raw=true#gh-light-mode-only">'
+        Write-Result ($zipFrag -eq $wantFrag) 'ConvertTo-ZipReadme strips ./ and puts ?raw=true before #fragments on images' "(got '$zipFrag')"
         # The real updater, on the unzipped release as the hourly run sees it: -Register (as install.ps1 runs it)
         # records the widget's version, which must be Program.Version (the release tag), and -Unregister removes it.
         # No Task Scheduler change and no network: SOLARITY_WIDGET_UPDATE_NO_TASK and a scratch home.

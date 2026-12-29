@@ -24,7 +24,8 @@ foreach ($k in $kids) { if ($k -ne $PID) { Stop-Process -Id $k -Force -ErrorActi
 $deadline = (Get-Date).AddSeconds(30)
 while ((Get-Process MachinesWidget -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
 Start-Sleep -Milliseconds 300
-Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+try { Set-Location -LiteralPath $env:USERPROFILE } catch { }
+Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
-if ((Get-Process MachinesWidget -ErrorAction SilentlyContinue) -or (Test-Path $dir)) { Write-Host 'X The widget is still running or its folder is in use; run this again.' -ForegroundColor Red; exit 1 }
+if ((Get-Process MachinesWidget -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $dir)) { Write-Host 'X The widget is still running or its folder is in use; run this again.' -ForegroundColor Red; exit 1 }
 Write-Host 'OK Removed the Machines widget.' -ForegroundColor Green
