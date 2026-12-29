@@ -13,7 +13,7 @@ function Invoke-SelfTest([string]$Exe, [string]$Report, [int]$TimeoutSec = 120) 
     Remove-Item -LiteralPath $Report -Force -ErrorAction SilentlyContinue
     try {
         $p = Start-Process -FilePath $Exe -ArgumentList @('--selftest', "`"$Report`"") -PassThru -WindowStyle Hidden
-        if (-not $p.WaitForExit($TimeoutSec * 1000)) { try { $p.Kill() } catch { }; return $false }
+        if (-not $p.WaitForExit($TimeoutSec * 1000)) { try { & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $p.Id /T /F 2>$null | Out-Null } catch { }; try { $p.Kill() } catch { }; return $false }
         if ($p.ExitCode -ne 0) { return $false }
     } catch { return $false }
     if (-not (Test-Path -LiteralPath $Report)) { return $false }
