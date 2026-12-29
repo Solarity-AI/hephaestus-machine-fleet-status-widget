@@ -90,6 +90,9 @@ namespace MachinesWidget
         [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageNameW(IntPtr h, int flags, StringBuilder sb, ref int size);
         [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr CreateJobObjectW(IntPtr attr, string name);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool TerminateJobObject(IntPtr job, uint exitCode);
 
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, GW_HWNDPREV = 3;
@@ -1924,37 +1927,112 @@ namespace MachinesWidget
             // Process.Start takes one lock for the whole process, so one slow start holds up every probe: note it.
             if (started.Elapsed.TotalSeconds > 2)
                 lock (slowStarts) slowStarts.Add(Path.GetFileName(exe) + " " + started.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s");
-            using (p)
+            IntPtr job = TrackTree(p);
+            try
             {
-                // Pipes are read and written on their own threads, never the thread pool: blocking pipe reads there
-                // starve the pool (8 threads on the owner's PC), so later probes start late, fill their pipes and time out.
-                string outText = null, errText = null;
-                Process pp = p;
-                Thread to = Background(delegate { try { outText = talk == null ? pp.StandardOutput.ReadToEnd() : talk(pp.StandardInput.BaseStream, pp.StandardOutput.BaseStream); } catch { } });
-                Thread te = Background(delegate { try { errText = pp.StandardError.ReadToEnd(); } catch { } });
-                Background(delegate
+                using (p)
                 {
-                    try
+                    // Pipes are read and written on their own threads, never the thread pool: blocking pipe reads there
+                    // starve the pool (8 threads on the owner's PC), so later probes start late, fill their pipes and time out.
+                    string outText = null, errText = null;
+                    Process pp = p;
+                    Thread to = Background(delegate { try { outText = talk == null ? pp.StandardOutput.ReadToEnd() : talk(pp.StandardInput.BaseStream, pp.StandardOutput.BaseStream); } catch { } });
+                    Thread te = Background(delegate { try { errText = pp.StandardError.ReadToEnd(); } catch { } });
+                    Background(delegate
                     {
-                        // Raw ASCII bytes, no byte order mark, so sh and PowerShell read the script as written.
-                        if (talk != null) to.Join();   // the input ends with the talk
-                        if (stdin != null) { byte[] b = Encoding.UTF8.GetBytes(stdin); pp.StandardInput.BaseStream.Write(b, 0, b.Length); pp.StandardInput.BaseStream.Flush(); }
-                        pp.StandardInput.Close();
+                        try
+                        {
+                            // Raw ASCII bytes, no byte order mark, so sh and PowerShell read the script as written.
+                            if (talk != null) to.Join();   // the input ends with the talk
+                            if (stdin != null) { byte[] b = Encoding.UTF8.GetBytes(stdin); pp.StandardInput.BaseStream.Write(b, 0, b.Length); pp.StandardInput.BaseStream.Flush(); }
+                            pp.StandardInput.Close();
+                        }
+                        catch { }
+                    });
+                    if (!p.WaitForExit(timeoutMs))
+                    {
+                        r.TimedOut = true;
+                        KillTree(p, job);
+                        try { p.WaitForExit(2000); } catch { }
                     }
-                    catch { }
-                });
-                if (!p.WaitForExit(timeoutMs))
-                {
-                    r.TimedOut = true;
-                    try { p.Kill(); } catch { }
-                    try { p.WaitForExit(2000); } catch { }
+                    // A child process that inherited the pipes can keep them open after the exit: wait 3 s at most.
+                    if (to.Join(3000)) r.Out = outText ?? "";
+                    if (te.Join(1000)) r.Err = errText ?? "";
+                    try { if (!r.TimedOut) r.Exit = p.ExitCode; } catch { }
                 }
-                // A child process that inherited the pipes can keep them open after the exit: wait 3 s at most.
-                if (to.Join(3000)) r.Out = outText ?? "";
-                if (te.Join(1000)) r.Err = errText ?? "";
-                try { if (!r.TimedOut) r.Exit = p.ExitCode; } catch { }
             }
+            finally { ReleaseTree(job); }
             return r;
+        }
+
+        // Attaches a Windows job object to p so every descendant it spawns (even one whose parent exits early) can be
+        // terminated together if p times out. Returns IntPtr.Zero when unsupported or unavailable; KillTree then falls
+        // back to taskkill /T /F (Windows) or recursive child kill (Unix) and p.Kill().
+        internal static IntPtr TrackTree(Process p)
+        {
+            if (p == null || Environment.OSVersion.Platform == PlatformID.Unix) return IntPtr.Zero;
+            IntPtr job = IntPtr.Zero;
+            try
+            {
+                job = Native.CreateJobObjectW(IntPtr.Zero, null);
+                if (job == IntPtr.Zero) return IntPtr.Zero;
+                if (!Native.AssignProcessToJobObject(job, p.Handle)) { Native.CloseHandle(job); return IntPtr.Zero; }
+                return job;
+            }
+            catch { if (job != IntPtr.Zero) try { Native.CloseHandle(job); } catch { } return IntPtr.Zero; }
+        }
+
+        internal static void ReleaseTree(IntPtr job)
+        {
+            if (job != IntPtr.Zero) try { Native.CloseHandle(job); } catch { }
+        }
+
+        // Terminates p and every descendant it spawned. Runs taskkill /T /F first while p's PID is still visible in the
+        // process table (catching any child spawned before job assignment), then TerminateJobObject (catching any
+        // grandchild whose intermediate parent already exited), then p.Kill() as a final fallback.
+        internal static void KillTree(Process p, IntPtr job)
+        {
+            if (p != null)
+            {
+                int pid = 0;
+                try { pid = p.Id; } catch { }
+                if (pid > 0)
+                {
+                    if (Environment.OSVersion.Platform == PlatformID.Unix) KillUnixChildren(pid);
+                    else
+                    {
+                        try
+                        {
+                            string tk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "taskkill.exe");
+                            ProcessStartInfo ki = new ProcessStartInfo(File.Exists(tk) ? tk : "taskkill.exe", "/PID " + pid.ToString(CultureInfo.InvariantCulture) + " /T /F");
+                            ki.UseShellExecute = false; ki.CreateNoWindow = true; ki.WindowStyle = ProcessWindowStyle.Hidden;
+                            ki.RedirectStandardOutput = true; ki.RedirectStandardError = true;
+                            using (Process kp = Process.Start(ki))
+                                if (kp != null)
+                                {
+                                    Process kpp = kp;
+                                    Background(delegate { try { kpp.StandardOutput.ReadToEnd(); } catch { } });
+                                    Background(delegate { try { kpp.StandardError.ReadToEnd(); } catch { } });
+                                    if (!kp.WaitForExit(5000)) try { kp.Kill(); } catch { }
+                                }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            if (job != IntPtr.Zero) try { Native.TerminateJobObject(job, 1); } catch { }
+            if (p != null) try { if (!p.HasExited) p.Kill(); } catch { }
+        }
+
+        static void KillUnixChildren(int pid)
+        {
+            try
+            {
+                ProcessStartInfo ki = new ProcessStartInfo("/bin/sh", "-c \"k(){ for c in $(ps -o pid= --ppid $1 2>/dev/null); do k $c; kill -9 $c 2>/dev/null; done; }; k " + pid.ToString(CultureInfo.InvariantCulture) + "\"");
+                ki.UseShellExecute = false; ki.CreateNoWindow = true;
+                using (Process kp = Process.Start(ki)) if (kp != null && !kp.WaitForExit(3000)) try { kp.Kill(); } catch { }
+            }
+            catch { }
         }
 
         static readonly List<string> slowStarts = new List<string>();
@@ -6085,8 +6163,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 psi.CreateNoWindow = true; psi.UseShellExecute = false; psi.WindowStyle = ProcessWindowStyle.Hidden;
                 using (Process p = Process.Start(psi))
                 {
-                    if (!p.WaitForExit(30000)) { try { p.Kill(); } catch { } return false; }
-                    return p.ExitCode == 0;
+                    IntPtr job = Proc.TrackTree(p);
+                    try
+                    {
+                        if (!p.WaitForExit(30000)) { Proc.KillTree(p, job); try { p.WaitForExit(2000); } catch { } return false; }
+                        return p.ExitCode == 0;
+                    }
+                    finally { Proc.ReleaseTree(job); }
                 }
             }
             catch (Exception e) { Log.Write("alert failed: " + e.Message); return false; }
@@ -6121,15 +6204,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             exit = -1;
             try
             {
-                ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe"), args);
-                psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
-                using (Process p = Process.Start(psi))
-                {
-                    string o = p.StandardOutput.ReadToEnd();
-                    p.StandardError.ReadToEnd();
-                    if (!p.WaitForExit(10000)) { try { p.Kill(); } catch { } return ""; }
-                    exit = p.ExitCode; return o;
-                }
+                ProcResult r = Proc.Run(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe"), args, null, 10000);
+                if (r.TimedOut || r.Failed) return "";
+                exit = r.Exit; return r.Out;
             }
             catch { return ""; }
         }
@@ -9855,6 +9932,47 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Widget.MenuHandlers mhOn = new Widget.MenuHandlers { NowLocal = eve, SnoozeUntil = uEve - 3599 };
                 Widget.MenuHandlers mhOff = new Widget.MenuHandlers { NowLocal = eve, SnoozeUntil = uEve - 3601 };
                 return end1h == "today 03:30" && gapOk && oobOk && mhOn.Snoozed && !mhOff.Snoozed;
+            });
+            check("timed-out check kills the whole process tree, leaving no child process running", delegate
+            {
+                string pidFile = Path.Combine(Path.GetTempPath(), "mw-tree-pid-" + Guid.NewGuid().ToString("N") + ".txt");
+                int childPid = 0;
+                try
+                {
+                    ProcResult tr;
+                    if (Environment.OSVersion.Platform == PlatformID.Unix)
+                    {
+                        tr = Proc.Run("/bin/sh", "-c \"sleep 60 & echo $! > '" + pidFile + "'; wait\"", null, 800);
+                    }
+                    else
+                    {
+                        string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell\\v1.0\\powershell.exe");
+                        string ping = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "ping.exe");
+                        string script = "$psi = New-Object Diagnostics.ProcessStartInfo '" + ping.Replace("'", "''") + "', '-n 60 127.0.0.1'; "
+                            + "$psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; "
+                            + "$c = [Diagnostics.Process]::Start($psi); "
+                            + "[IO.File]::WriteAllText('" + pidFile.Replace("'", "''") + "', [string]$c.Id); Start-Sleep -Seconds 60";
+                        string enc = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+                        tr = Proc.Run(ps, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + enc, null, 5000);
+                    }
+                    if (!tr.TimedOut || !File.Exists(pidFile)) return false;
+                    if (!int.TryParse(File.ReadAllText(pidFile, Encoding.UTF8).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out childPid) || childPid <= 0) return false;
+                    Stopwatch sw = Stopwatch.StartNew();
+                    bool alive = true;
+                    while (sw.ElapsedMilliseconds < 2000)
+                    {
+                        try { using (Process cp = Process.GetProcessById(childPid)) { alive = !cp.HasExited; } }
+                        catch { alive = false; }
+                        if (!alive) break;
+                        Thread.Sleep(50);
+                    }
+                    return !alive;
+                }
+                finally
+                {
+                    if (childPid > 0) try { using (Process cp = Process.GetProcessById(childPid)) if (!cp.HasExited) cp.Kill(); } catch { }
+                    try { if (File.Exists(pidFile)) File.Delete(pidFile); } catch { }
+                }
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
