@@ -11,8 +11,10 @@ on:
 permissions:
   contents: write
 
+# 1 group for main and tags: a version bump merge and a v<x.y.z> tag push run one after the other, so the second
+# sees the first one's release and skips instead of failing with "a release with the same tag name already exists" (same race as Solarity-AI/system-stats-widget#546).
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -60,5 +62,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = 'v${{ steps.v.outputs.version }}'
-          gh release create $tag dist\machines-widget.zip dist\SHA256SUMS.txt --title "$tag" --notes-file dist\release-notes.md --target $env:GITHUB_SHA --latest
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Title: tag, middle dot, Dallas date (Release step of the my-ship skill). 0xB7 is the dot: PowerShell 5.1 misreads it here.
+          $day = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'Central Standard Time').ToString('yyyy-MM-dd')
+          $title = "$tag $([char]0xB7) $day"
+          gh release create $tag dist\machines-widget.zip dist\SHA256SUMS.txt --title $title --notes-file dist\release-notes.md --target $env:GITHUB_SHA --latest
+          if ($LASTEXITCODE -ne 0) {
+            # Another run published this tag in the meantime: nothing left to do, not a failure (same race as Solarity-AI/system-stats-widget#546).
+            $ErrorActionPreference = 'Continue'
+            gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+            if ($LASTEXITCODE -eq 0) { "$tag is already released: nothing to publish."; exit 0 }
+            exit 1
+          }

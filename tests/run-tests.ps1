@@ -1,7 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Solarity AI LLC <https://solarityai.com>
+# SPDX-License-Identifier: LicenseRef-Solarity-AI-Use
 # Local test: builds the widget into tests\out (ignored by git) with Windows' own C# compiler, runs its 6 test modes
 # (--test-plan, --test-levels, --test-probe, --test-ux, --test-strip, --render-sample) on the synthetic fixtures, and
 # compares with the expected results; then checks the installer's self-test gate and safe swap (tools\install-swap.ps1)
-# in a scratch folder and the release zip (tools\package.ps1). None of them touches the network.
+# in a scratch folder, the release updater's shared test (tests\widget-release-update-test.ps1) and the release zip
+# (tools\package.ps1). None of them touches the network.
 # Run:  powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1
 # One section while you work (the full run is still the check before a pull request):
 #       powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1 -Only levels
@@ -63,11 +66,19 @@ if (Test-Section 'levels') {
 
 if (Test-Section 'probe') {
     Write-Host ''
-    Write-Host 'Windows probe size' -ForegroundColor Cyan
+    Write-Host 'SSH reachability and Windows probe size' -ForegroundColor Cyan
     $res = Join-Path $out 'probe.txt'
     $p = Start-Process -FilePath $exe -ArgumentList @('--test-probe', "`"$res`"") -Wait -PassThru -WindowStyle Hidden
     $lens = if (Test-Path $res) { @(Get-Content $res -Encoding UTF8 | Where-Object { $_ -match '^\S+ \d+$' }) } else { @() }
-    Write-Result ($p.ExitCode -eq 0 -and $lens.Count -eq 3) 'probe lengths written' "(got $($lens.Count) lines)"
+    Write-Result ($lens.Count -eq 5) 'probe lengths written' "(got $($lens.Count) lines)"
+    $reach = if (Test-Path $res) { Get-Content $res -Encoding UTF8 | Where-Object { $_ -like 'reachability *' } }
+    Write-Result ($p.ExitCode -eq 0 -and $reach -eq 'reachability passed') 'SSH replies survive a slow sign-in check' "$reach"
+    $feed = if (Test-Path $res) { Get-Content $res -Encoding UTF8 | Where-Object { $_ -like 'plan feed *' } }
+    Write-Result ($feed -eq 'plan feed passed') 'the plan feed is read inside a probe, and the last one stays while its machine does not answer' "$feed"
+    $hard = if (Test-Path $res) { Get-Content $res -Encoding UTF8 | Where-Object { $_ -like 'hardware *' } }
+    Write-Result ($hard -eq 'hardware passed') 'the check reads CPU, memory, disk, power and uptime on Windows, Mac and Linux, and a fresh heartbeat wins' "$hard"
+    $bridge = if (Test-Path $res) { Get-Content $res -Encoding UTF8 | Where-Object { $_ -like 'bridge *' } }
+    Write-Result ($bridge -eq 'bridge passed') 'a tablet is read through a made-up debug bridge, and what was not read stays empty' "$bridge"
     # The remote cmd.exe allows 8191 characters, including its own `cmd.exe /c "..."` around the command.
     foreach ($l in $lens) { $kv = $l -split ' '; Write-Result ([int]$kv[1] -le 8000) "$($kv[0]) command $($kv[1]) characters <= 8000" '' }
 }
@@ -79,6 +90,10 @@ if (Test-Section 'ux') {
     $p = Start-Process -FilePath $exe -ArgumentList @('--test-ux', "`"$res`"") -Wait -PassThru -WindowStyle Hidden
     $want = (Get-Content (Join-Path $fx 'ux.expected') -Encoding UTF8) -join "`n"
     $got = if (Test-Path $res) { (Get-Content $res -Encoding UTF8) -join "`n" } else { '(no output)' }
+    # The fixture gives exact {{Variable Display|Segoe UI}} values. Select 1 column for
+    # the entire snapshot using the font the widget actually chose for its pill.
+    $column = if ($got.StartsWith("pill font: Segoe UI`n")) { '$2' } else { '$1' }
+    $want = $want -creplace '\{\{([^|}\n]+)\|([^|}\n]+)\}\}', $column
     Write-Result ($p.ExitCode -eq 0 -and $got -eq $want) 'focused card rows, footer, menu and pill cells match ux.expected' ("`n    diff: " + ((Compare-Object ($want -split "`n") ($got -split "`n") | ForEach-Object { $_.SideIndicator + ' ' + $_.InputObject }) -join ' | '))
     # --save-score-token as the owner runs it (a token piped in), to a test file: saved encrypted, a bad one refused.
     $tok = Join-Path $out 'score-token-test.dat'
@@ -112,6 +127,10 @@ if (Test-Section 'ux') {
     $srcText = [IO.File]::ReadAllLines((Join-Path $root 'src\MachinesWidget.cs'))
     $rawCuts = @(for ($i = 0; $i -lt $srcText.Count; $i++) { if ($srcText[$i] -match '\.Substring\(0, \d{2,3}\)') { 'line ' + ($i + 1) } })
     Write-Result ($rawCuts.Count -eq 0) 'text cuts keep emoji whole (no bare Substring(0, n) cut)' "(found: $($rawCuts -join ', '))"
+    # Times read from JSON go through J.Time, which reads a time without a zone as UTC: a bare DateTime(Offset).Parse
+    # read it in this PC's zone and compared heartbeat times as text.
+    $rawTimes = @(for ($i = 0; $i -lt $srcText.Count; $i++) { if ($srcText[$i] -match 'DateTime(Offset)?\.(Try)?Parse\(' -and $srcText[$i] -notmatch 'DateTimeStyles\.AssumeUniversal') { 'line ' + ($i + 1) } })
+    Write-Result ($rawTimes.Count -eq 0) 'JSON times are parsed only by J.Time (a time without a zone is UTC)' "(found: $($rawTimes -join ', '))"
 }
 
 if (Test-Section 'strip') {
@@ -134,21 +153,36 @@ if (Test-Section 'render') {
     $p = Start-Process -FilePath $exe -ArgumentList @('--render-sample', "`"$dir`"") -Wait -PassThru -WindowStyle Hidden
     Write-Result ($p.ExitCode -eq 0) 'render-sample exits 0' "(exit $($p.ExitCode))"
     # Each view: scale, the taskbar height in pixels (48 DIP) and the card's size from the full-screen rule: exactly the
-    # work area (1536 x 872 DIP laptop at 125 %, 2560 x 1352 DIP monitor at 100 %); the extended view as wide as it.
-    foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60; w = 1920; h = 1090 }, @{ n = 'monitor'; s = 1.0; bar = 48; w = 2560; h = 1352 })) {
+    # work area (1536 x 872 DIP laptop at 125 %, 2560 x 1352 DIP monitor at 100 %); the extended view the
+    # window under the strip: 1920 x 1080 and 2560 x 1387 px, exactly, so it needs no scroll bar.
+    foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60; w = 1920; h = 1090; view = 1080 }, @{ n = 'monitor'; s = 1.0; bar = 48; w = 2560; h = 1352; view = 1387 })) {
         foreach ($t in 'dark', 'light') {
             foreach ($k in 'pill', 'pill-hover', 'card', 'details') {
                 $f = Join-Path $dir "$k-$($v.n)-$t.png"
                 if (-not (Test-Path $f)) { Write-Result $false "$k-$($v.n)-$t.png written" ''; continue }
                 $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $h = $img.Height; $img.Dispose()
                 if ($k -eq 'card') { Write-Result ($h -eq $v.h -and $w -eq $v.w) "$k-$($v.n)-$t ${w}x$h is exactly $($v.w)x$($v.h) px (the whole work area)" '' }
-                elseif ($k -eq 'details') { Write-Result ($w -eq $v.w -and $h -gt 300) "$k-$($v.n)-$t ${w}x$h is the work area wide (scrolls when taller)" '' }
+                elseif ($k -eq 'details') { Write-Result ($w -eq $v.w -and $h -eq $v.view) "$k-$($v.n)-$t ${w}x$h fills its window exactly ($($v.w)x$($v.view), no scroll bar)" '' }
                 else { Write-Result ($h -le $v.bar -and $w -le [int](200 * $v.s)) "$k-$($v.n)-$t ${w}x$h fits the taskbar" '' }
             }
         }
     }
-    foreach ($n in 'first-run-pill-laptop-dark', 'first-run-card-laptop-dark', 'squeezed-card-laptop-dark', 'menu-laptop-dark', 'menu-monitor-light') {
+    foreach ($n in 'first-run-pill-laptop-dark', 'first-run-card-laptop-dark', 'squeezed-card-laptop-dark', 'menu-laptop-dark', 'menu-monitor-light',
+                   'details-5-laptop-dark', 'details-5-monitor-dark', 'details-busy-laptop-dark', 'details-opened-laptop-dark', 'details-no-feed-laptop-dark', 'details-old-feed-laptop-dark', 'details-first-run-laptop-dark',
+                   'details-score-laptop-dark', 'details-score-monitor-dark') {
         Write-Result (Test-Path (Join-Path $dir "$n.png")) "$n.png written" ''
+    }
+    # 7 machines, a PC without a heartbeat and a tablet among them (issue 237): every picture, the pill inside the taskbar and
+    # the card exactly as big as the work area, also on a 1920 x 1080 px screen at 150 %.
+    foreach ($t in 'dark', 'light') {
+        foreach ($v in @(@{ n = 'pill-100'; w = 280; h = 48 }, @{ n = 'pill-150'; w = 420; h = 72 }, @{ n = 'card-1920x1080-100'; w = 1920; h = 992; exact = $true }, @{ n = 'card-1920x1080-150'; w = 1920; h = 948; exact = $true },
+                @{ n = 'card-2560x1440-100'; w = 2560; h = 1352; exact = $true }, @{ n = 'card-unread'; w = 1920; h = 992; exact = $true }, @{ n = 'details-100'; w = 2560; h = 1387; exact = $true }, @{ n = 'details-150' }, @{ n = 'details-unread' }, @{ n = 'tile-rhea' }, @{ n = 'tile-echo' })) {
+            $f = Join-Path $dir "seven-$($v.n)-$t.png"
+            if (-not (Test-Path $f)) { Write-Result $false "seven-$($v.n)-$t.png written" ''; continue }
+            $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $h = $img.Height; $img.Dispose()
+            $fits = if ($v.exact) { $w -eq $v.w -and $h -eq $v.h } elseif ($v.w) { $w -le $v.w -and $h -le $v.h } else { $true }
+            Write-Result $fits "seven-$($v.n)-$t ${w}x$h $(if ($v.w) { "$(if ($v.exact) { 'is' } else { 'fits' }) $($v.w)x$($v.h) px" } else { 'written' })" ''
+        }
     }
     # The compact pill (state dots only) must be narrower than the full pill and still fit the taskbar; the card while
     # alerts are snoozed says so in its notice row.
@@ -177,7 +211,7 @@ if (Test-Section 'render') {
         Write-Result (Test-Path (Join-Path $dir "$n.png")) "$n.png written" ''
     }
     # Wave 3: the all-machines window (drawn while transparent and off screen) must show its rows, not a blank frame;
-    # a 3-machine config.json gives a narrower pill than the built-in 5.
+    # a 3-machine config.json gives a narrower pill than the sample 4.
     Add-Type -AssemblyName System.Drawing
     foreach ($n in 'all-machines', 'all-machines-filtered') {
         $f = Join-Path $dir "$n.png"
@@ -194,11 +228,11 @@ if (Test-Section 'render') {
     if ((Test-Path $f) -and (Test-Path $full)) {
         $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $img.Dispose()
         $img = [System.Drawing.Image]::FromFile($full); $fw = $img.Width; $img.Dispose()
-        Write-Result ($w -lt $fw) "config-3-pill-laptop-dark is narrower than the 5-machine pill ($w < $fw)" ''
+        Write-Result ($w -lt $fw) "config-3-pill-laptop-dark is narrower than the 4-machine pill ($w < $fw)" ''
     } else { Write-Result $false 'config-3-pill-laptop-dark.png written' '' }
     Write-Result (Test-Path (Join-Path $dir 'config-3-card-laptop-dark.png')) 'config-3-card-laptop-dark.png written' ''
     $st = Get-Content (Join-Path $dir 'status.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    Write-Result (($st.machines | Where-Object { $_.uptimeDailyPercent.Count -eq 15 }).Count -eq 5 -and $st.PSObject.Properties.Name -contains 'configError') 'status.json has 15 days of uptime per machine and configError' ''
+    Write-Result (($st.machines | Where-Object { $_.uptimeDailyPercent.Count -eq 15 }).Count -eq 4 -and $st.PSObject.Properties.Name -contains 'configError') 'status.json has 15 days of uptime per machine and configError' ''
 }
 
 if (Test-Section 'install') {
@@ -238,12 +272,12 @@ if (Test-Section 'install') {
     # A failed install names where to look: the rollback prints the log's path before it stops.
     $undo = [regex]::Match($text, '(?s)function Undo-Install.*?\n\}').Value
     Write-Result ($undo -match "widget\.log" -and $undo.IndexOf('widget.log') -lt $undo.IndexOf('throw')) 'a rolled-back install points to widget.log' ''
-    # The daily release check is turned on last, after the new version runs, and a failure there never stops it.
+    # The hourly release check is turned on last, after the new version runs, and a failure there never stops it.
     $iOld = $text.IndexOf('Remove-OldExe $exe'); $iRu = $text.IndexOf('Register-ReleaseUpdate -Updater')
     Write-Result ($iOld -gt 0 -and $iRu -gt $iOld -and $text.Substring($iRu) -notmatch 'throw|Undo-Install') 'install.ps1 turns on the release check only after a good install, and never fails on it' "(reported in $iOld, release check $iRu)"
 
     Write-Host ''
-    Write-Host 'Daily release check (widget-release-update.ps1)' -ForegroundColor Cyan
+    Write-Host 'Hourly release check (widget-release-update.ps1)' -ForegroundColor Cyan
     . (Join-Path $root 'tools\release-update.ps1')
     # Stub updaters stand in for widget-release-update.ps1: each run adds a line to tries.txt; a "locked" stub fails
     # with an IOException the first $failFor times, the way a file held right after an install does.
@@ -290,12 +324,12 @@ exit 0
             Set-Content -LiteralPath $path -Value ("param([string]`$TaskLog)`r`n`$ErrorActionPreference = 'Stop'`r`n$head`r`n$trap`r`n$Body") -Encoding ASCII
             return $path
         }
-        $okBody = "Write-Host 'OK Installed stub'`r`nWrite-Host 'OK Daily release check at 00:00 is on'`r`nWrite-Host 'INSTALLER-EXIT:0'; Stop-Transcript | Out-Null"
+        $okBody = "Write-Host 'OK Installed stub'`r`nWrite-Host 'OK Hourly release check is on'`r`nWrite-Host 'INSTALLER-EXIT:0'; Stop-Transcript | Out-Null"
         $log = Join-Path $ruDir 'install-last.log'
         $shown = & { Invoke-OutsideSandbox -Installer (New-StubInstaller 'ok' $okBody) -Log $log -NoTask -TimeoutSec 60 -PollMs 200 } 6>&1
         $code = @($shown | Where-Object { $_ -is [int] })[-1]
         $lines = @($shown | Where-Object { $_ -isnot [int] } | ForEach-Object { "$_" } | Where-Object { $_.Trim() })
-        Write-Result ($code -eq 0 -and $lines -contains 'OK Installed stub' -and $lines -contains 'OK Daily release check at 00:00 is on') 'a sandboxed install re-runs outside the sandbox, shows its output and returns 0' "(code $code, lines '$($lines -join ' / ')')"
+        Write-Result ($code -eq 0 -and $lines -contains 'OK Installed stub' -and $lines -contains 'OK Hourly release check is on') 'a sandboxed install re-runs outside the sandbox, shows its output and returns 0' "(code $code, lines '$($lines -join ' / ')')"
         Write-Result (-not ($lines | Where-Object { $_ -match 'INSTALLER-EXIT|Transcript started|PS>|^\*{10}|Windows PowerShell transcript' })) 'it shows the run''s lines without the transcript header, footer or exit marker' "(lines '$($lines -join ' / ')')"
         $shown = & { Invoke-OutsideSandbox -Installer (New-StubInstaller 'throws' "Write-Host 'building'`r`nthrow 'Build failed'") -Log $log -NoTask -TimeoutSec 60 -PollMs 200 } 6>&1
         $code = @($shown | Where-Object { $_ -is [int] })[-1]
@@ -331,11 +365,47 @@ exit 0
     Write-Result ($iUnreg -gt 0 -and $iTask -gt 0 -and $iRm -gt $iUnreg -and $iRm -gt $iTask) 'uninstall.ps1 removes the release check before the widget folder' "(unregister $iUnreg, task $iTask, remove $iRm)"
     $errs = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($un, [ref]$null, [ref]$errs)
     Write-Result ($errs.Count -eq 0) 'uninstall.ps1 parses' (($errs | ForEach-Object { $_.Message }) -join ' | ')
+    # The updater itself, with the shared test every Solarity widget runs on its copy (tests/widget-release-update-test.ps1):
+    # a fake GitHub release on disk, the hourly task it builds, install, refuse, never downgrade, unregister. No network
+    # and no Task Scheduler change. Its own process (it ends with exit); each FAIL line it prints counts as 1 failure here.
+    $wruLog = Join-Path $out 'widget-release-update-test.txt'
+    $savedModulePath = $env:PSModulePath
+    $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+    try {
+        $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+            "`"$(Join-Path $PSScriptRoot 'widget-release-update-test.ps1')`"", '-Script', "`"$(Join-Path $root 'widget-release-update.ps1')`"") `
+            -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $wruLog -RedirectStandardError "$wruLog.err"
+    } finally { $env:PSModulePath = $savedModulePath }
+    $wru = @(Get-Content -LiteralPath $wruLog -ErrorAction SilentlyContinue)
+    $wruPass = @($wru | Where-Object { $_ -match '^PASS ' }).Count
+    foreach ($f in @($wru | Where-Object { $_ -match '^FAIL ' })) { Write-Result $false "widget-release-update-test.ps1: $($f.Substring(5))" "(log $wruLog)" }
+    Write-Result ($p.ExitCode -eq 0 -and $wruPass -ge 28 -and $wru -contains 'All widget-release-update checks passed') "the shared release updater test passes ($wruPass checks)" "(exit $($p.ExitCode), log $wruLog)"
 }
 
 if (Test-Section 'package') {
     Write-Host ''
     Write-Host 'Release zip' -ForegroundColor Cyan
+    # A version bump merge and a v<x.y.z> tag push start 2 Release runs: they share 1 concurrency group (no ref in it)
+    # and the publish step accepts a release the other run already made, so the slower run skips instead of failing (same race as Solarity-AI/system-stats-widget#546).
+    $relYml = [IO.File]::ReadAllText((Join-Path $root '.github\workflows\release.yml'))
+    $relGroup = [regex]::Match($relYml, '(?m)^concurrency:\s*\r?\n\s+group:\s*(.+?)\s*$').Groups[1].Value
+    Write-Result (($relGroup.Length -gt 0) -and ($relGroup -notmatch 'github\.(ref|ref_name|sha|run_id)')) 'release.yml has 1 concurrency group for main and tags' "(group '$relGroup')"
+    Write-Result ($relYml -match '(?s)gh release create .*?gh release view \$tag') 'release.yml publish step accepts a release another run already made' ''
+    Write-Result ($relYml -match '\$title = "\$tag \$\(\[char\]0xB7\) \$day"[\s\S]*--title \$title ') 'release.yml titles the release with the tag and the Dallas date' ''
+    # This repo is public: a pull request runs an outside contributor's code, so a workflow that pull requests trigger
+    # runs on a GitHub-hosted image, never on a self-hosted runner (an owner machine), and its checkout leaves no job
+    # token in .git/config. The release runs only on pushes to main and tags.
+    foreach ($wf in @(Get-ChildItem -LiteralPath (Join-Path $root '.github\workflows') -Filter '*.yml')) {
+        $wfYml = [IO.File]::ReadAllText($wf.FullName)
+        $wfOn = [regex]::Match($wfYml, '(?ms)^on:(.*?)(?=^\S|\z)').Groups[1].Value
+        if ($wfOn -notmatch 'pull_request') { continue }
+        # runs-on on 1 line, as a [list] or as a block list (runs-on: then - self-hosted lines)
+        $selfHosted = @([regex]::Matches($wfYml, '(?m)^([ \t]*)runs-on:(.*(?:\r?\n\1[ \t]+-.*)*)') | Where-Object { $_.Groups[2].Value -match 'self-hosted' } | ForEach-Object { ($_.Value -replace '\s+', ' ').Trim() })
+        Write-Result ($selfHosted.Count -eq 0) "$($wf.Name) (pull requests) runs on a GitHub-hosted image, never a self-hosted runner" "(found: $($selfHosted -join ' | '))"
+        $checkouts = [regex]::Matches($wfYml, '(?m)^\s*-?\s*uses:\s*actions/checkout@').Count
+        $noPersist = [regex]::Matches($wfYml, '(?m)^\s*persist-credentials:\s*false\s*$').Count
+        Write-Result ($checkouts -ge 1 -and $noPersist -ge $checkouts) "$($wf.Name) (pull requests) checks out without keeping the job token" "($checkouts checkouts, $noPersist with persist-credentials: false)"
+    }
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $dist = Join-Path $out 'dist'
     $log = Join-Path $out 'package.txt'
@@ -362,7 +432,7 @@ if (Test-Section 'package') {
         $notesPath = Join-Path $dist 'release-notes.md'
         $notes = $(if (Test-Path -LiteralPath $notesPath) { [IO.File]::ReadAllText($notesPath) } else { '' })
         Write-Result ($notes -match 'Get-FileHash' -and $notes -notmatch '(?m)^## ') 'release-notes.md holds 1 version and the checksum step' ''
-        # The real updater, on the unzipped release as the nightly run sees it: -Register (as install.ps1 runs it)
+        # The real updater, on the unzipped release as the hourly run sees it: -Register (as install.ps1 runs it)
         # records the widget's version, which must be Program.Version (the release tag), and -Unregister removes it.
         # No Task Scheduler change and no network: SOLARITY_WIDGET_UPDATE_NO_TASK and a scratch home.
         $unz = Join-Path $out 'dist-unzipped'
@@ -381,11 +451,19 @@ if (Test-Section 'package') {
             $cfg = $(if (Test-Path $cfgPath) { Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null })
             Write-Result ($r.Ok -and $cfg -and $cfg.repo -eq 'Solarity-AI/hephaestus-machine-fleet-status-widget' -and $cfg.asset -eq 'machines-widget.zip' -and $cfg.installer -eq 'install.ps1' -and (Test-Path (Join-Path $unz $cfg.installer))) 'the zipped updater registers this repo, its zip and an installer the zip holds' "(ok $($r.Ok), why '$($r.Why)', config $($cfg | ConvertTo-Json -Compress))"
             Write-Result ($cfg -and $cfg.version -eq $progVer) "the version the updater reads from the release is Program.Version ($progVer)" "(got '$($cfg.version)')"
-            Write-Result (Test-Path (Join-Path $ruHome 'machines-widget\widget-release-update.ps1')) 'the updater keeps its own copy for the nightly task' ''
+            Write-Result (Test-Path (Join-Path $ruHome 'machines-widget\widget-release-update.ps1')) 'the updater keeps its own copy for the hourly task' ''
             $null = & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $unz 'widget-release-update.ps1') -Unregister -Widget 'Machines Widget' 2>&1
             Write-Result ($LASTEXITCODE -eq 0 -and -not (Test-Path (Join-Path $ruHome 'machines-widget'))) 'the updater -Unregister (run by uninstall.ps1) removes it' "(exit $LASTEXITCODE)"
         } finally { $env:SOLARITY_WIDGET_UPDATE_HOME, $env:SOLARITY_WIDGET_UPDATE_NO_TASK, $env:PSModulePath = $saved }
     } else { Write-Result $false 'machines-widget.zip written' '' }
+}
+
+if (Test-Section 'ux') {
+    # Every clock time on screen goes through UsageInfo.Clock (UsageInfo.ClockZone), which the test modes fix to US
+    # Central: a ToLocalTime() formatted for display would make the expected output depend on the machine's zone.
+    $srcText = [IO.File]::ReadAllText((Join-Path $root 'src\MachinesWidget.cs'))
+    $localShown = @([regex]::Matches($srcText, 'ToLocalTime\(\)\s*\.\s*(DateTime|ToString|Hour)'))
+    Write-Result ($localShown.Count -eq 0) 'clock times on screen use UsageInfo.Clock, never ToLocalTime()' "($($localShown.Count) found)"
 }
 
 if (Test-Section 'agents') {
@@ -394,6 +472,10 @@ if (Test-Section 'agents') {
     # AGENTS.md is what every AI agent session loads first: each class it maps, section it lists and repo path it names
     # must exist, and .claude/settings.json must parse and keep the rules that stop live modes and shared-file edits.
     $agents = [IO.File]::ReadAllText((Join-Path $root 'AGENTS.md'))
+    # ReadAllText hides broken bytes; GitHub Pages stops at the first text file that is not valid UTF-8.
+    $utf8 = $true
+    try { [void](New-Object Text.UTF8Encoding($false, $true)).GetString([IO.File]::ReadAllBytes((Join-Path $root 'AGENTS.md'))) } catch { $utf8 = $false }
+    Write-Result $utf8 'AGENTS.md is valid UTF-8' ''
     $src = [IO.File]::ReadAllText((Join-Path $root 'src\MachinesWidget.cs'))
     $map = [regex]::Match($agents, '(?s)## Build and layout(.*?)\n## ').Groups[1].Value
     $classes = @([regex]::Matches($map, '`([A-Z][A-Za-z]+)`') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)

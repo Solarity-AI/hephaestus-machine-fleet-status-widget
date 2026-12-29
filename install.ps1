@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Solarity AI LLC <https://solarityai.com>
+# SPDX-License-Identifier: LicenseRef-Solarity-AI-Use
 # Builds the Machines widget with Windows' built-in C# compiler (nothing is downloaded), installs it to
 # ~\.local\state\machines-widget, and starts it now, at every sign-in and again within 5 minutes whenever it is not
 # running (a scheduled task; the widget's mutex makes an extra start a no-op). The widget's right-click menu turns
@@ -5,8 +7,9 @@
 # An update is safe: the new exe is built next to the installed one and must pass its self-test (--selftest) before
 # it replaces it; the installed exe is kept as MachinesWidget.old.exe until the new one runs and reports in, and is
 # put back and restarted when it does not (tools/install-swap.ps1).
-# Last, it turns on the daily 00:00 release check (widget-release-update.ps1, task "Machines Widget release update"),
-# which installs a newer GitHub release the same way; a failure there is a note, never a failed install.
+# Last, it turns on the hourly release check (widget-release-update.ps1, task "Machines Widget release update", every
+# hour from 1 hour after this install), which installs a newer GitHub release the same way; a failure there is a note,
+# never a failed install.
 # From an app sandbox (the Claude desktop app's shell) it re-runs itself once through a temporary per-user scheduled
 # task outside the sandbox (Invoke-OutsideSandbox), shows that run's output and removes the task (#161).
 # Run:  powershell -ExecutionPolicy Bypass -File install.ps1
@@ -36,7 +39,7 @@ $report = Join-Path $dir 'selftest.txt'
 . (Join-Path $PSScriptRoot 'tools\release-update.ps1')
 New-Item -ItemType Directory -Force $dir | Out-Null
 
-# Inside an app sandbox the daily release check cannot be registered (#161): run the whole install outside it instead.
+# Inside an app sandbox the hourly release check cannot be registered (#161): run the whole install outside it instead.
 # When that run never starts (-1), install here as before, without the release check.
 $sandboxed = $false
 if (-not $TaskLog -and (Test-AppDataRedirected)) {
@@ -44,7 +47,7 @@ if (-not $TaskLog -and (Test-AppDataRedirected)) {
     $outside = Invoke-OutsideSandbox -Installer $PSCommandPath -Log (Join-Path $dir 'install-last.log')
     if ($outside -ge 0) { exit $outside }
     $sandboxed = $true
-    Write-Step '!' 'Installing from this shell instead; the daily release check stays off.' 'Yellow'
+    Write-Step '!' 'Installing from this shell instead; the hourly release check stays off.' 'Yellow'
 }
 
 # Stop a running copy so the exe can be replaced; a reinstall also ends "Close until the next sign-in".
@@ -115,7 +118,7 @@ $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -Ru
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
   -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4
 Register-ScheduledTask -TaskName $task -Action $action -Trigger @($logon, $every) -Principal $principal -Settings $settings `
-  -Description 'Taskbar pill: the state of the 5 machines (Zeus, Hades, Poseidon, Helios, Ares). Restarts the widget if it is not running.' -Force | Out-Null
+  -Description 'Taskbar pill: the state of the machines in config.json. Restarts the widget if it is not running.' -Force | Out-Null
 Write-Step 'OK' "Scheduled task '$task' (at sign-in and every 5 minutes)" 'Green'
 
 Start-ScheduledTask -TaskName $task
@@ -127,7 +130,7 @@ if (-not (Get-Process MachinesWidget -ErrorAction SilentlyContinue)) {
     Start-Sleep -Seconds 2
 }
 if (-not (Get-Process MachinesWidget -ErrorAction SilentlyContinue)) { Undo-Install 'Installed, but the widget is not running' }
-# A start usually reports in within 2 s, but once took about 40 s on Zeus (cause not found): wait up to 90 s.
+# A start usually reports in within 2 s, but once took about 40 s on the owner's PC (cause not found): wait up to 90 s.
 $deadline = (Get-Date).AddSeconds(90)
 while (-not (Test-Path (Join-Path $dir 'running.txt')) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
 if (-not (Test-Path (Join-Path $dir 'running.txt'))) { Undo-Install 'Running, but the widget did not report in within 90 s (no running.txt)' }
@@ -137,13 +140,13 @@ Write-Step 'OK' 'The widget is running; its first check takes up to 30 seconds' 
 Write-Host "   State: $(Join-Path $dir 'status.json')"
 Write-Host "   Log:   $(Join-Path $dir 'widget.log')"
 
-# 4. The daily 00:00 release check, only after a good install. A failure is a note: the widget is installed.
+# 4. The hourly release check, only after a good install. A failure is a note: the widget is installed.
 # From an app sandbox this runs in the Task Scheduler re-run above, outside it.
 if ($sandboxed) {
-    Write-Step '!' 'Daily release check not turned on: this shell runs inside an app sandbox. Run Install Machines Widget.cmd from Explorer once to turn it on.' 'Yellow'
+    Write-Step '!' 'Hourly release check not turned on: this shell runs inside an app sandbox. Run Install Machines Widget.cmd from Explorer once to turn it on.' 'Yellow'
 } else {
     $ru = Register-ReleaseUpdate -Updater $updater -SourceDir $PSScriptRoot
-    if ($ru.Ok) { Write-Step 'OK' "Daily release check at 00:00 is on (task '$ReleaseUpdateTask')" 'Green' }
-    else { Write-Step '!' ('Daily release check not turned on (exit {0}, {1} tries): {2}' -f $ru.Code, $ru.Tries, $ru.Why) 'Yellow' }
+    if ($ru.Ok) { Write-Step 'OK' "Hourly release check is on, the first in 1 hour (task '$ReleaseUpdateTask')" 'Green' }
+    else { Write-Step '!' ('Hourly release check not turned on (exit {0}, {1} tries): {2}' -f $ru.Code, $ru.Tries, $ru.Why) 'Yellow' }
 }
 if ($TaskLog) { Write-Host 'INSTALLER-EXIT:0'; try { Stop-Transcript | Out-Null } catch { } }

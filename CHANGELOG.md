@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- A heartbeat, plan feed or score time written without a zone counts as UTC, so a heartbeat that stopped no longer looks fresh for hours; of a machine listed under its old and new name, the newest heartbeat now always wins.
+- The 15-day uptime bars split the days at each day's own midnight, so after a daylight saving change the days before it no longer lose or gain 1 hour to their neighbour.
+
+## 1.11.0 (2026-12-28)
+
+- Every computer in the list shows its CPU, memory, disk and power, also one that sends no heartbeat: the widget reads them itself over ssh, and an account without administrator rights is enough. A fresh heartbeat still comes first.
+- A tablet can be in the list (`kind` `android` in `config.json`, see README.md): battery, memory, storage and uptime through the debug bridge of 1 of your computers.
+- A value that could not be read says "no reading". It never shows as 0 and its gauge never goes away. A closed tile shows the hardware beside the system's name.
+- 7 machines fit the card on a 1920 x 1080 screen at 150 % too.
+
+## 1.10.0 (2026-12-27)
+
+- Show more details: a click on "Show how the score was made" on a machine's card shows its value, method, sample, period, confidence and proof (when the dashboard sends them).
+
+## 1.9.0 (2026-12-23)
+
+- The project has a live demo page, a 1-command start and a page that lists which claims have a test.
+
+## 1.8.0 (2026-12-22)
+
+- A machine counts as working when the new plan feed (a JSON file `config.json` names in `planFeed`) has a job running there. The card and the Show all machines list show those jobs instead of Claude Code sessions; the session scan, its timeouts and the weekly limit are gone.
+- Show more details is a new view: 1 card per machine, all the same size and filling the screen, with its AI accounts (which are active, which need a sign-in), today's results, the success and failure rate of the last 24 hours and the day plan: every job with its account, model, thinking mode, ETA and result. A plan too long for its card opens with a click on "+N more".
+- A machine that replies while a slow sign-in check times out counts as reachable, so it causes no false offline alert.
+
+## 1.7.0 (2026-12-11)
+
+- The widget now checks GitHub for a newer release every hour (was once a day at 00:00) and installs it; the first check runs 1 hour after the install, and a check missed while the PC was off or asleep runs when it is back. An installed widget switches to hourly checks when its next release installs.
+- The widget is now under the Solarity AI Use License: free to download and use, personally or inside your organization (it was all rights reserved). TRADEMARKS.md covers the Solarity AI name and logo.
+
+## 1.6.0 (2026-12-10)
+
+- The pill is the System Stats widget's size: 34 DIP tall (38 px at 110 %, was 44 px), its fonts, padding and 2.6 DIP bar. Each cell shows the machine's full name instead of its 2-letter code, today's score under it in the score's colour, and the state bar; cells are only as wide as their name or score. Offline is now a dashed bar.
+- No machine is built in any more: names, ssh aliases, seats, former names, badge marks, runner prefixes, the GitHub runner lists (`runnerSources`) and the scores address (`scoresUrl`) come only from your `config.json`. With no `config.json` the widget shows this PC alone. A machine taken out of `config.json` is no longer shown, and its old uptime rows are ignored.
+- A reset time's zone label is dropped when it is this PC's own zone (was 1 fixed zone).
 - The offline notification now shows for a machine whose name or ssh error holds a typographic quote (’ “ ”) or a control character such as a banner's colour codes; before, Windows refused it and the alert never appeared.
 
 ## 1.5.0 (2026-12-09)
@@ -18,7 +52,7 @@
 
 - Release updates: after a good install, the widget checks GitHub every day at 00:00 (task "Machines Widget release update") and installs a newer release by itself, checksum-checked, keeping your settings; the uninstaller turns this off. A check that cannot be turned on is a note, never a failed install.
 - Today's score: with a dashboard read token saved (`--save-score-token`), the pill shows each machine's 0–100 productivity score for today as a coloured chip under its code (80+ green, 50–79 amber, under 50 red), the card's tile head shows it too, and Show more details lists the 6 parts with the points each lost. A missing or old score shows "–", never 0.
-- Machines have their new names (Aegis, Helm, Trident, Chariot, Ancile; codes AE, HM, TR, CH, AN), and heartbeats sent under either name count again, so the false "heartbeat is N min old" and Docker "unknown" lines are gone; a late heartbeat is now 1 small badge in the tile's head. The card packs tiles with 16 px gaps and no holes, shows closed tiles (verdict plus 2 to 4 numbers, click to open) and offline machines on 1 line, adds each machine's pool job, weekly pace and seat, and takes Docker from the ssh probe when Olympus has none. On a big screen the spare room goes to richer tiles (last prompt, runs, containers, uptime, Claude usage) and larger text instead of empty space.
+- Machines have their new names, and heartbeats sent under either name count again, so the false "heartbeat is N min old" and Docker "unknown" lines are gone; a late heartbeat is now 1 small badge in the tile's head. The card packs tiles with 16 px gaps and no holes, shows closed tiles (verdict plus 2 to 4 numbers, click to open) and offline machines on 1 line, adds each machine's pool job, weekly pace and seat, and takes Docker from the ssh probe when Olympus has none. On a big screen the spare room goes to richer tiles (last prompt, runs, containers, uptime, Claude usage) and larger text instead of empty space.
 
 ## 1.2.0 (2026-12-08)
 
@@ -73,7 +107,7 @@
 
 First release, Windows 10 and 11.
 
-- Taskbar pill with the 5 machines (Zeus, Hades, Poseidon, Helios, Ares), each in 1 of 3 states: working, idle, offline.
+- Taskbar pill with 1 cell per machine, each in 1 of 3 states: working, idle, offline.
 - Hover card per machine: hardware, Claude Code sessions with their current task step, GitHub and Claude sign-in, Docker and CI runners.
 - Show more details: all work on every machine, with Claude Code 5-hour and weekly usage and the Claude account.
 - Sits in the shared widget strip at the top of the screen; right-click menu with a terminal per machine, Refresh now, Open Olympus Machines, Open the log, Reset position and Close until the next sign-in.

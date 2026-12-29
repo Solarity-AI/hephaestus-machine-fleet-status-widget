@@ -23,5 +23,5 @@ Agents never run `install.ps1` or `uninstall.ps1`.
    (it prints `Packaged version <x.y.z>` and writes `dist/machines-widget.zip`, `dist/SHA256SUMS.txt`,
    `dist/release-notes.md`).
 6. Publish (an outward write: only when the owner asked for the release):
-   `gh release create v<x.y.z> --latest --title "Machines widget <x.y.z>" --notes-file dist/release-notes.md dist/machines-widget.zip dist/SHA256SUMS.txt`
+   `gh release create v<x.y.z> --latest --title "v<x.y.z> · <yyyy-mm-dd>" --notes-file dist/release-notes.md dist/machines-widget.zip dist/SHA256SUMS.txt`
 7. Check: `gh release view v<x.y.z> --json tagName,isLatest,assets` lists both files.

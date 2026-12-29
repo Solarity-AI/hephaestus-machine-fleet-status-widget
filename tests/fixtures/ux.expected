@@ -1,120 +1,147 @@
-## focus Zeus
-title | Machines | 1 working · 3 idle · 1 offline · 6 sessions running
-head | Aegis | working
-text | Windows 11 Home · zeus@ seat · seen just now · this PC
+pill font: {{Segoe UI Variable Display|Segoe UI}}
+## focus Kronos
+title | Machines | 2 working · 2 idle · 1 offline · 5 jobs running
+head | Atlas | working
+text | Windows 11 Home · power: no reading · uptime: no reading · kronos@ seat · seen just now · this PC
+bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | 6 active
-sess | p1 | 1 min ago
-step | Run the checks | 2/5 done
-sess | p2 (automated) | 2 min ago
-sess | p3 | 3 min ago
-sess | p4 | 4 min ago
-sess | p5 | 5 min ago
-sess | p6 | 6 min ago
-head | Helm | idle
-text | Ubuntu 22.04 · hades@ seat · seen just now
+sect | Running jobs | 3
+sess | Make the landing page faster · website | ETA hh:mm
+step | Account B · Opus 5.6 · high | 1 of 4 checks
+sess | Run the sample checks · demo-app | ETA hh:mm
+step | Account A · Opus 5.6 · max | 3 of 5 checks
+sess | Move the sample data to the new tables · demo-api | late · ETA hh:mm
+step | Account C · Sonnet 5.6 · max | 2 of 6 checks
+head | Forge | working
+text | Ubuntu 22.04 · power: no reading · uptime: no reading · forge@ seat · seen just now
+bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
-head | Trident | idle
-text | Windows 11 Pro · poseidon@ seat · seen just now
+sect | Running jobs | 2
+sess | Build the nightly sample · demo-app | ETA hh:mm
+step | Account D · Opus 5.6 · max | 2 of 3 checks
+sess | Check the sample backups · demo-api | ETA hh:mm
+step | Account D · Opus 5.6 · high | 1 of 2 checks
+head | Iris | idle
+text | Windows 11 Pro · power: no reading · uptime: no reading · okeanos@ seat · seen just now
 warn | GitHub CLI (gh) is signed out
+bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
-head | Chariot | offline
-text | macOS (M4) · helios@ seat · seen just now
+sect | Running jobs | none
+head | Selene | offline
+text | macOS (M4) · power: no reading · uptime: no reading · hyperion@ seat · seen just now
 warn | Offline: ssh failed (Connection timed out)
-sect | Sessions | unknown while offline
-head | Ancile | idle
-text | Windows 10 Pro · ares@ seat · seen just now
+bars | CPU no reading · RAM no reading · Disk no reading
+sect | Running jobs | none
+head | Nyx | idle
+text | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · seen just now
+bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
+sect | Running jobs | none
 button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
-## focus Poseidon, pinned
-title | Machines | 1 working · 3 idle · 1 offline · 6 sessions running
-head | Aegis | working
-text | Windows 11 Home · zeus@ seat · seen just now · this PC
+## focus Okeanos, pinned
+title | Machines | 2 working · 2 idle · 1 offline · 5 jobs running
+head | Atlas | working
+text | Windows 11 Home · power: no reading · uptime: no reading · kronos@ seat · seen just now · this PC
+bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | 6 active
-sess | p1 | 1 min ago
-step | Run the checks | 2/5 done
-sess | p2 (automated) | 2 min ago
-sess | p3 | 3 min ago
-sess | p4 | 4 min ago
-sess | p5 | 5 min ago
-sess | p6 | 6 min ago
-head | Helm | idle
-text | Ubuntu 22.04 · hades@ seat · seen just now
+sect | Running jobs | 3
+sess | Make the landing page faster · website | ETA hh:mm
+step | Account B · Opus 5.6 · high | 1 of 4 checks
+sess | Run the sample checks · demo-app | ETA hh:mm
+step | Account A · Opus 5.6 · max | 3 of 5 checks
+sess | Move the sample data to the new tables · demo-api | late · ETA hh:mm
+step | Account C · Sonnet 5.6 · max | 2 of 6 checks
+head | Forge | working
+text | Ubuntu 22.04 · power: no reading · uptime: no reading · forge@ seat · seen just now
+bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
-head | Trident | idle
-text | Windows 11 Pro · poseidon@ seat · seen just now
+sect | Running jobs | 2
+sess | Build the nightly sample · demo-app | ETA hh:mm
+step | Account D · Opus 5.6 · max | 2 of 3 checks
+sess | Check the sample backups · demo-api | ETA hh:mm
+step | Account D · Opus 5.6 · high | 1 of 2 checks
+head | Iris | idle
+text | Windows 11 Pro · power: no reading · uptime: no reading · okeanos@ seat · seen just now
 warn | GitHub CLI (gh) is signed out
+bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
-head | Chariot | offline
-text | macOS (M4) · helios@ seat · seen just now
+sect | Running jobs | none
+head | Selene | offline
+text | macOS (M4) · power: no reading · uptime: no reading · hyperion@ seat · seen just now
 warn | Offline: ssh failed (Connection timed out)
-sect | Sessions | unknown while offline
-head | Ancile | idle
-text | Windows 10 Pro · ares@ seat · seen just now
+bars | CPU no reading · RAM no reading · Disk no reading
+sect | Running jobs | none
+head | Nyx | idle
+text | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · seen just now
+bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
+sect | Running jobs | none
 button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
 ## all, cap 2
-title | Machines | 1 working · 3 idle · 1 offline · 6 sessions running
-head | Aegis | working
-text | Windows 11 Home · zeus@ seat · seen just now · this PC
+title | Machines | 2 working · 2 idle · 1 offline · 5 jobs running
+head | Atlas | working
+text | Windows 11 Home · power: no reading · uptime: no reading · kronos@ seat · seen just now · this PC
+bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | 6 active
-sess | p1 | 1 min ago
-step | Run the checks | 2/5 done
-sess | p2 (automated) | 2 min ago
-sess | +4 more
-head | Helm | idle
-text | Ubuntu 22.04 · hades@ seat · seen just now
+sect | Running jobs | 3
+sess | Make the landing page faster · website | ETA hh:mm
+step | Account B · Opus 5.6 · high | 1 of 4 checks
+sess | Run the sample checks · demo-app | ETA hh:mm
+step | Account A · Opus 5.6 · max | 3 of 5 checks
+sess | +1 more
+head | Forge | working
+text | Ubuntu 22.04 · power: no reading · uptime: no reading · forge@ seat · seen just now
+bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
-head | Trident | idle
-text | Windows 11 Pro · poseidon@ seat · seen just now
+sect | Running jobs | 2
+sess | Build the nightly sample · demo-app | ETA hh:mm
+step | Account D · Opus 5.6 · max | 2 of 3 checks
+sess | Check the sample backups · demo-api | ETA hh:mm
+step | Account D · Opus 5.6 · high | 1 of 2 checks
+head | Iris | idle
+text | Windows 11 Pro · power: no reading · uptime: no reading · okeanos@ seat · seen just now
 warn | GitHub CLI (gh) is signed out
+bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
-head | Chariot | offline
-text | macOS (M4) · helios@ seat · seen just now
+sect | Running jobs | none
+head | Selene | offline
+text | macOS (M4) · power: no reading · uptime: no reading · hyperion@ seat · seen just now
 warn | Offline: ssh failed (Connection timed out)
-sect | Sessions | unknown while offline
-head | Ancile | idle
-text | Windows 10 Pro · ares@ seat · seen just now
+bars | CPU no reading · RAM no reading · Disk no reading
+sect | Running jobs | none
+head | Nyx | idle
+text | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · seen just now
+bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
-sect | Sessions | none in the last 15 min
+sect | Running jobs | none
 button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · click the pill again to close · right-click for the menu
 checking: Checking now… · last update hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
 old: Updated hh:mm (7 min ago) · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
-menu AE: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
-menu HM: Open a terminal on Helm / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
-menu TR: Open a terminal on Trident / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
-menu CH: Open a terminal on Chariot / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
-menu AN: Open a terminal on Ancile / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
-menu items On, every 60 s: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
+menu AT: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.11.0) / Uninstall... / - / Close until the next sign-in
+menu FG: Open a terminal on Forge / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.11.0) / Uninstall... / - / Close until the next sign-in
+menu IR: Open a terminal on Iris / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.11.0) / Uninstall... / - / Close until the next sign-in
+menu SE: Open a terminal on Selene / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.11.0) / Uninstall... / - / Close until the next sign-in
+menu NY: Open a terminal on Nyx / Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.11.0) / Uninstall... / - / Close until the next sign-in
+menu items On, every 60 s: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.11.0) / Uninstall... / - / Close until the next sign-in
 built menu matches the labels: True, Start with Windows enabled True
-menu items Off, every 300 s: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [1 minute, 2 minutes, x 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
+menu items Off, every 300 s: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [1 minute, 2 minutes, x 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / Start with Windows / - / About (version 1.11.0) / Uninstall... / - / Close until the next sign-in
 built menu matches the labels: True, Start with Windows enabled True
-menu items Missing, every 300 s: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [1 minute, 2 minutes, x 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / Start with Windows (not installed) / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
+menu items Missing, every 300 s: Show more details / Show all machines / Refresh now / - / Snooze alerts [For 1 hour, Until tomorrow morning] / Alerts: on (after 10 min offline) [x Show alerts, -, After 5 minutes offline, x After 10 minutes offline, After 15 minutes offline, After 30 minutes offline, -, Send a test alert] / Refresh every [1 minute, 2 minutes, x 5 minutes, 10 minutes] / Compact pill / x Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / Start with Windows (not installed) / - / About (version 1.11.0) / Uninstall... / - / Close until the next sign-in
 built menu matches the labels: True, Start with Windows enabled False
 task xml: on On, off Off, no setting On, trigger off only On, empty Missing, broken Missing
 task commands: /Change /TN "Machines Widget" /ENABLE | /Change /TN "Machines Widget" /DISABLE
@@ -123,13 +150,13 @@ settings defaults: alerts True, after 10, every taskbar True, compact False, sno
 settings set: alerts False, after 30, every taskbar False, compact True, snooze +3600 s, round trip True
 settings damaged: alerts True, after 10, every taskbar True, compact False, snooze 0, huge snooze 0
 snooze: 1 hour -> today hh:mm, morning in the evening -> tomorrow hh:mm, morning after midnight -> today hh:mm, off 0, in 3 days -> Wed hh:mm
-menu snoozed: Show more details / Show all machines / Refresh now / - / Snoozed until today hh:mm [For 1 hour, Until tomorrow morning, -, Resume alerts now] / Alerts: on (after 30 min offline) [x Show alerts, -, After 5 minutes offline, After 10 minutes offline, After 15 minutes offline, x After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / x Compact pill / Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.5.0) / Uninstall... / - / Close until the next sign-in
+menu snoozed: Show more details / Show all machines / Refresh now / - / Snoozed until today hh:mm [For 1 hour, Until tomorrow morning, -, Resume alerts now] / Alerts: on (after 30 min offline) [x Show alerts, -, After 5 minutes offline, After 10 minutes offline, After 15 minutes offline, x After 30 minutes offline, -, Send a test alert] / Refresh every [x 1 minute, 2 minutes, 5 minutes, 10 minutes] / x Compact pill / Show on every taskbar / - / Open Olympus Machines / Open the log / Edit config / Open the data folder / Reset position / x Start with Windows / - / About (version 1.11.0) / Uninstall... / - / Close until the next sign-in
 built snoozed menu matches the labels: True
 menu alerts off: Alerts: off, snooze enabled False, threshold enabled False, test alert enabled True
 alerts:
   alerts at +0 min: none
   alerts at +9 min: none
-  alerts at +10 min: Helm is offline
+  alerts at +10 min: Forge is offline
   alerts at +11 min: none
   alerts at +12 min: none
   alerts at +13 min: none
@@ -139,141 +166,130 @@ alerts:
   alerts at +40 min: none (retry at +46 min)
   alerts at +46 min: 3 machines are offline
   alerts at +47 min: none
-  saved and read back: offline Helm,Trident,Ancile, sent Helm,Trident,Ancile, broken file 0
+  saved and read back: offline Forge,Iris,Nyx, sent Forge,Iris,Nyx, broken file 0
   after a gap with no rounds the outage restarts at the next round: +63 min
-  handed to Windows: Helm is offline | No answer over ssh for 10 min (Connection timed out). Click to open Olympus Machines.
-  handed to Windows: Helm is offline | No answer over ssh for 18 min (Connection timed out). Click to open Olympus Machines.
-  handed to Windows: 3 machines are offline | Helm, Trident and Ancile have not answered over ssh for a while. Click to open Olympus Machines.
+  handed to Windows: Forge is offline | No answer over ssh for 10 min (Connection timed out). Click to open Olympus Machines.
+  handed to Windows: Forge is offline | No answer over ssh for 18 min (Connection timed out). Click to open Olympus Machines.
+  handed to Windows: 3 machines are offline | Forge, Iris and Nyx have not answered over ssh for a while. Click to open Olympus Machines.
 toast xml: <toast activationType="protocol" launch="https://example.com/?a=1&amp;b=2"><visual><binding template="ToastGeneric"><text>A &amp; B &lt;x&gt;</text><text>It&apos;s &quot;down&quot;</text><text placement="attribution">Machines widget</text></binding></visual></toast>
 toast script: apostrophe escaped True, app id True, exit codes True
 toast 1: xml loads, text 'No answer over ssh for 12 min (Connection refused)', script ASCII only True
 toast 2: xml loads, text 'No answer (“banner” ‚quoted‛)', script ASCII only True
 toast 3: xml loads, text 'No answer ([1mWelcome[0m to the box)', script ASCII only True
 toast 4: xml loads, text 'half  emoji and ', script ASCII only True
-compact pill at 1: width 94 of 180, matches drawn True, cell edges between dots True, cells AE HM AN
-compact pill at 1.25: width 118 of 225, matches drawn True, cell edges between dots True, cells AE HM AN
+compact pill at 1: width 96 of {{226|225}}, matches drawn True, cell edges between dots True, cells AT FG NY
+compact pill at 1.25: width 120 of {{283|281}}, matches drawn True, cell edges between dots True, cells AT FG NY
 card notice: Alerts snoozed until today hh:mm / then button
 footers: every 60 s / every 2 min / every 10 min; labels 1 minute, 2 minutes, 5 minutes, 10 minutes
-work parse: ok True, runs 1, run 2026-11-23-01-07-0708 running 26/32 left 1 h 20 min, next task 27 "Add the export test", headless 70.2;62.1, containers 2, prompt Fix the login bug, key [hidden]
+work parse: ok True, runs 1, run 2026-11-23-01-07-0708 running 26/32 left 1 h 20 min, next task 27 "Add the export test", headless 70.2;62.1, containers 2
 work parse cut off: ok False, runs 1, error the work check's answer was cut off
-command prompt: /my-work-hours mixed until hh:mm go api
+feed, 4 machines: AT 3 (working), IR none (idle), SE none (idle), NY none (idle)
+feed, 5 machines: AT 3 (working), FG 2 (working), IR none (idle), SE none (idle), NY none (idle)
+feed with a byte order mark and other keys: AT 3 (working), IR none (idle), SE none (idle), NY none (idle)
+feed refused, no file: AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed refused, : AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed refused, not json: AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed refused, []: AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed refused, {"schema":1,"machines":[: AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed refused, {"schema":2,"machines":[]}: AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed refused, {"machines":[]}: AT no plan data (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed without a machine: AT none (idle), IR no plan data (idle), SE no plan data (idle), NY no plan data (idle)
+feed 15 min old: AT 3 (working)
+feed 15.9 min old: AT plan data is 15 min old (idle)
+feed 16 min old: AT plan data is 16 min old (idle)
+feed 90 min old: AT plan data is 90 min old (idle)
+feed -30 min old: AT plan data is dated in the future (idle)
+feed without its time: AT plan data has no time (idle)
+feed ids: ON 1 (working), MA 1 (working), TH 1 (working), FO 1 (working), M2 no plan data (idle)
+job Past its ETA: failed, late, still running, ETA hh:mm, end unknown, 2 of 5 checks, unknown · unknown · unknown, runs now True
+job After its ETA: failed, passed late hh:mm, ETA hh:mm, end hh:mm, 5 of 5 checks, unknown · unknown · unknown, runs now False
+job On time: succeeded, ETA hh:mm, end hh:mm, 5 of 5 checks, unknown · unknown · unknown, runs now False
+job Another state: paused, ETA unknown, end unknown, checks unknown, unknown · unknown · unknown, runs now False
+job Only a title: unknown, ETA unknown, end unknown, checks unknown, unknown · unknown · unknown, runs now False
+config planFeed {"path":"C:/demo/plan-feed.json"}: path C:/demo/plan-feed.json, read on this PC
+config planFeed {"machine":"box","path":"~/plan-feed.json"}: path ~/plan-feed.json, read on Box
+config planFeed {"machine":"Here","path":"~/plan-feed.json"}: path ~/plan-feed.json, read on this PC
+config planFeed "plan-feed.json": config.json: "planFeed" needs the "path" of its file (at most 260 characters) (showing this PC only)
+config planFeed {}: config.json: "planFeed" needs the "path" of its file (at most 260 characters) (showing this PC only)
+config planFeed {"machine":"gone","path":"x"}: config.json: "planFeed": "gone" is not 1 of the "machines" (showing this PC only)
+view of 4 machines at 2560x1387, 100%: 16,16 1256x669 | 1288,16 1256x669 | 16,702 1256x669 | 1288,702 1256x669
+  the first 4 equal, bands 16 16 16 16, gaps 16 17 px (gutter 16), no scroll bar, smallest text 18.4 px, texts cut: none, jobs behind +N more: 0 0 0 0
+view of 5 machines at 2560x1387, 100%: 16,16 1256x441 | 1288,16 1256x441 | 16,473 1256x441 | 1288,473 1256x441 | 16,930 2528x441
+  the first 4 equal, the last spans its row, bands 16 16 16 16, gaps 16 16 px (gutter 16), no scroll bar, smallest text 14.7 px, texts cut: none, jobs behind +N more: 2 0 0 0 0
+view of 4 machines at 1920x1080, 125%: 20,20 930x510 | 970,20 930x510 | 20,550 930x510 | 970,550 930x510
+  the first 4 equal, bands 20 20 20 20, gaps 20 20 px (gutter 20), no scroll bar, smallest text 14.7 px, texts cut: none, jobs behind +N more: 5 0 0 0
+view of 5 machines at 1920x1080, 125%: 20,20 930x333 | 970,20 930x333 | 20,373 930x333 | 970,373 930x333 | 20,727 1880x333
+  the first 4 equal, the last spans its row, bands 20 20 20 20, gaps 20 20 px (gutter 20), no scroll bar, smallest text 14.7 px, texts cut: none, jobs behind +N more: 8 2 0 0 2
+view of 4 machines at 1920x1080, 100%: 16,16 936x516 | 968,16 936x516 | 16,548 936x516 | 968,548 936x516
+  the first 4 equal, bands 16 16 16 16, gaps 16 16 px (gutter 16), no scroll bar, smallest text 14.7 px, texts cut: none, jobs behind +N more: 0 0 0 0
+view of 5 machines at 1920x1080, 100%: 16,16 936x338 | 968,16 936x338 | 16,371 936x338 | 968,371 936x338 | 16,726 1888x338
+  the first 4 equal, the last spans its row, bands 16 16 16 16, gaps 16 17 px (gutter 16), no scroll bar, smallest text 14.7 px, texts cut: none, jobs behind +N more: 5 0 0 0 0
+card Atlas: Atlas | Working · seen 2 min ago | Windows 11 Home · this PC · AC, battery 80% · up 2 d | CPU | 23% | RAM | 50% |  of 32 GB | Disk | 30% |  of 931 GB | 5-hour limit | 18% | 100% up, 15 days | 5-hour limit resets hh:mm · score 89 · Docker 5 up · CI 4/4 up · 1 busy · pool demo-app#147 · 1 claude -p run | AI accounts · 3 of 6 active | Account A · 1 | Account B · 1 | Account C · 1 late | Account D | Account E · sign-in needed | Account F | Today: | 3 succeeded | 2 failed | 2 running | 3 waiting | Show how the score was made | Last 24 h: | 7 of 9 succeeded (78%) | 2 failed (22%) | Day plan | Account | Model | Effort | ETA | Result | Make the landing page faster |  · website | Account B | Opus 5.6 | high | hh:mm | 1 of 4 checks | Run the sample checks |  · demo-app | Account A | Opus 5.6 | max | hh:mm | 3 of 5 checks | Write the release notes |  · demo-app | Account A | Sonnet 5.6 | max | hh:mm | not started | Update the sample pictures |  · docs-site | Account D | Haiku 5.5 | medium | hh:mm | not started | Draw the sample chart |  · demo-app | Account B | Opus 5.6 | max | hh:mm | not started | Check the sample links |  · website | Account B | Haiku 5.5 | medium | hh:mm | failed: passed late hh:mm | Move the sample data to the new tables |  · demo-api | Account C | Sonnet 5.6 | max | hh:mm | failed: late, still running | Fix the sample typos |  · docs-site | Account A | Haiku 5.5 | low | hh:mm | passed hh:mm | +2 more: 2 succeeded
+  rows: 3 succeeded, 2 failed, 2 running, 3 waiting
+card Iris: Iris | Idle · seen 9 min ago | Windows 11 Pro · AC power · up 2 d | GitHub CLI (gh) is signed out · Disk is 93% full | CPU | 23% | RAM | 50% |  of 32 GB | Disk | 93% |  of 931 GB | 5-hour limit | 0% | 93.5% up, 15 days | 5-hour limit resets hh:mm · score 40 · Docker 6 up · CI unknown | AI accounts · 0 of 3 active | Account A | Account B | Account F · sign-in needed | Today: | 2 succeeded | 1 failed | 0 running | 1 waiting | Show how the score was made | Last 24 h: | 2 of 3 succeeded (67%) | 1 failed (33%) | Day plan | Account | Model | Effort | ETA | Result | Write the sample report |  · docs-site | Account A | Opus 5.6 | high | hh:mm | not started | Publish the sample package |  · demo-api | Account A | Sonnet 5.6 | max | hh:mm | failed: the package name is taken | Translate the sample page |  · website | Account B | Haiku 5.5 | medium | hh:mm | passed hh:mm | Test the sample form |  · website | Account B | Opus 5.6 | max | hh:mm | passed hh:mm
+  rows: 2 succeeded, 1 failed, 0 running, 1 waiting
+card Selene: Selene | Offline · seen 2 min ago | macOS (M4) · AC power · up 2 d | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | CPU | 23% | RAM | no reading | Disk | 30% |  of 931 GB | 5-hour limit | checking | 99% up, 15 days | Docker not installed · CI unknown | AI accounts · 0 of 2 active | Account A | Account B | Today: | 1 succeeded | 0 failed | 0 running | 1 waiting | Show how the score was made | Last 24 h: | 1 of 1 succeeded (100%) | 0 failed (0%) | Day plan | Account | Model | Effort | ETA | Result | Build the sample Mac app |  · demo-app | Account B | Sonnet 5.6 | high | hh:mm | not started | Record the sample demo |  · demo-app | Account A | Opus 5.6 | max | hh:mm | passed hh:mm
+  rows: 1 succeeded, 0 failed, 0 running, 1 waiting
+card Nyx: Nyx | Not checked yet · Olympus not reached | Windows 10 Pro · power: no reading · uptime: no reading | CPU | no reading | RAM | no reading | Disk | no reading | 5-hour limit | checking | no history yet | Docker unknown · CI unknown | AI accounts · 0 of 1 active | Account A | Today: | 0 succeeded | 0 failed | 0 running | 0 waiting | Last 24 h: | no finished job yet | Day plan: | no job today
+  rows: 0 succeeded, 0 failed, 0 running, 0 waiting
+card Forge: Forge | Working · seen 1 min ago | Ubuntu 22.04 · AC power · up 21 d | CPU | 61% | RAM | 44% |  of 64 GB | Disk | 35% |  of 1.8 TB | 5-hour limit | 42% | no history yet | 5-hour limit resets hh:mm · Docker 3 up · CI unknown | AI accounts · 1 of 3 active | Account A | Account B | Account D · 2 | Today: | 3 succeeded | 1 failed | 2 running | 3 waiting | Last 24 h: | 4 of 5 succeeded (80%) | 1 failed (20%) | Day plan | Account | Model | Effort | ETA | Result | Build the nightly sample |  · demo-app | Account D | Opus 5.6 | max | hh:mm | 2 of 3 checks | Check the sample backups |  · demo-api | Account D | Opus 5.6 | high | hh:mm | 1 of 2 checks | Sort the sample photos |  · website | Account A | Haiku 5.5 | low | hh:mm | not started | Compare the sample prices |  · website | Account B | Sonnet 5.6 | medium | hh:mm | not started | Clean the sample cache |  · demo-app | Account A | Haiku 5.5 | low | hh:mm | not started | Day plan, continued | Account | Model | Effort | ETA | Result | Load test the sample API |  · demo-api | Account B | Sonnet 5.6 | high | hh:mm | failed: 3 checks failed | Import the sample orders |  · demo-api | Account D | Opus 5.6 | max | hh:mm | passed hh:mm | Shrink the sample images |  · website | Account A | Haiku 5.5 | medium | hh:mm | passed hh:mm | Rename the sample tables |  · demo-api | Account B | Sonnet 5.6 | high | hh:mm | passed hh:mm
+  rows: 3 succeeded, 1 failed, 2 running, 3 waiting
+low card: Atlas | Working · seen 2 min ago | CPU | 23% | RAM | 50% | Disk | 30% | 5-h limit | 18% | AI accounts · 3 of 6 active
+low card: Iris | Idle · seen 9 min ago | CPU | 23% | RAM | 50% | Disk | 93% | 5-h limit | 0% | GitHub CLI (gh) is signed out · Disk is 93% full | AI accounts · 0 of 3 active
+low card: Selene | Offline · seen 2 min ago | CPU | 23% | RAM | no reading | Disk | 30% | 5-h limit | checking | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | AI accounts · 0 of 2 active
+low card: Nyx | Not checked yet | CPU | no reading | RAM | no reading | Disk | no reading | 5-h limit | checking | AI accounts · 0 of 1 active
+low card: Forge | Working · seen 1 min ago | CPU | 61% | RAM | 44% | Disk | 35% | 5-h limit | 42% | AI accounts · 1 of 3 active
+busy view: cards 930x510, all equal, no scroll bar, hidden 10 2 0 0, rows to click 2: +10 more: 2 running · 3 waiting · 2 failed · 3 succeeded
+busy view, Atlas opened: cards 930x873, all equal, scrolls, hidden 0 0 0 0, rows to click 1: Show fewer
+card, no feed: idle · seen 2 min ago | AI accounts: | No plan data | Today: | No plan data | Show how the score was made | Last 24 h: | No plan data | Day plan: | No plan data
+card, broken feed: idle · seen 2 min ago | AI accounts: | No plan data | Today: | No plan data | Show how the score was made | Last 24 h: | No plan data | Day plan: | No plan data
+card, not in the feed: idle · seen 2 min ago | AI accounts: | No plan data | Today: | No plan data | Show how the score was made | Last 24 h: | No plan data | Day plan: | No plan data
+card, 42 min old: idle · seen 2 min ago | AI accounts · 3 of 6 active | plan data is 42 min old | Account A · 1 | Account B · 1 | Account C · 1 late | Account D | Account E · sign-in needed | Account F | Today: | 3 succeeded | 2 failed | 2 running | 3 waiting | Show how the score was made | Last 24 h: | 7 of 9 succeeded (78%) | 2 failed (22%) | Day plan | Account | Model | Effort | ETA | Result | Make the landing | page faster | website | Account B | Opus 5.6 | high | hh:mm | 1 of 4 checks | Run the sample | checks | demo-app | Account A | Opus 5.6 | max | hh:mm | 3 of 5 checks | Write the release | notes |  · demo-app | Account A | Sonnet 5.6 | max | hh:mm | not started | Update the | sample pictures | docs-site | Account D | Haiku 5.5 | medium | hh:mm | not started | Draw the sample | chart |  · demo-app | Account B | Opus 5.6 | max | hh:mm | not started | Day plan, continued | Account | Model | Effort | ETA | Result | Check the sample | links |  · website | Account B | Haiku 5.5 | medium | hh:mm | failed: passed | late hh:mm | Move the sample | data to the new | tables |  · demo-api | Account C | Sonnet 5.6 | max | hh:mm | failed: late, still | running | Fix the sample | typos |  · docs-site | Account A | Haiku 5.5 | low | hh:mm | passed hh:mm | Add a search box | to the docs | docs-site | Account D | Opus 5.6 | high | hh:mm | passed hh:mm | Upgrade the | sample packages | demo-api | Account A | Sonnet 5.6 | max | hh:mm | passed hh:mm
+card, parts missing: idle · seen 2 min ago | AI accounts · unknown of 2 active | Account A · unknown | Account B | Today: | unknown succeeded | 1 failed | unknown running | unknown waiting | Show how the score was made | Last 24 h: | unknown | Day plan | Account | Model | Effort | ETA | Result | Only a title | unknown | unknown | unknown | unknown | unknown
+chips: A · active | B · 1 + 1 late | C · 1 late | D · sign-in needed | E · unknown
+5-hour reset: "16.20", "05.00", "00.05", "Nov 22, 4.20pm (Europe/Rome)", ""
+last 24 h, 0 and 0: no finished job yet
+last 24 h, 7 and 2: 7 of 9 succeeded (78%) · 2 failed (22%)
+last 24 h, 1 and 0: 1 of 1 succeeded (100%) · 0 failed (0%)
+last 24 h, 0 and 3: 0 of 3 succeeded (0%) · 3 failed (100%)
+last 24 h, 299 and 1: 299 of 300 succeeded (99%) · 1 failed (1%)
+last 24 h, 1 and 299: 1 of 300 succeeded (1%) · 299 failed (99%)
+last 24 h, ? and 2: unknown
+last 24 h, 2 and ?: unknown
+score detail, 4 machines at 2560x1387, 100%: closed, "Show how the score was made" on 3 cards and else the same view as without the texts True; Atlas opened, its 6 texts True, on another card False, jobs behind +N more 0 0 0 0 then 0 0 0 0, none lost, no scroll bar
+score detail, 5 machines at 2560x1387, 100%: closed, "Show how the score was made" on 3 cards and else the same view as without the texts True; Atlas opened, its 6 texts True, on another card False, jobs behind +N more 2 0 0 0 0 then 2 0 0 0 0, none lost, scrolls
+score detail, 4 machines at 1920x1080, 125%: closed, "Show how the score was made" on 3 cards and else the same view as without the texts True; Atlas opened, its 6 texts True, on another card False, jobs behind +N more 5 0 0 0 then 5 0 0 0, none lost, scrolls
+score detail, 5 machines at 1920x1080, 125%: closed, "Show how the score was made" on 3 cards and else the same view as without the texts True; Atlas opened, its 6 texts True, on another card False, jobs behind +N more 8 2 0 0 2 then 7 0 0 0 0, none lost, scrolls
+score detail refused or shown: no value as without, no method as without, no sample as without, no period as without, no confidence as without, no proof as without, a number as without, a null as without, a blank text as without, 401 characters as without, a text as without, a list as without, 400 characters shown, a 7th field shown
+score detail, 6 texts of 400 characters, 4 machines at 1920x1080, 125%: whole True, texts cut 0, every plan row inside its card True, no job lost True
+score detail, 6 texts of 400 characters, 5 machines at 1920x1080, 125%: whole True, texts cut 0, every plan row inside its card True, no job lost True
+score detail, 6 texts of 400 characters, 4 machines at 2560x1387, 100%: whole True, texts cut 0, every plan row inside its card True, no job lost True
+score detail, 6 texts of 400 characters, 5 machines at 2560x1387, 100%: whole True, texts cut 0, every plan row inside its card True, no job lost True
+score detail, 6 texts of 400 characters, 4 machines at 700x700, 100%: whole True, texts cut 0, every plan row inside its card True, no job lost True
+score detail, 6 texts of 400 characters, 5 machines at 700x700, 100%: whole True, texts cut 0, every plan row inside its card True, no job lost True
+words of every view: over 1000 texts, 0 with a removed word
 details button at 1.25: inside the card
-details window at 1.25: picture fits the width yes, taller than the view yes, scrolls yes; after a resize: picture fits the width yes, taller than the view yes, scrolls yes
+details window at 1.25: as wide as the window, taller, scrolls, the gutter all around; after a resize: as wide as the window, taller, scrolls, the gutter all around
+details window, larger: as wide as the window, as tall, no scroll bar, the gutter all around; Atlas opened: as wide as the window, taller, scrolls, the gutter all around; closed again: as wide as the window, as tall, no scroll bar, the gutter all around
+details window, click on how Atlas's score was made: score lines on 1 card(s), as wide as the window, taller, scrolls, the gutter all around; beside the words: score lines on 1 card(s), as wide as the window, taller, scrolls, the gutter all around; on them again: score lines on 0 card(s), as wide as the window, as tall, no scroll bar, the gutter all around
+details window, 1 machine: as wide as the window, as tall, no scroll bar, the gutter all around
 details button at 1: inside the card
-details window at 1: picture fits the width yes, taller than the view yes, scrolls yes; after a resize: picture fits the width yes, taller than the view yes, scrolls yes
-usage parse: Zeus 18/96 cli, Helios 91 widget no 5-hour True, empty ok False error the usage check did not finish
+details window at 1: as wide as the window, taller, scrolls, the gutter all around; after a resize: as wide as the window, taller, scrolls, the gutter all around
+details window, larger: as wide as the window, as tall, no scroll bar, the gutter all around; Atlas opened: as wide as the window, taller, scrolls, the gutter all around; closed again: as wide as the window, as tall, no scroll bar, the gutter all around
+details window, click on how Atlas's score was made: score lines on 1 card(s), as wide as the window, taller, scrolls, the gutter all around; beside the words: score lines on 1 card(s), as wide as the window, taller, scrolls, the gutter all around; on them again: score lines on 0 card(s), as wide as the window, as tall, no scroll bar, the gutter all around
+details window, 1 machine: as wide as the window, as tall, no scroll bar, the gutter all around
+usage parse: Kronos 18/96 cli, Hyperion 91 widget no 5-hour True, empty ok False error the usage check did not finish
 claude -p counts: work run True, usage check False, remote usage check False
 usage account: a@b.c | owner@example.com · Example Labs
-## details
-title | All work
-head | Aegis | working · seen just now
-meter | 
-sect | Claude Code usage | synced 6:00am · just now
-acct | owner@example.com | Example Labs
-usage | 5-hour limit · resets Nov 23, 10:20am | 18% used
-usage | Weekly limit · resets Nov 25, 3pm | 96% used
-sect | Claude Code sessions | 6
-sess | p1 | 1 min ago
-prompt | Last prompt: “prompt for p1”
-step | Run the checks | 2/5 done
-sess | p2 (automated) | 2 min ago
-prompt | Last prompt: “prompt for p2”
-step | no task list
-sess | p3 | 3 min ago
-prompt | Last prompt: “prompt for p3”
-step | no task list
-sess | p4 | 4 min ago
-prompt | Last prompt: “prompt for p4”
-step | no task list
-sess | p5 | 5 min ago
-prompt | Last prompt: “prompt for p5”
-step | no task list
-sess | p6 | 6 min ago
-prompt | Last prompt: “prompt for p6”
-step | no task list
-sect | claude -p and work-hours runs | 0 claude -p runs
-text | Collecting work-hours runs, run times and containers…
-sect | CI runners and containers | runner list unavailable
-text | GitHub runners: list unavailable
-text | Docker: unknown (no heartbeat)
-sect | Sign-in and processes
-text | Claude Code: signed in · 6 active sessions · 1 process
-text | GitHub CLI (gh): signed in
-head | Helm | idle · seen just now
-meter | 
-sect | Claude Code usage | synced 5:40am · 20 min ago
-usage | 5-hour limit · resets Nov 23, 11:59am | 0% used
-usage | Weekly limit · resets Nov 26, 7:59pm (America/Los_Angeles) | 72.5% used
-text | The latest check failed: no answer in 40 s
-sect | Claude Code sessions | 1
-sess | api (automated) | 1 min ago
-prompt | Last prompt: “Fix the login bug, key [hidden]”
-step | no task list
-sect | claude -p and work-hours runs | 2 claude -p runs · 1 work-hours run
-sess | claude -p run | running 1 h 10 min
-sess | claude -p run | running 1 h 02 min
-sess | work-hours run 2026-11-23-01-07-0708 · running | 26/32 tasks · 1 h 20 min left
-prompt | Next: task 27 "Add the export test"
-step | 4 h 10 min of 5.5 h worked | 26/32 done
-sect | CI runners and containers | runner list unavailable · 2 containers running
-text | GitHub runners: list unavailable
-text | Docker: unknown (no heartbeat)
-sess | hades-01 | Up 3 hours
-sess | old-db | Exited (0) 2 days ago
-sect | Sign-in and processes
-text | Claude Code: signed in · 1 active session · 1 claude -p run · 1 process
-text | GitHub CLI (gh): signed in
-head | Trident | idle · seen just now
-warn | GitHub CLI (gh) is signed out
-meter | 
-sect | Claude Code usage | not read
-warn | Usage not read: Claude Code printed no limits (signed out?)
-sect | Claude Code sessions | 0
-text | None active in the last 15 min
-sect | claude -p and work-hours runs | 0 claude -p runs
-warn | Work check failed: the work check's answer was cut off
-sect | CI runners and containers | runner list unavailable
-text | GitHub runners: list unavailable
-text | Docker: unknown (no heartbeat)
-sect | Sign-in and processes
-text | Claude Code: signed in · no active session · 1 process
-text | GitHub CLI (gh): signed out
-head | Chariot | offline · seen just now
-warn | Offline: ssh failed (Connection timed out)
-meter | 
-sect | Claude Code usage | synced 5:47am · 12 min ago
-usage | 5-hour limit · nothing used yet | 0% used
-usage | Weekly limit | 91% used
-text | From the Mac's Claude usage widget
-sect | Sessions and runs | unknown while offline
-sect | CI runners and containers | runner list unavailable
-text | GitHub runners: list unavailable
-text | Docker: unknown (no heartbeat)
-sect | Sign-in and processes
-text | Claude Code: signed in · sessions unknown · 1 process
-text | GitHub CLI (gh): signed in
-head | Ancile | idle · seen just now
-meter | 
-sect | Claude Code usage | checking…
-text | Reading the 5-hour and weekly limits…
-sect | Claude Code sessions | 0
-text | None active in the last 15 min
-sect | claude -p and work-hours runs | 0 claude -p runs
-text | Collecting work-hours runs, run times and containers…
-sect | CI runners and containers | runner list unavailable
-text | GitHub runners: list unavailable
-text | Docker: unknown (no heartbeat)
-sect | Sign-in and processes
-text | Claude Code: signed in · no active session · 1 process
-text | GitHub CLI (gh): signed in
-foot | Updated hh:mm · every 60 s while this view is open · scroll for more
-cells: AE AE HM AN AN
-pill layout at 1: width matches drawn pill yes, cell edges between codes yes
-pill layout at 1.25: width matches drawn pill yes, cell edges between codes yes
-config default: Aegis/AE/local/-/Windows 11 Home/6, Helm/HM/unix/hades/Ubuntu 22.04/2, Trident/TR/win/poseidon/Windows 11 Pro/4, Chariot/CH/unix/helios/macOS (M4)/3, Ancile/AN/win/ares/Windows 10 Pro/2
-config 3 machines: Aegis/AE/local/-/Windows 11 Home/6, Helm/HM/unix/hades-lan/Ubuntu 22.04/2, Build box/BU/unix/builder@build-1.test/Ubuntu 24.04/1
-config broken JSON: Aegis/AE/local/-/Windows 11 Home/6, Helm/HM/unix/hades-lan/Ubuntu 22.04/2, Build box/BU/unix/builder@build-1.test/Ubuntu 24.04/1 | error: config.json: Invalid object passed in, ':' or '}' expected. (30): {"machines": [ {"name": "Zeus" (still using the last good config)
-config broken at the first start: Aegis/AE/local/-/Windows 11 Home/6, Helm/HM/unix/hades/Ubuntu 22.04/2, Trident/TR/win/poseidon/Windows 11 Pro/4, Chariot/CH/unix/helios/macOS (M4)/3, Ancile/AN/win/ares/Windows 10 Pro/2 | error: config.json: Invalid JSON primitive: not. (showing the built-in machines)
+cells: AT AT FG NY NY
+pill layout at 1: {{226|225}}x34 px, width matches drawn pill yes, cell edges between names yes, HW height and padding yes, cell widths (DIP) 43 47 31 52 36
+pill layout at 1.25: {{283|281}}x43 px, width matches drawn pill yes, cell edges between names yes, HW height and padding yes, cell widths (DIP) 43 47 31 52 36
+config default: DEMO-PC/DE/local/-/Windows/0
+config Edit config creates: DEMO-PC/DE/local/-//0
+config 3 machines: Atlas/AT/local/-/Windows 11 Home/0, Talos/TA/unix/typhon-lan/Ubuntu 22.04/2, Build box/BU/unix/builder@build-1.test/Ubuntu 24.04/1
+config every key: Talos/TA/unix/typhon//0, Box/BO/unix/box//0, seat typhon, former Typhon and Old box/Crate, icons visor and (first letter), runner sources orgs/example-org, scores https://scores.example.com/api/today
+config broken JSON: Atlas/AT/local/-/Windows 11 Home/0, Talos/TA/unix/typhon-lan/Ubuntu 22.04/2, Build box/BU/unix/builder@build-1.test/Ubuntu 24.04/1 | error: config.json: Invalid object passed in, ':' or '}' expected. (32): {"machines": [ {"name": "Kronos" (still using the last good config)
+config broken at the first start: DEMO-PC/DE/local/-/Windows/0 | error: config.json: Invalid JSON primitive: not. (showing this PC only)
 config refused: config.json: the file is not a JSON object (still using the last good config) | kept 3
 config refused: config.json: "machines" must list at least 1 machine (still using the last good config) | kept 3
 config refused: config.json: "machines" must list at least 1 machine (still using the last good config) | kept 3
@@ -282,29 +298,46 @@ config refused: config.json: machine 1 has no "name" (still using the last good 
 config refused: config.json: A: "ssh" must be a host alias (letters, digits, . _ - @) (still using the last good config) | kept 3
 config refused: config.json: A: "ssh" must be a host alias (letters, digits, . _ - @) (still using the last good config) | kept 3
 config refused: config.json: A: "ssh" (the ssh host alias) is missing (still using the last good config) | kept 3
-config refused: config.json: A: "kind" must be "local" (this PC), "win" or "unix" (still using the last good config) | kept 3
+config refused: config.json: A: "kind" must be "local" (this PC), "win", "unix" or "android" (still using the last good config) | kept 3
 config refused: config.json: A: "code" must be 1 to 3 letters or digits (still using the last good config) | kept 3
-config refused: config.json: "Aegis" is listed twice (still using the last good config) | kept 3
+config refused: config.json: "kronos" is listed twice (still using the last good config) | kept 3
+config refused: config.json: "old" is listed twice (still using the last good config) | kept 3
+config refused: config.json: A: "icon" must be one of bolt, visor, prongs, sun, sword (still using the last good config) | kept 3
+config refused: config.json: A: "former" must be a list of words (still using the last good config) | kept 3
+config refused: config.json: "runnerSources": "users/x" must be "orgs/<org>" or "repos/<owner>/<repo>" (still using the last good config) | kept 3
+config refused: config.json: "scoresUrl" must be an https:// address (still using the last good config) | kept 3
 config refused:  | kept 2
 config refused: config.json: only 1 machine can be "local" (this PC) (still using the last good config) | kept 3
 config refused: config.json: the name "A name that is far t…" is longer than 20 characters (still using the last good config) | kept 3
 config refused: config.json: "machines" lists 9; the pill has room for 8 (still using the last good config) | kept 3
-config example: parses to the built-in machines
-config local kind drops the ssh alias: Aegis/AE/local/-/Windows 11 Home/6
-pill with 3 machines: codes AE NO N2, width 108 (compact 62), height 34, cells 3, last cell Node 2
-pill with 8 machines: codes AE NO N2 N3 N4 N5 N6 N7, width 265 (compact 142), height 34, cells 8, last cell Node 7
-history rows: Helm 168 (a level change or every 5 min), Aegis 168, Ancile none (never checked), Chariot none (late checks)
-history Helm days (UTC): - - - - - - - - - - - - 84.7 - 100 | total 88.1
-history Helm days (UTC-6): - - - - - - - - - - - - 84.7 - 100
-history Ancile: - - - - - - - - - - - - - - - | total none
-history round trip: True, 9764 characters
-history prune, Helm rows: now 216, 15 days after Nov 20 hh:mm 111, 16 days after the last 0
+config tablet refused: config.json: Echo: "via" (the machine that holds the debug bridge) is missing (still using the last good config) | kept 3
+config tablet refused: config.json: Echo: "device" must be its name in the debug bridge (letters, digits, spaces, . _ : - ( )) (still using the last good config) | kept 3
+config tablet refused: config.json: Echo: "device" must be its name in the debug bridge (letters, digits, spaces, . _ : - ( )) (still using the last good config) | kept 3
+config tablet refused: config.json: Echo: "via": "Bax" is not 1 of the computers in "machines" (still using the last good config) | kept 3
+config tablet refused: config.json: Echo: "via": "Echo" is not 1 of the computers in "machines" (still using the last good config) | kept 3
+config tablet: Box/BO/unix/box//0, Echo/EC/android/-/Android/0, device adb-echo-1 (2)._adb-tls-connect._tcp, ssh -W 127.0.0.1:5037 -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR box
+config tablet: Box/BO/unix/box//0, Echo/EC/android/-/Android/0, device 127.0.0.1:5555, ssh -W 127.0.0.1:5099 -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR box
+config tablet refused: config.json: Echo: "bridgePort" must be a number from 1 to 65535 (the debug bridge's port, 5037 when left out) (still using the last good config) | kept 3
+config tablet refused: config.json: Echo: "bridgePort" must be a number from 1 to 65535 (the debug bridge's port, 5037 when left out) (still using the last good config) | kept 3
+config tablet refused: config.json: Echo: "bridgePort" must be a number from 1 to 65535 (the debug bridge's port, 5037 when left out) (still using the last good config) | kept 3
+config plan feed on a tablet: config.json: "planFeed": Echo is a tablet: the file must be on a computer (still using the last good config)
+config example: parses to the sample fleet and a tablet
+config local kind drops the ssh alias: Kronos/KR/local/-//0
+pill with 3 machines: codes KR NO N2, width {{181|184}} (compact 64), height 34, cells 3, last cell Node 2
+pill with 8 machines: codes KR NO N2 N3 N4 N5 N6 N7, width {{460|466}} (compact 144), height 34, cells 8, last cell Node 7
+history rows: Forge 168 (a level change or every 5 min), Atlas 168, Nyx none (never checked), Selene none (late checks)
+history Forge days (UTC): - - - - - - - - - - - - 84.7 - 100 | total 88.1
+history Forge days (UTC-6): - - - - - - - - - - - - 84.7 - 100
+history Nyx: - - - - - - - - - - - - - - - | total none
+history round trip: True, 9762 characters
+history prune, Forge rows: now 216, 15 days after Nov 20 hh:mm 111, 16 days after the last 0
 history damaged: {"v":1,"m":{"A":[[1,2],[5,0]]}}, not JSON 0
+history with an unlisted machine's rows: keys Atlas Talos (Talos 2 rows), shown AT 100 IR - SE - NY -, Talos rows 16 days later gone
 history file: saved and loaded the same True, not dirty True
 history file damaged: 0 machines, kept as .corrupt True
-history file locked at start: after a save while still locked Old, after the next save Helm Old
+history file locked at start: after a save while still locked Old, after the next save Forge Old
 settings file locked at start: file while still locked 'compact=1;interval=300;', after the next save compact True, interval 300, alerts False, in use compact True
-alerts file locked at start: Chariot offline since the saved start True, alerts shown again 0
+alerts file locked at start: Selene offline since the saved start True, alerts shown again 0
 text cuts whole: task cell True (59 chars), config name message True, saved search True (199 chars), 140-char cut True, monogram '🚀' True
 atomic write: new file 'first', replaced 'second é', BOM False, .tmp left False, read back 'second é'
 ages: -5 => just now | 0 => just now | 0.99 => just now | 1 => 1 min ago | 59.9 => 59 min ago | 60 => 1 h ago | 2879 => 47 h ago | 2880 => 2 d ago | Infinity => never
@@ -312,57 +345,53 @@ ssh options: -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR demo-host |
 ## uptime rows (sample)
 sect | Uptime, last 15 days | 100 % up
 uptime | Nov 8 | Today
-sect | Uptime, last 15 days | 98.3 % up
-uptime | Nov 8 | Today
 sect | Uptime, last 15 days | 93.5 % up
 uptime | Nov 8 | Today
 sect | Uptime, last 15 days | 99 % up
 uptime | Nov 8 | Today
 sect | Uptime, last 15 days | no history yet
 uptime | Nov 8 | Today
-uptime AE: 100 100 100 100 100 100 100 100 100 100 100 100 100 100 100
-uptime HM: 100 100 100 100 75 100 100 100 100 100 100 100 100 100 100
-uptime TR: 100 100 100 100 100 100 100 100 100 10.1 100 95.8 100 100 100
-uptime CH: 100 100 100 100 100 100 - - 100 100 100 100 100 100 75
-uptime AN: - - - - - - - - - - - - - - -
-filter none: AE HM TR CH AN
-filter "ubuntu": HM
-filter "connection reset": CH
-filter "demo": AE HM
-filter "SAMPLE report": HM
-filter "windows signed": TR
+uptime AT: 100 100 100 100 100 100 100 100 100 100 100 100 100 100 100
+uptime IR: 100 100 100 100 100 100 100 100 100 10.1 100 95.8 100 100 100
+uptime SE: 100 100 100 100 100 100 - - 100 100 100 100 100 100 75
+uptime NY: - - - - - - - - - - - - - - -
+filter none: AT IR SE NY
+filter "ubuntu": none
+filter "connection reset": SE
+filter "demo": AT
+filter "SAMPLE checks": AT
+filter "windows signed": IR
 filter "nothing-matches": none
-filter "runner-1": AE
-filter state working: AE HM
-filter state idle: TR
-filter state offline: CH AN
-filter os windows: AE TR AN
-filter os linux: HM
-filter os macos: CH
-sort name: AE AN CH HM TR
-sort state: AE HM TR CH AN
-sort os: CH HM AN AE TR
-sort seen: AE HM CH TR AN
-sort sessions: AE HM TR CH AN
-sort cpu: HM AE TR CH AN
-sort disk: TR AE HM CH AN
-sort uptime: TR HM CH AE AN
-filter offline windows: AN
-list row AE: Aegis (this PC) | working · seen 2 min ago | Windows 11 Home | 2 min ago | 2 | 23 % | 30 % | 100 % | 
-list row HM: Helm | working · seen 2 min ago | Ubuntu 22.04 | 2 min ago | 1 | 71 % | 30 % | 98.3 % | 
-list row TR: Trident | idle · seen 9 min ago | Windows 11 Pro | 9 min ago | 0 | 23 % | 93 % | 93.5 % | Heartbeat 9 min old; GitHub CLI (gh) is signed out; Disk is 93 % full
-list row CH: Chariot | offline · seen 2 min ago | macOS (M4) | 2 min ago | unknown | 23 % | 30 % | 99 % | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
-list row AN: Ancile | offline · Olympus not reached | Windows 10 Pro | no heartbeat | unknown |  |  | no history yet | Offline: not checked yet
+filter "runner-1": AT
+filter state working: AT
+filter state idle: IR
+filter state offline: SE NY
+filter os windows: AT IR NY
+filter os linux: none
+filter os macos: SE
+sort name: AT IR NY SE
+sort state: AT IR SE NY
+sort os: SE NY AT IR
+sort seen: AT SE IR NY
+sort jobs: AT IR SE NY
+sort cpu: AT IR SE NY
+sort disk: IR AT SE NY
+sort uptime: IR SE AT NY
+filter offline windows: NY
+list row AT: Atlas (this PC) | working · seen 2 min ago | Windows 11 Home | 2 min ago | 3 | 23 % | 30 % | 100 % | 
+list row IR: Iris | idle · seen 9 min ago | Windows 11 Pro | 9 min ago | 0 | 23 % | 93 % | 93.5 % | Heartbeat 9 min old; GitHub CLI (gh) is signed out; Disk is 93 % full
+list row SE: Selene | offline · seen 2 min ago | macOS (M4) | 2 min ago | 0 | 23 % | 30 % | 99 % | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
+list row NY: Nyx | offline · Olympus not reached | Windows 10 Pro | no heartbeat | 0 | no reading | no reading | no history yet | Offline: not checked yet
 view settings: search 'demo = api', state offline, os macos, sort cpu, alerts False, round trip True
 view settings damaged: state '', os '', sort '', search 200 characters
-card alert: Olympus not reached (timed out): hardware may be out of date
+card alert: Olympus not reached (timed out): readings come from the widget's own check
 card alert: config.json: Invalid object passed in, ':' or '}' expected. (1): { (still using the last good config)
-details alert: Olympus not reached (timed out): hardware may be out of date
-details alert: config.json: Invalid object passed in, ':' or '}' expected. (1): { (still using the last good config)
-alerts after Ares is removed: offline 2 -> 1, alerted 2 -> 1
+extended view title: Machines · all work · updated hh:mm · Olympus not reached (timed out): readings come from the widget's own check · config.json: Invalid object passed in, ':' or '}' expected. (1): { (still using the last good config)
+extended view title, checking 5 min later: Machines · all work · checking now, last update hh:mm (5 min ago) · Olympus not reached (timed out): readings come from the widget's own check · config.json: Invalid object passed in, ':' or '}' expected. (1): { (still using the last good config)
+alerts after Krios is removed: offline 2 -> 1, alerted 2 -> 1
 menu new items: Show all machines at 1, Edit config at 12 (Open the data folder at 13), clicks 11
-all machines window: Machines widget: all machines | 2 of 5 machines: Ancile, Chariot
-all machines window, first run: 4 of 5 machines: Ancile, Chariot, Helm, Trident
+all machines window: Machines widget: all machines | 2 of 4 machines: Nyx, Selene
+all machines window, first run: 3 of 4 machines: Iris, Nyx, Selene
 step label: next step not named yet | all steps done | Ship it
 problems column: 496 | 230
 TC-88 limits read 2 min ago => lims: 5-hour 95% used (resets Nov 20, 1:59pm)
@@ -370,107 +399,150 @@ TC-88 limits read 2880 min ago => lims: 5-hour 95% used (resets Nov 20, 1:59pm) 
 TC-88 limits read 2 min ago, last check failed => lims: 5-hour 95% used (resets Nov 20, 1:59pm) | text: Claude limits from 2 min ago · last check failed
 TC-93 disk, memory 89.6 %, battery 29.6 % => Disk is 90 % full / Memory is 90 % used
 TC-98 long prompt with an emoji at the cut => 299 chars, half an emoji left False
-name map: Aegis AE, seat zeus, was Zeus, ssh (this PC)
-name map: Helm HM, seat hades, was Hades, ssh hades
-name map: Trident TR, seat poseidon, was Poseidon, ssh poseidon
-name map: Chariot CH, seat helios, was Helios, ssh helios
-name map: Ancile AN, seat ares, was Ares, ssh ares
-canonical: zeus -> Aegis, POSEIDON -> Trident, Helm -> Helm, Box -> Box
-heartbeat Aegis: 2 min old, cpu 12, badge '', problems 0
-heartbeat Helm: none, badge 'no heartbeat', problems 0
-heartbeat Trident: 12 min old, cpu 5, badge 'heartbeat 12 min old', problems 0
-heartbeat Chariot: 1 min old, cpu 7, badge '', problems 0
-heartbeat Ancile: none, badge 'no heartbeat', problems 0
-runners: Trident 2/2 busy trident-docker-1, Chariot 0/1
+name map: Atlas AT, seat kronos, was Kronos, ssh (this PC), icon bolt
+name map: Iris IR, seat okeanos, was Okeanos, ssh okeanos, icon prongs
+name map: Selene SE, seat hyperion, was Hyperion, ssh hyperion, icon sun
+name map: Nyx NY, seat krios, was Krios, ssh krios, icon sword
+canonical: kronos -> Atlas, OKEANOS -> Iris, Talos -> Talos, Box -> Box
+heartbeat Atlas: 2 min old, cpu 12, badge '', problems 0
+heartbeat Forge: none, badge 'no heartbeat', problems 0
+heartbeat Iris: 12 min old, cpu 5, badge 'heartbeat 12 min old', problems 0
+heartbeat Selene: 1 min old, cpu 7, badge '', problems 0
+heartbeat Nyx: none, badge 'no heartbeat', problems 0
+runners: Iris 2/2 busy iris-docker-1, Selene 0/1
 heartbeat badge: unknown => '' | 4 => '' | 5 => '' | 9.7 => 'heartbeat 9 min old' | 600 => 'no heartbeat' | Infinity => 'no heartbeat'
 probe extras: docker up, containers runner-a,db, pool known True, jobs demo-app#147, site work hours, pace 64 target 80.5, cell Pace / 64% · target 80.5% / yellow
 probe extras without a pool: docker none, pool known False, pool text idle, pace cell none
 worker.json current: "current": { "repo": "Example/api", "issue": 9 } => api#9, idle ''
-## closed tiles, Aegis open (sample)
-title | Machines | 2 working · 1 idle · 2 offline · 4/4 runners online · 3 sessions running · 1 claude -p run
-head | Aegis | working
-text | Windows 11 Home · zeus@ seat · seen 2 min ago · this PC · AC, battery 80 % · up 2 d
+## closed tiles, Atlas open (sample)
+title | Machines | 1 working · 1 idle · 2 offline · 4/4 runners online · 3 jobs running · 1 claude -p run
+head | Atlas | working
+text | Windows 11 Home · AC, battery 80 % · up 2 d · kronos@ seat · seen 2 min ago · this PC
 bars | CPU 23 % · RAM 50 % of 32 GB · Disk 30 % of 931 GB
 kv | Docker: 5 up · CI: 4/4 up · 1 busy
-kv | Job: demo-app#147 · Pace: 64% · target 70%
-lims | 5-hour 18% used (resets Nov 22, 4:20pm) · Weekly 64% used (resets Nov 25, 3pm)
-sect | Sessions | 2 active
-sess | demo-app · Demo app · sample session | +2 agents · now
-step | Run the sample checks | 2/6 done
-sess | website · Website · sample session | 3 min ago
+kv | Pool: demo-app#147 · Pace: 64% · target 70%
+lims | 5-hour 18% used (resets Nov 22, 4:20pm)
+sect | Running jobs | 3 · 1 claude -p run
+sess | Make the landing page faster · website | ETA hh:mm
+step | Account B · Opus 5.6 · high | 1 of 4 checks
+sess | Run the sample checks · demo-app | ETA hh:mm
+step | Account A · Opus 5.6 · max | 3 of 5 checks
+sess | Move the sample data to the new tables · demo-api | late · ETA hh:mm
+step | Account C · Sonnet 5.6 · max | 2 of 6 checks
 text | Busy runners: runner-1
-head | Helm | working
-text | Ubuntu 22.04 · hades@ seat · seen 2 min ago
-kv | Weekly: 93% · 5-hour: 72.5% · Pace: 93% · target 80% · Task: Write the sample report
-head | Trident | idle
-text | Windows 11 Pro · poseidon@ seat
+head | Iris | idle
+text | Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · okeanos@ seat
 warn | GitHub CLI (gh) is signed out
 warn | Disk is 93 % full
-kv | Weekly: 31% · 5-hour: 0% · Sessions: none
-head | Chariot | offline
-text | seen 2 min ago · Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
-head | Ancile | offline
-text | Olympus not reached · Offline: not checked yet
-alert | Olympus not reached (timed out): hardware may be out of date
+kv | 5-hour: 0% · Pace: 31% · target 80% · Jobs: none
+head | Selene | offline
+text | seen 2 min ago · Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) · CPU 23% · RAM no reading · Disk 30%
+head | Nyx | offline
+text | Olympus not reached · Offline: not checked yet · CPU, RAM and disk: no reading
+alert | Olympus not reached (timed out): readings come from the widget's own check
 button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
-open on a 1536x872 card: AE HM; after closing AE and opening CH: HM CH
-open on a 2560x1352 card: AE HM TR; after closing AE and opening CH: HM TR CH
+open on a 1536x872 card: AT IR; after closing AT and opening SE: IR NY
+open on a 2560x1352 card: AT IR; after closing AT and opening SE: IR NY
 score colours: none => – muted | 0 => 0 red | 49 => 49 red | 50 => 50 yellow | 79 => 79 yellow | 80 => 80 green | 100 => 100 green
-score parse zeus: 89, weakest Busy time, shipped full points, busy −3 pts, pace full points, quality −3 pts, ci −3 pts, health −2 pts
-score parse hades: 77, weakest Shipped work, shipped −17 pts, busy −1 pt, pace not measured, quality −4 pts, ci not measured, health full points
-score parse poseidon: 41, weakest Shipped work, shipped −24 pts, busy −10 pts, pace −12 pts, quality −6 pts, ci −5 pts, health −2 pts
-score parse helios: –, weakest none, shipped not measured, busy not measured, pace not measured, quality not measured, ci not measured, health not measured
+score parse kronos: 89, weakest Busy time, shipped full points, busy −3 pts, pace full points, quality −3 pts, ci −3 pts, health −2 pts
+score parse okeanos: 40, weakest Shipped work, shipped −34 pts, busy −14 pts, pace not measured, quality −9 pts, ci not measured, health −3 pts
+score parse hyperion: –, weakest none, shipped not measured, busy not measured, pace not measured, quality not measured, ci not measured, health not measured
 score answers: 401 error: the read token was refused (HTTP 401) | 503 error: the dashboard has no scores yet (HTTP 503) | 302 error: HTTP 302 | HTML error: the answer is not a scores list | no machines error: the answer is not a scores list | empty list ok, 0 keys | cut off error: the answer is not a scores list
-scores off (no token): AE off, HM off, TR off, CH off, AN off
-scores, API refused: AE – (the read token was refused (HTTP 401)), HM – (the read token was refused (HTTP 401)), TR – (the read token was refused (HTTP 401)), CH – (the read token was refused (HTTP 401)), AN – (the read token was refused (HTTP 401))
-scores, last read 20 min ago: AE – (last read 20 min ago: HTTP 503), HM – (last read 20 min ago: HTTP 503), TR – (last read 20 min ago: HTTP 503), CH – (last read 20 min ago: HTTP 503), AN – (last read 20 min ago: HTTP 503)
-scores, last read 14 min ago: AE 89, HM 77, TR 41, CH – (no score yet today), AN – (the dashboard has no score for this machine)
-scores, a real 0 and an unknown id: AE – (the dashboard has no score for this machine), HM – (the dashboard has no score for this machine), TR – (the dashboard has no score for this machine), CH – (the dashboard has no score for this machine), AN 0, AN colour red
+scores off (no token): AT off, IR off, SE off, NY off
+scores, API refused: AT – (the read token was refused (HTTP 401)), IR – (the read token was refused (HTTP 401)), SE – (the read token was refused (HTTP 401)), NY – (the read token was refused (HTTP 401))
+scores, last read 20 min ago: AT – (last read 20 min ago: HTTP 503), IR – (last read 20 min ago: HTTP 503), SE – (last read 20 min ago: HTTP 503), NY – (last read 20 min ago: HTTP 503)
+scores, last read 14 min ago: AT 89, IR 40, SE – (no score yet today), NY – (the dashboard has no score for this machine)
+scores, a real 0 and an unknown id: AT – (the dashboard has no score for this machine), IR – (the dashboard has no score for this machine), SE – (the dashboard has no score for this machine), NY 0, NY colour red
 pill redraw key changes: scores arrive True, 1 score changes True
-score pill at 1: height 40 (without scores 34, compact 34), fits the strip True, width same as without True
-score pill at 1.25: height 50 (without scores 42, compact 42), fits the strip True, width same as without True
-score pill at 1.5: height 60 (without scores 51, compact 51), fits the strip True, width same as without True
-## score rows (sample)
-head | Aegis
-sect | Score today | 89 of 100 · weakest: Busy time · computed 7 min ago
-sess | Shipped work · 10 PRs (target 4.5) | full points
-sess | Busy time · 612 / 720 minutes working | −3 pts
-sess | AI pace · 35 weekly percentage points used, 35 planned so far | full points
-sess | Quality · 8 / 10 PRs kept | −3 pts
-sess | CI service · 7 / 10 completed runner jobs succeeded | −3 pts
-sess | Health · 720 / 720 minutes online, 4 active problems | −2 pts
-head | Helm
-sect | Score today | 77 of 100 · weakest: Shipped work · computed 7 min ago
-sess | Shipped work · 3 PRs (target 5) | −17 pts
-sess | Busy time · 684 / 720 minutes working | −1 pt
-sess | AI pace · No comparable midnight and current weekly quota readings or daily target | not measured
-sess | Quality · 4 / 5 PRs kept | −4 pts
-sess | CI service · No completed jobs on this machine’s runners | not measured
-sess | Health · 720 / 720 minutes online, 0 active problems | full points
-head | Trident
-sect | Score today | 41 of 100 · weakest: Shipped work · computed 7 min ago
-sess | Shipped work · 1 PR (target 5) | −24 pts
-sess | Busy time · 360 / 720 minutes working | −10 pts
-sess | AI pace · 14 weekly percentage points used, 35 planned so far | −12 pts
-sess | Quality · 3 / 5 PRs kept | −6 pts
-sess | CI service · 5 / 10 completed runner jobs succeeded | −5 pts
-sess | Health · 504 / 720 minutes online, 2 active problems | −2 pts
-head | Chariot
-sect | Score today | –
-text | No score yet today
-head | Ancile
-sect | Score today | –
-text | The dashboard has no score for this machine
-score part levels: green yellow green yellow yellow yellow red yellow muted (muted) yellow muted (muted) green red red red yellow yellow yellow
-score reasons: "10 PRs (target 4.5)" | "1 PR (target 5)" | "1 PR (target 3)" | "0 PRs (target 1.5)" | "612 / 720 minutes working" | "" | "No comparable midnight and current weekly quota readings or daily target"
-wrapped lines: 300 px: pace 3, problem 2, containers 2, busy 2, no wrap 1 | 420 px: pace 3, problem 2, containers 2, busy 1, no wrap 1 | 900 px: pace 1, problem 1, containers 1, busy 1, no wrap 1
-containers at 420 px: Containers: helm-runner-1, helm-runner-2, helm-runner-3, / buildkit-cache, postgres-dev, redis-queue
-containers at 560 px: Containers: helm-runner-1, helm-runner-2, helm-runner-3, buildkit-cache, / postgres-dev, redis-queue
-containers at 690 px: Containers: helm-runner-1, helm-runner-2, helm-runner-3, buildkit-cache, postgres-dev, / redis-queue
-details columns laptop: AE 1529 + TR 1131 (room 135) | HM 1338 + CH 719 + AN 718 (room 0)
-details columns monitor: AE 1212 (room 416) | HM 1041 + AN 571 (room 0) | TR 899 + CH 572 (room 141)
-details columns laptop, Helm offline: AE 1529 + TR 1131 (room 0) | HM 1170 + CH 719 + AN 718 (room 33)
-details columns monitor, Helm offline: AE 1212 (room 284) | HM 908 + AN 571 (room 0) | TR 899 + CH 572 (room 8)
-status.json scoreToday: AE 89, HM 77, TR 41, CH null, AN null
+score pill at 1: height 34 (without scores 34, compact 34), fits the strip True, width same as without False
+score pill at 1.25: height 43 (without scores 43, compact 43), fits the strip True, width same as without False
+score pill at 1.5: height 51 (without scores 51, compact 51), fits the strip True, width same as without False
+wrapped lines: 300 px: pace 3, problem 2, containers 2, busy 2, no wrap 1 | 420 px: pace 2, problem 2, containers 2, busy 1, no wrap 1 | 900 px: pace 1, problem 1, containers 1, busy 1, no wrap 1
+containers at 420 px: Containers: build-runner-1, build-runner-2, build-runner-3, / buildkit-cache, postgres-dev, redis-queue
+containers at 560 px: Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, / postgres-dev, redis-queue
+containers at 690 px: Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, postgres-dev, / redis-queue
+status.json scoreToday: AT 89, IR 40, SE null, NY null
 score token: round trip True, clear in the blob False, saved 0, clear in the file False, loads back True, bad shape refused 1 (kept True), empty removes 0 (file left False), damaged file reads as none True
+## 7 machines
+pill at 1: at most 280 px wide yes, 7 cells, codes AT IR SE NY FG RH EC
+pill at 1.5: at most 420 px wide yes, 7 cells, codes AT IR SE NY FG RH EC
+1536x960 px at 100%, all read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
+1536x960 px at 100%, 2 not read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
+1536x960 px at 100%, 6 offline: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
+1920x1200 px at 125%, all read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
+1920x1200 px at 125%, 2 not read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
+1920x1200 px at 125%, 6 offline: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
+2304x1440 px at 150%, all read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
+2304x1440 px at 150%, 2 not read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
+2304x1440 px at 150%, 6 offline: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
+2560x1440 px at 100%, all read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
+2560x1440 px at 100%, 2 not read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
+2560x1440 px at 100%, 6 offline: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
+3840x2160 px at 150%, all read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
+3840x2160 px at 150%, 2 not read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
+3840x2160 px at 150%, 6 offline: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
+1920x1080 px at 100%, all read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
+1920x1080 px at 100%, 2 not read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
+1920x1080 px at 100%, 6 offline: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
+1920x1080 px at 150%, all read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes (1 cards say no reading once), texts cut 0
+1920x1080 px at 150%, 2 not read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes (2 cards say no reading once), texts cut 0
+1920x1080 px at 150%, 6 offline: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
+1000x1440 px at 100%, all read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
+1000x1440 px at 100%, 2 not read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
+1000x1440 px at 100%, 6 offline: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
+all read, Atlas closed: Atlas > working | Windows 11 Home · CPU 23% · RAM 50% · Disk 30% · kronos@ seat · seen 2 min ago · this PC | 5-hour: 18% · Pace: 64% · target 70% · Task: Make the landing page faster +2
+all read, Atlas open: Atlas > working | Windows 11 Home · AC, battery 80 % · up 2 d · kronos@ seat · seen 2 min ago · this PC | CPU 23 % · RAM 50 % of 32 GB · Disk 30 % of 931 GB | Docker: 5 up · CI: 4/4 up · 1 busy | Pool: demo-app#147 · Pace: 64% · target 70% | 5-hour 18% used (resets Nov 22, 4:20pm) | Running jobs > 3 · 1 claude -p run | Make the landing page faster · website > ETA hh:mm | Account B · Opus 5.6 · high > 1 of 4 checks | Run the sample checks · demo-app > ETA hh:mm | Account A · Opus 5.6 · max > 3 of 5 checks | Move the sample data to the new tables · demo-api > late · ETA hh:mm | Account C · Sonnet 5.6 · max > 2 of 6 checks | Busy runners: runner-1 | Containers > 5 containers running | runner-1 > Up 5 hours | runner-2 > Up 5 hours | runner-3 > Up 5 hours | cache > Up 2 days | db > Up 2 days | Uptime, last 15 days > 100 % up | Nov 8 > Today | Claude Code: signed in · 3 running jobs · 1 claude -p run · 4 processes · GitHub CLI (gh): signed in
+all read, Atlas extended: Atlas | Working · seen 2 min ago | CPU | 23% | RAM | 50% | Disk | 30% | 5-h limit | 18% | AI accounts · 3 of 6 active | Account A · 1 | Account B · 1 | Account C · 1 late | Account D | Account E · sign-in needed | Account F | Today: | 3 succeeded |  ·  | 2 failed |  ·  | 2 running |  ·  | 3 waiting | Show how the score was made | Last 24 h: | 7 of 9 succeeded (78%) |  ·  | 2 failed (22%) | Day plan | Account | Model | Effort | ETA | Result | Make the landing page faster |  · website | Account B | Opus 5.6 | high | hh:mm | 1 of 4 checks | Run the sample checks |  · demo-app | Account A | Opus 5.6 | max | hh:mm | 3 of 5 checks | Write the release notes |  · demo-app | Account A | Sonnet 5.6 | max | hh:mm | not started | Update the sample pictures |  · docs-site | Account D | Haiku 5.5 | medium | hh:mm | not started | Draw the sample chart |  · demo-app | Account B | Opus 5.6 | max | hh:mm | not started | Check the sample links |  · website | Account B | Haiku 5.5 | medium | hh:mm | failed: passed late hh:mm | +4 more: 1 failed · 3 succeeded
+all read, Iris closed: Iris > idle | Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · okeanos@ seat | GitHub CLI (gh) is signed out | Disk is 93 % full | 5-hour: 0% · Pace: 31% · target 80% · Jobs: none
+all read, Iris open: Iris > idle | Windows 11 Pro · AC power · up 2 d · okeanos@ seat | GitHub CLI (gh) is signed out | Disk is 93 % full | CPU 23 % · RAM 50 % of 32 GB · Disk 93 % of 931 GB | Docker: 6 up · CI: unknown · 5-hour: 0% | Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, postgres-dev, redis-queue | Pool: idle · Pace: 31% · target 80% | Running jobs > none | Uptime, last 15 days > 93.5 % up | Nov 8 > Today | Claude Code: signed in · no running job · 1 process · GitHub CLI (gh): signed out
+all read, Iris extended: Iris | Idle · seen 9 min ago | CPU | 23% | RAM | 50% | Disk | 93% | 5-h limit | 0% | GitHub CLI (gh) is signed out · Disk is 93% full | AI accounts · 0 of 3 active | Account A | Account B | Account F · sign-in needed | Today: | 2 succeeded |  ·  | 1 failed |  ·  | 0 running |  ·  | 1 waiting | Show how the score was made | Last 24 h: | 2 of 3 succeeded (67%) |  ·  | 1 failed (33%) | Day plan | Account | Model | Effort | ETA | Result | Write the sample report |  · docs-site | Account A | Opus 5.6 | high | hh:mm | not started | Publish the sample package |  · demo-api | Account A | Sonnet 5.6 | max | hh:mm | failed: the package name is taken | Translate the sample page |  · website | Account B | Haiku 5.5 | medium | hh:mm | passed hh:mm | Test the sample form |  · website | Account B | Opus 5.6 | max | hh:mm | passed hh:mm
+all read, Selene closed: Selene > offline | seen 2 min ago · Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) · CPU 23% · RAM no reading · Disk 30%
+all read, Selene open: Selene > offline | macOS (M4) · AC power · up 2 d · hyperion@ seat · seen 2 min ago | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | CPU 23 % · RAM no reading · Disk 30 % of 931 GB | Docker: not installed · CI: unknown | Running jobs > none | Uptime, last 15 days > 99 % up | Nov 8 > Today | Claude Code: signed in · no running job · GitHub CLI (gh): signed in
+all read, Selene extended: Selene | Offline · seen 2 min ago | CPU | 23% | RAM | no reading | Disk | 30% | 5-h limit | checking | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | AI accounts · 0 of 2 active | Account A | Account B | Today: | 1 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 1 waiting | Show how the score was made | Last 24 h: | 1 of 1 succeeded (100%) |  ·  | 0 failed (0%) | Day plan | Account | Model | Effort | ETA | Result | Build the sample Mac app |  · demo-app | Account B | Sonnet 5.6 | high | hh:mm | not started | Record the sample demo |  · demo-app | Account A | Opus 5.6 | max | hh:mm | passed hh:mm
+all read, Nyx closed: Nyx > offline | Olympus not reached · Offline: not checked yet · CPU, RAM and disk: no reading
+all read, Nyx open: Nyx > offline | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · Olympus not reached | Offline: not checked yet | CPU no reading · RAM no reading · Disk no reading | Running jobs > none | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: sign-in not checked yet · no running job · GitHub CLI (gh): not checked yet
+all read, Nyx extended: Nyx | Not checked yet · Olympus not reached | CPU | no reading | RAM | no reading | Disk | no reading | 5-h limit | checking | AI accounts · 0 of 1 active | Account A | Today: | 0 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 0 waiting | Last 24 h: | no finished job yet | Day plan: | no job today
+all read, Forge closed: Forge > working | Ubuntu 22.04 · CPU 61% · RAM 44% · Disk 35% · forge@ seat · seen 1 min ago | 5-hour: 42% · Task: Build the nightly sample +1
+all read, Forge open: Forge > working | Ubuntu 22.04 · AC power · up 21 d · forge@ seat · seen 1 min ago | CPU 61 % · RAM 44 % of 64 GB · Disk 35 % of 1.8 TB | Docker: 3 up · CI: unknown | 5-hour 42% used (resets Nov 22, 3:10pm) | Running jobs > 2 | Build the nightly sample · demo-app > ETA hh:mm | Account D · Opus 5.6 · max > 2 of 3 checks | Check the sample backups · demo-api > ETA hh:mm | Account D · Opus 5.6 · high > 1 of 2 checks | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: signed in · 2 running jobs · 2 processes · GitHub CLI (gh): signed in
+all read, Forge extended: Forge | Working · seen 1 min ago | CPU | 61% | RAM | 44% | Disk | 35% | 5-h limit | 42% | AI accounts · 1 of 3 active | Account A | Account B | Account D · 2 | Today: | 3 succeeded |  ·  | 1 failed |  ·  | 2 running |  ·  | 3 waiting | Last 24 h: | 4 of 5 succeeded (80%) |  ·  | 1 failed (20%) | Day plan | Account | Model | Effort | ETA | Result | Build the nightly sample |  · demo-app | Account D | Opus 5.6 | max | hh:mm | 2 of 3 checks | Check the sample backups |  · demo-api | Account D | Opus 5.6 | high | hh:mm | 1 of 2 checks | Sort the sample photos |  · website | Account A | Haiku 5.5 | low | hh:mm | not started | Compare the sample prices |  · website | Account B | Sonnet 5.6 | medium | hh:mm | not started | Clean the sample cache |  · demo-app | Account A | Haiku 5.5 | low | hh:mm | not started | Load test the sample API |  · demo-api | Account B | Sonnet 5.6 | high | hh:mm | failed: 3 checks failed | +3 more: 3 succeeded
+all read, Rhea closed: Rhea > working | Windows 11 Pro · CPU 34% · RAM 62% · Disk 41% · rhea@ seat | 5-hour: 7% · Task: Build the sample tablet app
+all read, Rhea open: Rhea > working | Windows 11 Pro · AC power · up 3 d · rhea@ seat | CPU 34 % · RAM 62 % of 32 GB · Disk 41 % of 931 GB | Docker: not installed · CI: unknown | 5-hour 7% used (resets Nov 22, 6pm) | Running jobs > 1 | Build the sample tablet app · demo-app > ETA hh:mm | Account B · Opus 5.6 · high > 2 of 4 checks | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: signed in · 1 running job · 1 process · GitHub CLI (gh): signed in
+all read, Rhea extended: Rhea | Working · no heartbeat on record | CPU | 34% | RAM | 62% | Disk | 41% | 5-h limit | 7% | AI accounts · 1 of 1 active | Account B · 1 | Today: | 0 succeeded |  ·  | 0 failed |  ·  | 1 running |  ·  | 0 waiting | Last 24 h: | 1 of 1 succeeded (100%) |  ·  | 0 failed (0%) | Day plan | Account | Model | Effort | ETA | Result | Build the sample tablet app |  · demo-app | Account B | Opus 5.6 | high | hh:mm | 2 of 4 checks
+all read, Echo closed: Echo > idle | Android 16 · battery 84% · RAM 59% · Disk 30% · via Atlas | Jobs: none
+all read, Echo open: Echo > idle | Android 16 · charging · up 3 d · via Atlas | Battery 84 % · RAM 59 % of 11 GB · Disk 30 % of 224 GB | Running jobs > none | Uptime, last 15 days > no history yet | Nov 8 > Today
+all read, Echo extended: Echo | Idle · via Atlas | Battery | 84% | RAM | 59% | Disk | 30% | AI accounts · 0 of 1 active | Account A | Today: | 0 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 0 waiting | Last 24 h: | no finished job yet | Day plan: | no job today
+2 not read, Atlas closed: Atlas > working | Windows 11 Home · CPU 23% · RAM 50% · Disk 30% · kronos@ seat · seen 2 min ago · this PC | 5-hour: 18% · Pace: 64% · target 70% · Task: Make the landing page faster +2
+2 not read, Atlas open: Atlas > working | Windows 11 Home · AC, battery 80 % · up 2 d · kronos@ seat · seen 2 min ago · this PC | CPU 23 % · RAM 50 % of 32 GB · Disk 30 % of 931 GB | Docker: 5 up · CI: 4/4 up · 1 busy | Pool: demo-app#147 · Pace: 64% · target 70% | 5-hour 18% used (resets Nov 22, 4:20pm) | Running jobs > 3 · 1 claude -p run | Make the landing page faster · website > ETA hh:mm | Account B · Opus 5.6 · high > 1 of 4 checks | Run the sample checks · demo-app > ETA hh:mm | Account A · Opus 5.6 · max > 3 of 5 checks | Move the sample data to the new tables · demo-api > late · ETA hh:mm | Account C · Sonnet 5.6 · max > 2 of 6 checks | Busy runners: runner-1 | Containers > 5 containers running | runner-1 > Up 5 hours | runner-2 > Up 5 hours | runner-3 > Up 5 hours | cache > Up 2 days | db > Up 2 days | Uptime, last 15 days > 100 % up | Nov 8 > Today | Claude Code: signed in · 3 running jobs · 1 claude -p run · 4 processes · GitHub CLI (gh): signed in
+2 not read, Atlas extended: Atlas | Working · seen 2 min ago | CPU | 23% | RAM | 50% | Disk | 30% | 5-h limit | 18% | AI accounts · 3 of 6 active | Account A · 1 | Account B · 1 | Account C · 1 late | Account D | Account E · sign-in needed | Account F | Today: | 3 succeeded |  ·  | 2 failed |  ·  | 2 running |  ·  | 3 waiting | Show how the score was made | Last 24 h: | 7 of 9 succeeded (78%) |  ·  | 2 failed (22%) | Day plan | Account | Model | Effort | ETA | Result | Make the landing page faster |  · website | Account B | Opus 5.6 | high | hh:mm | 1 of 4 checks | Run the sample checks |  · demo-app | Account A | Opus 5.6 | max | hh:mm | 3 of 5 checks | Write the release notes |  · demo-app | Account A | Sonnet 5.6 | max | hh:mm | not started | Update the sample pictures |  · docs-site | Account D | Haiku 5.5 | medium | hh:mm | not started | Draw the sample chart |  · demo-app | Account B | Opus 5.6 | max | hh:mm | not started | Check the sample links |  · website | Account B | Haiku 5.5 | medium | hh:mm | failed: passed late hh:mm | +4 more: 1 failed · 3 succeeded
+2 not read, Iris closed: Iris > idle | Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · okeanos@ seat | GitHub CLI (gh) is signed out | Disk is 93 % full | 5-hour: 0% · Pace: 31% · target 80% · Jobs: none
+2 not read, Iris open: Iris > idle | Windows 11 Pro · AC power · up 2 d · okeanos@ seat | GitHub CLI (gh) is signed out | Disk is 93 % full | CPU 23 % · RAM 50 % of 32 GB · Disk 93 % of 931 GB | Docker: 6 up · CI: unknown · 5-hour: 0% | Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, postgres-dev, redis-queue | Pool: idle · Pace: 31% · target 80% | Running jobs > none | Uptime, last 15 days > 93.5 % up | Nov 8 > Today | Claude Code: signed in · no running job · 1 process · GitHub CLI (gh): signed out
+2 not read, Iris extended: Iris | Idle · seen 9 min ago | CPU | 23% | RAM | 50% | Disk | 93% | 5-h limit | 0% | GitHub CLI (gh) is signed out · Disk is 93% full | AI accounts · 0 of 3 active | Account A | Account B | Account F · sign-in needed | Today: | 2 succeeded |  ·  | 1 failed |  ·  | 0 running |  ·  | 1 waiting | Show how the score was made | Last 24 h: | 2 of 3 succeeded (67%) |  ·  | 1 failed (33%) | Day plan | Account | Model | Effort | ETA | Result | Write the sample report |  · docs-site | Account A | Opus 5.6 | high | hh:mm | not started | Publish the sample package |  · demo-api | Account A | Sonnet 5.6 | max | hh:mm | failed: the package name is taken | Translate the sample page |  · website | Account B | Haiku 5.5 | medium | hh:mm | passed hh:mm | Test the sample form |  · website | Account B | Opus 5.6 | max | hh:mm | passed hh:mm
+2 not read, Selene closed: Selene > offline | seen 2 min ago · Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) · CPU 23% · RAM no reading · Disk 30%
+2 not read, Selene open: Selene > offline | macOS (M4) · AC power · up 2 d · hyperion@ seat · seen 2 min ago | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | CPU 23 % · RAM no reading · Disk 30 % of 931 GB | Docker: not installed · CI: unknown | Running jobs > none | Uptime, last 15 days > 99 % up | Nov 8 > Today | Claude Code: signed in · no running job · GitHub CLI (gh): signed in
+2 not read, Selene extended: Selene | Offline · seen 2 min ago | CPU | 23% | RAM | no reading | Disk | 30% | 5-h limit | checking | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | AI accounts · 0 of 2 active | Account A | Account B | Today: | 1 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 1 waiting | Show how the score was made | Last 24 h: | 1 of 1 succeeded (100%) |  ·  | 0 failed (0%) | Day plan | Account | Model | Effort | ETA | Result | Build the sample Mac app |  · demo-app | Account B | Sonnet 5.6 | high | hh:mm | not started | Record the sample demo |  · demo-app | Account A | Opus 5.6 | max | hh:mm | passed hh:mm
+2 not read, Nyx closed: Nyx > offline | Olympus not reached · Offline: not checked yet · CPU, RAM and disk: no reading
+2 not read, Nyx open: Nyx > offline | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · Olympus not reached | Offline: not checked yet | CPU no reading · RAM no reading · Disk no reading | Running jobs > none | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: sign-in not checked yet · no running job · GitHub CLI (gh): not checked yet
+2 not read, Nyx extended: Nyx | Not checked yet · Olympus not reached | CPU | no reading | RAM | no reading | Disk | no reading | 5-h limit | checking | AI accounts · 0 of 1 active | Account A | Today: | 0 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 0 waiting | Last 24 h: | no finished job yet | Day plan: | no job today
+2 not read, Forge closed: Forge > working | Ubuntu 22.04 · CPU 61% · RAM 44% · Disk 35% · forge@ seat · seen 1 min ago | 5-hour: 42% · Task: Build the nightly sample +1
+2 not read, Forge open: Forge > working | Ubuntu 22.04 · AC power · up 21 d · forge@ seat · seen 1 min ago | CPU 61 % · RAM 44 % of 64 GB · Disk 35 % of 1.8 TB | Docker: 3 up · CI: unknown | 5-hour 42% used (resets Nov 22, 3:10pm) | Running jobs > 2 | Build the nightly sample · demo-app > ETA hh:mm | Account D · Opus 5.6 · max > 2 of 3 checks | Check the sample backups · demo-api > ETA hh:mm | Account D · Opus 5.6 · high > 1 of 2 checks | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: signed in · 2 running jobs · 2 processes · GitHub CLI (gh): signed in
+2 not read, Forge extended: Forge | Working · seen 1 min ago | CPU | 61% | RAM | 44% | Disk | 35% | 5-h limit | 42% | AI accounts · 1 of 3 active | Account A | Account B | Account D · 2 | Today: | 3 succeeded |  ·  | 1 failed |  ·  | 2 running |  ·  | 3 waiting | Last 24 h: | 4 of 5 succeeded (80%) |  ·  | 1 failed (20%) | Day plan | Account | Model | Effort | ETA | Result | Build the nightly sample |  · demo-app | Account D | Opus 5.6 | max | hh:mm | 2 of 3 checks | Check the sample backups |  · demo-api | Account D | Opus 5.6 | high | hh:mm | 1 of 2 checks | Sort the sample photos |  · website | Account A | Haiku 5.5 | low | hh:mm | not started | Compare the sample prices |  · website | Account B | Sonnet 5.6 | medium | hh:mm | not started | Clean the sample cache |  · demo-app | Account A | Haiku 5.5 | low | hh:mm | not started | Load test the sample API |  · demo-api | Account B | Sonnet 5.6 | high | hh:mm | failed: 3 checks failed | +3 more: 3 succeeded
+2 not read, Rhea closed: Rhea > working | Windows 11 Pro · no reading · rhea@ seat | 5-hour: 7% · Task: Build the sample tablet app
+2 not read, Rhea open: Rhea > working | Windows 11 Pro · power: no reading · uptime: no reading · rhea@ seat | CPU no reading · RAM no reading · Disk no reading | Docker: not installed · CI: unknown | 5-hour 7% used (resets Nov 22, 6pm) | Running jobs > 1 | Build the sample tablet app · demo-app > ETA hh:mm | Account B · Opus 5.6 · high > 2 of 4 checks | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: signed in · 1 running job · 1 process · GitHub CLI (gh): signed in
+2 not read, Rhea extended: Rhea | Working · no heartbeat on record | CPU | no reading | RAM | no reading | Disk | no reading | 5-h limit | 7% | AI accounts · 1 of 1 active | Account B · 1 | Today: | 0 succeeded |  ·  | 0 failed |  ·  | 1 running |  ·  | 0 waiting | Last 24 h: | 1 of 1 succeeded (100%) |  ·  | 0 failed (0%) | Day plan | Account | Model | Effort | ETA | Result | Build the sample tablet app |  · demo-app | Account B | Opus 5.6 | high | hh:mm | 2 of 4 checks
+2 not read, Echo closed: Echo > offline | via Atlas · Offline: not connected to the debug bridge on Atlas · battery, RAM and disk: no reading
+2 not read, Echo open: Echo > offline | Android 16 · uptime: no reading · via Atlas | Offline: not connected to the debug bridge on Atlas | Battery no reading · RAM no reading · Disk no reading | Running jobs > none | Uptime, last 15 days > no history yet | Nov 8 > Today
+2 not read, Echo extended: Echo | Offline · via Atlas | Battery | no reading | RAM | no reading | Disk | no reading | Offline: not connected to the debug bridge on Atlas | AI accounts · 0 of 1 active | Account A | Today: | 0 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 0 waiting | Last 24 h: | no finished job yet | Day plan: | no job today
+not read, Rhea: closed tile says no reading yes, open tile for each value yes, extended card for each value yes, a value that starts with 0 none
+not read, Echo: closed tile says no reading yes, open tile for each value yes, extended card for each value yes, a value that starts with 0 none
+list row, all read: Windows | Rhea | working · no heartbeat on record | Windows 11 Pro | no heartbeat | 1 | 34 % | 41 % | no history yet | No heartbeat
+list row, all read: Android | Echo | idle · via Atlas | Android 16 |  | 0 |  | 30 % | no history yet | 
+list row, 2 not read: Windows | Rhea | working · no heartbeat on record | Windows 11 Pro | no heartbeat | 1 | no reading | no reading | no history yet | No heartbeat
+list row, 2 not read: Android | Echo | offline · via Atlas | Android 16 |  | 0 |  | no reading | no history yet | Offline: not connected to the debug bridge on Atlas
+filter os android: Echo, saved and read back android; cpu order FG RH AT IR SE NY EC
+battery gauge: 95 % plain, 30 % plain, 29 % yellow, 0 % yellow, no reading plain
+offline line in 72 characters: seen 2 min ago · Offline: a reason that is too long · CPU 23% · Disk 30%
+offline line in 60 characters: seen 2 min ago · Offline: a reason tha… · CPU 23% · Disk 30%
+offline line in 40 characters: seen 2 min ago · O… · CPU 23% · Disk 30%
+offline line in 10 characters: seen 2 min ago · … · CPU 23% · Disk 30%
+3 disks, closed tile: Windows 11 Home · CPU 23% · RAM 50% · fullest disk 80% · kronos@ seat · seen 2 min ago · this PC
