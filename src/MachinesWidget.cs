@@ -2860,7 +2860,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 });
             };
             tasks.Add(part("Olympus", delegate { try { hb = Olympus(); } catch (Exception e) { hbErr = Short(e); } }));
-            tasks.Add(part("runners", delegate { try { runners = Runners(); } catch { } }));
+            tasks.Add(part("runners", delegate { try { runners = Runners(cfg.RunnerSources); } catch { } }));
             string plan = null;   // the plan feed's text when its file is on this PC
             if (cfg.PlanPath.Length > 0 && cfg.PlanMachine.Length == 0) tasks.Add(part("plan feed", delegate { plan = ReadPlan(cfg.PlanPath); }));
             foreach (Machine m in snap.Machines)
@@ -2918,7 +2918,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         static string Secs(double s) { return s.ToString("0.0", CultureInfo.InvariantCulture); }
 
-        static string Short(Exception e) { string m = e.Message.Replace("\r", " ").Replace("\n", " "); return Text.Cut(m, 140, "..."); }
+        internal static string Short(Exception e) { string m = Prompts.Mask((e.Message ?? "").Replace("\r", " ").Replace("\n", " ")); return Text.Cut(m, 140, "..."); }
 
         // ------------------------------------------------ Olympus heartbeats
         // The address and Bearer header of the Olympus MCP server Claude Code already has (~/.claude.json), as
@@ -2927,14 +2927,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             string path = Path.Combine(Home, ".claude.json");
             FileInfo fi = new FileInfo(path);
-            if (!fi.Exists) { tokenHeader = ""; return; }
+            if (!fi.Exists) { tokenHeader = ""; tokenUrl = ""; OlympusPage = ""; return; }
             string key = fi.LastWriteTimeUtc.Ticks + ":" + fi.Length;
             if (key == tokenKey && tokenHeader.Length > 0) return;
             string text;
             using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (StreamReader r = new StreamReader(fs, Encoding.UTF8)) text = r.ReadToEnd();
             IDictionary<string, object> servers = J.Get(J.Parse(text), "mcpServers") as IDictionary<string, object>;
-            tokenKey = key; tokenHeader = "";
+            tokenKey = key; tokenHeader = ""; tokenUrl = ""; OlympusPage = "";
             if (servers == null) return;
             List<object> order = new List<object>();
             object first; if (servers.TryGetValue("olympus", out first)) order.Add(first);
@@ -2944,11 +2944,26 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 string url = J.Str(J.Get(s, "url")) ?? "";
                 object headers = J.Get(s, "headers");
                 string auth = (J.Str(J.Get(headers, "Authorization")) ?? J.Str(J.Get(headers, "authorization")) ?? "").Trim();
-                if (Regex.IsMatch(auth, "^Bearer\\s+omcp_\\S+$") && Regex.IsMatch(url, "^https://[^/]+/api/mcp$"))
+                if (Regex.IsMatch(auth, "^Bearer\\s+omcp_\\S+$") && Regex.IsMatch(url, "^https://[^\\s/]+/api/mcp$"))
                 {
                     tokenHeader = auth; tokenUrl = url; OlympusPage = url.Substring(0, url.Length - "/api/mcp".Length) + "/#machines"; return;
                 }
             }
+        }
+
+        internal static string UnwrapSse(string type, string text)
+        {
+            if (type == null || type.IndexOf("event-stream", StringComparison.OrdinalIgnoreCase) < 0) return text ?? "";
+            string json = "", last = "";
+            foreach (string l in (text ?? "").Split('\n'))
+            {
+                if (!l.StartsWith("data:", StringComparison.Ordinal)) continue;
+                string d = l.Substring(5).Trim();
+                if (d.Length == 0) continue;
+                last = d;
+                if (d.StartsWith("{", StringComparison.Ordinal)) json = d;
+            }
+            return json.Length > 0 ? json : last;
         }
 
         object Olympus()
@@ -2974,12 +2989,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 using (HttpWebResponse er = we.Response as HttpWebResponse)
                     throw new Exception(er != null ? "HTTP " + (int)er.StatusCode : we.Status.ToString());
             }
-            if (type.IndexOf("event-stream", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                string data = "";
-                foreach (string l in text.Split('\n')) if (l.StartsWith("data:", StringComparison.Ordinal)) data = l.Substring(5).Trim();
-                text = data;
-            }
+            text = UnwrapSse(type, text);
             object result = J.Get(J.Parse(text), "result");
             if (result == null) throw new Exception("no result in the answer");
             if (J.Bool(J.Get(result, "isError")) == true) throw new Exception("the tool answered with an error");
@@ -3037,7 +3047,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // ------------------------------------------------ GitHub runners (gh on this PC; skipped silently on failure)
-        static object[] Runners()
+        static object[] Runners(string[] sources)
         {
             string gh = Gh;
             if (gh == null) return null;
@@ -3047,8 +3057,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             object gate = new object();
             List<Task> calls = new List<Task>();
             // The runner lists config.json names ("runnerSources"); none = the CI line stays unknown.
-            string[] sources = MachineConfig.Current.RunnerSources;
-            if (sources.Length == 0) return null;
+            if (sources == null || sources.Length == 0) return null;
             foreach (string src in sources)
             {
                 string a = src + "/actions/runners?per_page=100";
@@ -3057,7 +3066,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     ProcResult r = Proc.Run(gh, "api \"" + a + "\"", null, 20000);
                     if (r.TimedOut || r.Exit != 0) return;
                     object[] list = J.Arr(J.Get(J.Parse(r.Out), "runners"));
-                    lock (gate) { any = true; foreach (object o in list) if (names.Add(J.Str(J.Get(o, "name")) ?? "")) all.Add(o); }
+                    lock (gate)
+                    {
+                        any = true;
+                        foreach (object o in list) { string nm = J.Str(J.Get(o, "name")) ?? ""; if (nm.Length > 0 && names.Add(nm)) all.Add(o); }
+                    }
                 }));
             }
             try { Task.WaitAll(calls.ToArray(), 30000); } catch { }
@@ -3330,7 +3343,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         bool open = false; int n = 0;
                         try { foreach (string l in File.ReadLines(f)) { if (++n > 6) break; if (OpenRun.IsMatch(l)) open = true; } } catch { }
                         if (!open) continue;
-                        ProcResult r = Proc.Run(node, "\"" + js + "\" status " + Path.GetFileNameWithoutExtension(f), null, 15000);
+                        ProcResult r = Proc.Run(node, "\"" + js + "\" status \"" + Path.GetFileNameWithoutExtension(f).Replace("\"", "") + "\"", null, 15000);
                         string first = Proc.FirstLine(r.Out);
                         if (first.Length == 0) continue;
                         // FirstLine shortens to 140 characters; the whole line 1 is needed for the parse.
@@ -3350,7 +3363,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             string c = p["CommandLine"] as string, cd = p["CreationDate"] as string;
                             if (c == null || !HeadlessArg.IsMatch(c) || cd == null) continue;
                             DateTime started = System.Management.ManagementDateTimeConverter.ToDateTime(cd);
-                            sb.Append("@@WHEAD " + ((int)(DateTime.Now - started).TotalSeconds).ToString(CultureInfo.InvariantCulture) + "\n");
+                            long sec = (long)Math.Max(0, (DateTime.Now - started).TotalSeconds);
+                            sb.Append("@@WHEAD " + sec.ToString(CultureInfo.InvariantCulture) + "\n");
                         }
             }
             catch (Exception e) { Log.Write("claude -p scan failed: " + e.Message); }
@@ -7210,7 +7224,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             settings = s;
             sort = s.ViewSort;
             Text = "Machines widget: all machines";
-            Font = new Font("Segoe UI", 9f);
+            Font uiFont = new Font("Segoe UI", 9f);
+            Font = uiFont;
+            Disposed += delegate { uiFont.Dispose(); };
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(1140, 420);
             MinimumSize = new Size(640, 260);
@@ -8182,7 +8198,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             menu.ShowImageMargin = false; menu.ShowCheckMargin = true;
             menu.Renderer = new MenuRenderer(dark);
             menu.BackColor = Palette.Tile(dark); menu.ForeColor = Palette.Text(dark);
-            menu.Font = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+            Font menuFont = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+            menu.Font = menuFont;
+            menu.Disposed += delegate { menuFont.Dispose(); };
             menu.Padding = new Padding(0, (int)Math.Round(4 * scale), 0, (int)Math.Round(4 * scale));
             Padding pad = new Padding((int)Math.Round(6 * scale), (int)Math.Round(5 * scale), (int)Math.Round(14 * scale), (int)Math.Round(5 * scale));
             Func<string, ToolStripMenuItem> Sub = delegate(string text)
@@ -10073,6 +10091,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 bool setOk = sn.Compact && sn.Serialize().IndexOf("view.search=\r\n", StringComparison.Ordinal) >= 0;
                 List<Machine> found = MachineFilter.Apply(new List<Machine> { pc, mac }, "atlas\twindows", "", "", "");
                 return rulesOk && usageOk && setOk && found.Count == 1 && found[0].Name == "Atlas";
+            });
+            check("collector SSE unwrap keeps JSON past trailing keepalives and error messages mask tokens", delegate
+            {
+                string sse = "event: message\ndata: {\"result\":{\"ok\":true}}\n\ndata: [DONE]\n";
+                string sseEmpty = "data: {\"result\":{\"ok\":true}}\ndata: \n";
+                string secret = "omcp_" + "sample_secret_123456";
+                string masked = Collector.Short(new Exception("auth failed for Bearer " + secret + " and " + secret));
+                return Collector.UnwrapSse("text/event-stream; charset=utf-8", sse) == "{\"result\":{\"ok\":true}}"
+                    && Collector.UnwrapSse("text/event-stream", sseEmpty) == "{\"result\":{\"ok\":true}}"
+                    && masked.IndexOf(secret, StringComparison.Ordinal) < 0 && masked.IndexOf("[hidden]", StringComparison.Ordinal) >= 0;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
