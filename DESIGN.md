@@ -54,6 +54,11 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   columns so the tallest column is as short as possible, keeping the machines' order down each column; each column's
   free room sits only at its bottom and is never taller than 1 tile row (a self-test checks both screens; `--test-ux`
   prints the extended view's card rectangles).
+- **Device groups (PC, tablet, phone):** when `config.json` points to the 1 machines register (`registerUrl` or
+  `registerPath`), the hover card, extended view and Show all machines list group machines under headings with counts
+  in the order PC, Tablet, Phone (empty groups left out; a device not in the register gets no guessed kind and stands
+  last under "Not in the register"). Single-column groups sit side by side where columns allow so short screens fit
+  without clipping, and the last good copy stays on disk whenever the register cannot be read.
 - **Closed and open tiles:** a closed tile shows its head (name, heartbeat badge, state chip), 1 quiet line with its system
   and its hardware in words ("Windows 11 Home · CPU 12% · RAM 41% · Disk 63%") and 2 to 4 numbers (the 5-hour limit as
   "5-hour 0%", the pool's pace, the running job); a click on the tile opens or closes it. An

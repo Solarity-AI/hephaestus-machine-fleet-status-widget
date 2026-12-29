@@ -30,8 +30,8 @@ What it shows and why is in [README.md](README.md).
   - `SessionParser`, `Plan`, `Prompts`: reading a Claude Code transcript (task step, last prompt); `WorkInfo`,
     `UsageInfo`: the extended view's work-hours runs and Claude usage; `Scores`, `DayScore`: today's 0–100 score per
     machine from the company dashboard (`--save-score-token`, the DPAPI read token, the pill's value row and the 6 parts).
-  - `MachineConfig`: the machine list, runner sources, scores address and plan feed file from `config.json` (live-reloaded; this PC
-    alone when there is none; nothing built in); `UptimeHistory`: `history.json` and the 15-day uptime bars.
+  - `MachineConfig`: the machine list, runner sources, scores address, plan feed file and machines register from `config.json` (live-reloaded; this PC
+    alone when there is none; nothing built in); `DeviceRegister` and `DeviceGroup`: reads the 1 machines register (`machines.json`, cached in `machines-register.json`) to group devices as PC, tablet and phone; `UptimeHistory`: `history.json` and the 15-day uptime bars.
   - `Painter`, `Palette`: drawing the pill, card and menu, and every colour; `DayView`: the extended view's cards (their
     places, their drawing and the words the tests read); `DetailsForm`: its window; `Widget`: the pill's window, hover,
     menu and timers; `AllMachinesForm` and `MachineFilter`: the Show all machines list.

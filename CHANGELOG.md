@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The hover card, Show more details and Show all machines now group devices as PC, Tablet and Phone (with counts, empty groups left out, and unlisted devices last without guessing) from the 1 machines register (`registerUrl` or `registerPath` in `config.json`), keeping the last good copy whenever the register cannot be read.
 - Renaming a machine in `config.json` now always keeps its newest cached Claude usage and earliest offline start regardless of key order, `--save-score-token` accepts bare filenames, and HTTP error responses from Olympus or the dashboard are closed cleanly.
 - Unlocking `alerts.json` right at the offline threshold no longer sends a duplicate notification, and offline alerts for Android tablets now say "from the debug bridge" instead of "over ssh".
 - Out-of-range Unix timestamps in `reading.json` or `usage.json` no longer crash the usage reader or drop cached limits, and non-finite, negative or overflowing probe numbers no longer break `status.json`.

@@ -166,7 +166,7 @@ Each machine needs a `name` (up to 20 characters, shown in full on the pill) and
 `kind` (`local`, `win`, `unix` or `android`) to `unix`. `seat` is the compute-pool seat (the dashboard's id for its score),
 `former` the names it had before, `icon` its badge mark and `runners` the name prefixes of its GitHub and Docker
 runners. `id` and `host` (both optional) are other names the plan feed may use for it. `runnerSources` lists the GitHub runner lists to read (`orgs/<org>` or `repos/<owner>/<repo>`) and
-`scoresUrl` the dashboard's day-score address, `planFeed` the [plan feed](#plan-feed)'s file; leave any out to skip it. 1 to 8 machines fit the pill. The widget
+`scoresUrl` the dashboard's day-score address, `planFeed` the [plan feed](#plan-feed)'s file, and `registerUrl` (`https://…`) or `registerPath` (a local `machines.json` file) the 1 machines register that groups devices into PC, Tablet and Phone (with counts, empty groups omitted, unlisted devices last under "Not in the register", and the last good copy kept in `machines-register.json` when unreadable); leave any out to skip it. 1 to 8 machines fit the pill. The widget
 checks the file every 5 s and before each round and uses a saved change at once. A file it cannot read or parse keeps
 the last good list and shows the reason in the card, for example "config.json: … (still using the last good config)".
 

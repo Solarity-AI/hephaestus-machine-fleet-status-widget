@@ -187,6 +187,17 @@ if (Test-Section 'render') {
             Write-Result $fits "seven-$($v.n)-$t ${w}x$h $(if ($v.w) { "$(if ($v.exact) { 'is' } else { 'fits' }) $($v.w)x$($v.h) px" } else { 'written' })" ''
         }
     }
+    # Machines grouped from the 1 register (PC, tablet, phone and Not in the register, issue 232).
+    foreach ($t in 'dark', 'light') {
+        foreach ($v in @(@{ n = 'card-laptop'; w = 1920; h = 1090; exact = $true }, @{ n = 'card-1920x1080-150'; w = 1920; h = 948; exact = $true },
+                @{ n = 'card-monitor'; w = 2560; h = 1352; exact = $true }, @{ n = 'details-laptop' }, @{ n = 'details-monitor' })) {
+            $f = Join-Path $dir "grouped-$($v.n)-$t.png"
+            if (-not (Test-Path $f)) { Write-Result $false "grouped-$($v.n)-$t.png written" ''; continue }
+            $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $h = $img.Height; $img.Dispose()
+            $fits = if ($v.exact) { $w -eq $v.w -and $h -eq $v.h } else { $w -gt 0 -and $h -gt 0 }
+            Write-Result $fits "grouped-$($v.n)-$t ${w}x$h $(if ($v.exact) { "is $($v.w)x$($v.h) px" } else { 'written' })" ''
+        }
+    }
     # The compact pill (state dots only) must be narrower than the full pill and still fit the taskbar; the card while
     # alerts are snoozed says so in its notice row.
     foreach ($v in @(@{ n = 'laptop'; s = 1.25; bar = 60 }, @{ n = 'monitor'; s = 1.0; bar = 48 })) {
