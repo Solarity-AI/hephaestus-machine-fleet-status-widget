@@ -70,11 +70,15 @@ if (Test-Section 'probe') {
     $res = Join-Path $out 'probe.txt'
     $p = Start-Process -FilePath $exe -ArgumentList @('--test-probe', "`"$res`"") -Wait -PassThru -WindowStyle Hidden
     $lens = if (Test-Path $res) { @(Get-Content $res -Encoding UTF8 | Where-Object { $_ -match '^\S+ \d+$' }) } else { @() }
-    Write-Result ($lens.Count -eq 4) 'probe lengths written' "(got $($lens.Count) lines)"
+    Write-Result ($lens.Count -eq 5) 'probe lengths written' "(got $($lens.Count) lines)"
     $reach = if (Test-Path $res) { Get-Content $res -Encoding UTF8 | Where-Object { $_ -like 'reachability *' } }
     Write-Result ($p.ExitCode -eq 0 -and $reach -eq 'reachability passed') 'SSH replies survive a slow sign-in check' "$reach"
     $feed = if (Test-Path $res) { Get-Content $res -Encoding UTF8 | Where-Object { $_ -like 'plan feed *' } }
     Write-Result ($feed -eq 'plan feed passed') 'the plan feed is read inside a probe, and the last one stays while its machine does not answer' "$feed"
+    $hard = if (Test-Path $res) { Get-Content $res -Encoding UTF8 | Where-Object { $_ -like 'hardware *' } }
+    Write-Result ($hard -eq 'hardware passed') 'the check reads CPU, memory, disk, power and uptime on Windows, Mac and Linux, and a fresh heartbeat wins' "$hard"
+    $bridge = if (Test-Path $res) { Get-Content $res -Encoding UTF8 | Where-Object { $_ -like 'bridge *' } }
+    Write-Result ($bridge -eq 'bridge passed') 'a tablet is read through a made-up debug bridge, and what was not read stays empty' "$bridge"
     # The remote cmd.exe allows 8191 characters, including its own `cmd.exe /c "..."` around the command.
     foreach ($l in $lens) { $kv = $l -split ' '; Write-Result ([int]$kv[1] -le 8000) "$($kv[0]) command $($kv[1]) characters <= 8000" '' }
 }
@@ -144,6 +148,18 @@ if (Test-Section 'render') {
                    'details-5-laptop-dark', 'details-5-monitor-dark', 'details-busy-laptop-dark', 'details-opened-laptop-dark', 'details-no-feed-laptop-dark', 'details-old-feed-laptop-dark', 'details-first-run-laptop-dark',
                    'details-score-laptop-dark', 'details-score-monitor-dark') {
         Write-Result (Test-Path (Join-Path $dir "$n.png")) "$n.png written" ''
+    }
+    # 7 machines, a PC without a heartbeat and a tablet among them (issue 237): every picture, the pill inside the taskbar and
+    # the card exactly as big as the work area, also on a 1920 x 1080 px screen at 150 %.
+    foreach ($t in 'dark', 'light') {
+        foreach ($v in @(@{ n = 'pill-100'; w = 280; h = 48 }, @{ n = 'pill-150'; w = 420; h = 72 }, @{ n = 'card-1920x1080-100'; w = 1920; h = 992; exact = $true }, @{ n = 'card-1920x1080-150'; w = 1920; h = 948; exact = $true },
+                @{ n = 'card-2560x1440-100'; w = 2560; h = 1352; exact = $true }, @{ n = 'card-unread'; w = 1920; h = 992; exact = $true }, @{ n = 'details-100'; w = 2560; h = 1387; exact = $true }, @{ n = 'details-150' }, @{ n = 'details-unread' }, @{ n = 'tile-rhea' }, @{ n = 'tile-echo' })) {
+            $f = Join-Path $dir "seven-$($v.n)-$t.png"
+            if (-not (Test-Path $f)) { Write-Result $false "seven-$($v.n)-$t.png written" ''; continue }
+            $img = [System.Drawing.Image]::FromFile($f); $w = $img.Width; $h = $img.Height; $img.Dispose()
+            $fits = if ($v.exact) { $w -eq $v.w -and $h -eq $v.h } elseif ($v.w) { $w -le $v.w -and $h -le $v.h } else { $true }
+            Write-Result $fits "seven-$($v.n)-$t ${w}x$h $(if ($v.w) { "$(if ($v.exact) { 'is' } else { 'fits' }) $($v.w)x$($v.h) px" } else { 'written' })" ''
+        }
     }
     # The compact pill (state dots only) must be narrower than the full pill and still fit the taskbar; the card while
     # alerts are snoozed says so in its notice row.

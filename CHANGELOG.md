@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.11.0 (2026-12-28)
+
+- Every computer in the list shows its CPU, memory, disk and power, also one that sends no heartbeat: the widget reads them itself over ssh, and an account without administrator rights is enough. A fresh heartbeat still comes first.
+- A tablet can be in the list (`kind` `android` in `config.json`, see README.md): battery, memory, storage and uptime through the debug bridge of 1 of your computers.
+- A value that could not be read says "no reading". It never shows as 0 and its gauge never goes away. A closed tile shows the hardware beside the system's name.
+- 7 machines fit the card on a 1920 x 1080 screen at 150 % too.
+
 ## 1.10.0 (2026-12-27)
 
 - Show more details: a click on "Show how the score was made" on a machine's card shows its value, method, sample, period, confidence and proof (when the dashboard sends them).
