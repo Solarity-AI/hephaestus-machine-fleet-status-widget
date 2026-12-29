@@ -3846,12 +3846,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return l;
         }
 
-        // The same readings as the parts of a closed tile's line: "CPU 12%", "RAM 41%", "Disk 63%" (the fullest of several).
+        // The same readings as the parts of a closed tile's line: "CPU 12%", "RAM 41%", "Disk 63%" (of several: "fullest disk 80%").
         static List<string> ShortHardware(Machine m)
         {
             List<Meter> l = Meters(m);
             if (!l.Exists(t => t.Pct.HasValue)) return new List<string> { m.Level != "red" ? NoReading : (m.IsAndroid ? "battery" : "CPU") + ", RAM and disk: " + NoReading };
-            return l.ConvertAll(t => (t.Label == "Battery" ? "battery" : t.Label) + " " + (t.Pct.HasValue ? Rules.Pct(t.Pct.Value).Replace(" ", "") : NoReading));
+            return l.ConvertAll(t => (t.Label == "Battery" ? "battery" : t.Label == "Disks" && t.Pct.HasValue ? "fullest disk" : t.Label) + " " + (t.Pct.HasValue ? Rules.Pct(t.Pct.Value).Replace(" ", "") : NoReading));
         }
 
         // A line of whole parts: as many as fits says, from the first on; keep stay (then the first goes before a reading is cut).
@@ -3960,7 +3960,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // A closed tile: the name with its state chip (and the heartbeat badge), what it is, its problems and 1 row of
-        // 2 to 4 numbers (none when bare). Offline: the name and 1 line with when it was last seen, why and its readings.
+        // 2 to 4 numbers (none when bare). Offline: the name and 1 text with when it was last seen, why and its readings (at most 4 lines).
         static void ClosedRows(List<Row> rows, Machine m, string word, string seen, bool bare)
         {
             bool off = m.Level == "red";
@@ -3969,7 +3969,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 List<string> why = new List<string>(); if (seen.Length > 0) why.Add(seen); if (m.Problems.Count > 0) why.Add(m.Problems[0]);
                 int keep = why.Count; why.AddRange(ShortHardware(m));
-                Row o = PartsRow(why, keep, 2); o.M = m; rows.Add(o);
+                Row o = PartsRow(why, keep, 4); o.M = m; rows.Add(o);
                 return;
             }
             rows.Add(SubLine(m, seen, false));
@@ -8524,8 +8524,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 sb.Append("pill at " + sc.ToString(CultureInfo.InvariantCulture) + ": at most " + (sc == 1f ? 280 : 420) + " px wide " + yes(p.W <= (sc == 1f ? 280 : 420)) + ", " + p.Ends.Length + " cells, codes " + string.Join(" ", both[0].Machines.ConvertAll(m => m.Code).ToArray()) + "\n");
             }
             Func<List<Row>, bool> shown = rows => { int n = 0; bool read = false; foreach (Row r in rows) { if (r.Kind == "tstart") read = false; else if (r.Kind == "tend" && read) n++; else if (r.M != null || r.Parts != null) read |= Regex.IsMatch(r.Left, "RAM (\\d|no reading)|: no reading|· no reading"); } return n == 7; };
-            // { screen, work area height and window height in DIP, scale }; 1280x720 at 150% is a 1920x1080 px screen.
-            foreach (int[] z in new int[][] { new int[] { 1536, 960, 872, 912, 100 }, new int[] { 1536, 960, 872, 912, 125 }, new int[] { 1536, 960, 872, 912, 150 }, new int[] { 2560, 1440, 1352, 1387, 100 }, new int[] { 2560, 1440, 1352, 1387, 150 }, new int[] { 1920, 1080, 992, 1027, 100 }, new int[] { 1280, 720, 632, 672, 150 } })
+            // { screen, work area height and window height in DIP, scale }; 1280x720 at 150% is a 1920x1080 px screen; the last stands upright.
+            foreach (int[] z in new int[][] { new int[] { 1536, 960, 872, 912, 100 }, new int[] { 1536, 960, 872, 912, 125 }, new int[] { 1536, 960, 872, 912, 150 }, new int[] { 2560, 1440, 1352, 1387, 100 }, new int[] { 2560, 1440, 1352, 1387, 150 }, new int[] { 1920, 1080, 992, 1027, 100 }, new int[] { 1280, 720, 632, 672, 150 }, new int[] { 1000, 1440, 1352, 1387, 100 } })
                 foreach (Snapshot s in both)
                 {
                     float sc = z[4] / 100f; Func<int, int> px = dip => (int)Math.Round(dip * sc);
@@ -8538,6 +8538,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         sb.Append((closed ? ": all closed" : "; as it opens") + ", fits " + yes(fit.Height <= h) + ", tiles inside " + yes(fit.TileRects.Length == 7 && Array.TrueForAll(fit.TileRects, r => r.Width > 0 && new Rectangle(0, 0, w, h).Contains(r)))
                             + ", names and readings whole " + yes(fit.Cuts.Count == 0) + (fit.Cuts.Count > 0 ? " (" + string.Join(" | ", fit.Cuts.ToArray()) + ")" : "") + ", readings on every tile " + yes(shown(fit.Rows)) + ", jobs cut " + fit.Cut);
                     }
+                    if (z[0] < 1200) { sb.Append("\n"); continue; }   // so narrow, the extended view's low cards show as many gauges as fit
                     DayView v = Cards(s, sc, px(z[0]), px(z[3])); bool names = true, gauges = true; int once = 0;
                     for (int i = 0; i < 7; i++)
                     {
@@ -8573,6 +8574,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Machine tab = both[0].Machines[6]; List<string> lev = new List<string>();
             foreach (double? c in new double?[] { 95, 30, 29, 0, null }) { tab.Battery = c; Painter.Meter t = Painter.Meters(tab)[0]; lev.Add(t.Value + " " + (t.Level.Length > 0 ? t.Level : "plain")); }
             sb.Append("battery gauge: " + string.Join(", ", lev.ToArray()) + "\n");
+            Snapshot busy = HeavySample();   // Atlas has 3 disks
+            sb.Append("3 disks, closed tile: " + Painter.CardRows(busy, new int[] { 99, 99, 99, 99 }, false, null, new bool[4], false, -1, false, busy.At, "")[3].Left + "\n");
         }
 
         // Every word of every view: the hover card, the extended view with its title, the all-machines list and the menu.

@@ -57,9 +57,9 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
 - **Closed and open tiles:** a closed tile shows its head (name, heartbeat badge, state chip), 1 quiet line with its system
   and its hardware in words ("Windows 11 Home · CPU 12% · RAM 41% · Disk 63%") and 2 to 4 numbers (the 5-hour limit as
   "5-hour 0%", the pool's pace, the running job); a click on the tile opens or closes it. An
-  offline machine is 1 line (name, "offline · seen …"), wrapping to a 2nd line only when its error does not fit.
-  Long text never ends in "…" when it fits in 2 or 3 lines: problems, the
-  offline line and the Containers line to 2 (issue 162). The card opens tiles to fill its room in this order: the
+  offline machine is its name over 1 line ("seen …", why, its last readings), which wraps on a narrow tile, to at most 4 lines.
+  Long text never ends in "…" when it fits in 2 or 3 lines: problems, and
+  the Containers line to 2 (issue 162). The card opens tiles to fill its room in this order: the
   machine in focus and the user's clicks, then working machines, then idle ones, each kept open only if the card still
   fits without shrinking anything else. Room still left then makes open tiles rich in the same order (last prompt,
   work-hours runs, containers, 15-day uptime, Claude usage and gh sign-in), and after that the content is drawn up to
@@ -71,7 +71,7 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   no reading"). Where the value came from (a heartbeat or the widget's own check) is not shown: it changes nothing the owner
   would do.
 - **The line under a name:** system, readings, seat, "seen …", "this PC". A tile too narrow for it drops whole parts from its end,
-  never a reading and never half a word.
+  never a reading and never half a word. A closed tile names the fullest of several disks ("fullest disk 80%").
 - **Tablet:** its gauges are battery, RAM and disk; charging and uptime stand in the line under its name. It has no CPU, limit,
   Docker, CI or sign-in rows, not even empty ones. Its state names the computer it is reached through ("idle · via Atlas").
 - **Heartbeat badge:** a stale or missing Olympus heartbeat is 1 small chip in the tile's head ("heartbeat 9 min old",

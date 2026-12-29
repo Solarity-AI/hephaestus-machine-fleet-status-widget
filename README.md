@@ -68,7 +68,7 @@ in its state colour (an offline tile's stale numbers are dimmed):
   first letter) tinted by the state, name, OS, battery or AC, uptime, when Olympus last heard from it ("seen 2 min ago") and the state as a chip
 - any problem in plain words, as a tinted callout (shown for every machine, in focus or not)
 - CPU, RAM and disk as small meters (a meter turns yellow at the 90 % problem level for RAM and disks); a tablet has battery,
-  RAM and disk. A value that was not read says "no reading" over an empty bar, never 0
+  RAM and disk. A value that was not read says "no reading" over an outline, never 0
 - Claude Code: signed in or out, the number of running `claude -p` runs and of `claude` processes
 - each running job of the plan feed: title, repo, ETA ("late" once it has passed), account, model and thinking mode, and
   its passed checks with a progress bar ("3 of 5 checks")
