@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.13.0 (2026-12-29)
+
 - While this PC's GitHub reads pause (`~/.local/state/gh-calls/reserve.json` says fewer than 1,000 calls are left before the reset), the widget asks GitHub for no runner list. It keeps the last one and shows its time, such as `4/4 runners online at 21:40`.
 - Unknown command-line flags now exit with an error instead of starting the widget in sample mode, `--save-score-token` with a custom test file no longer writes to the live `widget.log`, toast notifications only emit `http`/`https` launch URLs, startup task XML rejects non-`<Task>` documents, starter config/session marker files are written atomically, and release zip README rewriting strips `./` and keeps `?raw=true` before `#fragment` anchors.
 - The hang guard now uses a monotonic clock so system time jumps cannot falsely restart the widget, score token saves are written atomically, `widget.log` collapses embedded newlines, health classification and usage/prompt helpers ignore null or non-finite values, and Unix/Windows compute-pool checks strip carriage returns and isolate locked files.
