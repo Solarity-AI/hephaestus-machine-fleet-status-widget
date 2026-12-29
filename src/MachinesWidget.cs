@@ -1877,7 +1877,7 @@ namespace MachinesWidget
     {
         // The collectors send a heartbeat every 5 minutes (cron */5), so a heartbeat up to 5 min old is normal; the extra
         // minute keeps a beat that is a few seconds late from being listed as a problem.
-        public const double StaleMinutes = 6, OfflineMinutes = 15, FullPercent = 90, LowBattery = 30, HighCpuMinutes = 5, HighCpuGapMinutes = 15;
+        public const double StaleMinutes = 6, OfflineMinutes = 15, FullPercent = 90, LowBattery = 30, HighCpuMinutes = 5, HighCpuGapMinutes = 15, LateJobMinutes = 120;
         // The state in plain words, for the card, the tooltip and screen readers.
         public static string Word(Machine m) { return Word(m.Level); }
         public static string Word(string level) { return level == "green" ? "working" : level == "yellow" ? "idle" : "offline"; }
@@ -1949,6 +1949,16 @@ namespace MachinesWidget
             if (m.Kind != "local") { m.ProbeOk = false; m.ProbeError = "no answer in " + seconds.ToString(CultureInfo.InvariantCulture) + " s"; }
         }
 
+        // A running job at least LateJobMinutes (2 h) past its ETA raises a problem; shorter overruns stay labelled "late" only.
+        public static string OverdueJobMessage(FeedJob j, DateTimeOffset now)
+        {
+            if (j == null || !j.RunsNow || !j.Eta.HasValue) return null;
+            double overMin = (now - j.Eta.Value).TotalMinutes;
+            if (double.IsNaN(overMin) || double.IsInfinity(overMin) || overMin < LateJobMinutes) return null;
+            string over = overMin >= 48 * 60 ? ((long)(overMin / 1440)).ToString(CultureInfo.InvariantCulture) + " d" : ((long)(overMin / 60)).ToString(CultureInfo.InvariantCulture) + " h";
+            return "Job \"" + Text.Cut(PlanFeed.Known(j.Title), 60, "…") + "\" is " + over + " past ETA";
+        }
+
         public static void Classify(Machine m, DateTimeOffset now)
         {
             m.Problems = new List<string>();
@@ -1986,6 +1996,11 @@ namespace MachinesWidget
                 m.Problems.Add("CPU is at " + Pct(m.Cpu.Value) + " for " + mins.ToString(CultureInfo.InvariantCulture) + " min");
             }
             if (m.OnAc == false && m.Battery.HasValue && Math.Round(m.Battery.Value) < LowBattery) m.Problems.Add("On battery at " + Pct(m.Battery.Value));
+            foreach (FeedJob j in m.JobsNow)
+            {
+                string overdue = OverdueJobMessage(j, now);
+                if (overdue != null) m.Problems.Add(overdue);
+            }
 
             // The rules above compare the rounded value the card shows (Pct), so "90 %" is always full and "30 %" never low.
             // Problems are shown in the card but no longer change the colour: reachable is green or yellow only.
@@ -10589,6 +10604,37 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Rules.Classify(tab, t0.AddMinutes(6));
                 return spikeQuiet && underFiveQuiet && sustainedActive && gapResets && coolResets
                     && !rOff.HighCpuSince.HasValue && !rOff.HighCpu && !tab.HighCpuSince.HasValue && !tab.HighCpu && tab.Problems.Count == 0;
+            });
+            check("running job 2+ hours past ETA raises a problem while <2h late, finished, no-ETA and stale-feed jobs do not", delegate
+            {
+                DateTimeOffset tNow = Sample().At;
+                Machine m = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true };
+                m.Day = new FeedMachine
+                {
+                    Jobs = new List<FeedJob>
+                    {
+                        new FeedJob { Title = "Slightly late job", State = "failed", Note = FeedJob.LateRunning, Eta = tNow.AddMinutes(-119) },
+                        new FeedJob { Title = "Stuck migration", State = "failed", Note = FeedJob.LateRunning, Eta = tNow.AddMinutes(-120) },
+                        new FeedJob { Title = "Long running build", State = "running", Eta = tNow.AddMinutes(-210) },
+                        new FeedJob { Title = "Days overdue", State = "running", Eta = tNow.AddHours(-50) },
+                        new FeedJob { Title = "No ETA job", State = "running", Eta = null },
+                        new FeedJob { Title = "Finished late", State = "failed", End = tNow.AddHours(-1), Eta = tNow.AddHours(-5), Note = "passed late" },
+                        new FeedJob { Title = "Waiting job", State = "waiting", Eta = tNow.AddHours(-5) }
+                    }
+                };
+                m.RunningJobs = m.Day.Now.Count;
+                Rules.Classify(m, tNow);
+                bool activeOk = m.Level == "green" && Painter.HasProblem(m) && m.Problems.Count == 3
+                    && m.Problems.Contains("Job \"Stuck migration\" is 2 h past ETA")
+                    && m.Problems.Contains("Job \"Long running build\" is 3 h past ETA")
+                    && m.Problems.Contains("Job \"Days overdue\" is 2 d past ETA");
+                // Stale feed (RunningJobs == null) must not raise overdue job problems.
+                Machine stale = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, Day = m.Day, DayWarning = "plan data is 20 min old", RunningJobs = null };
+                Rules.Classify(stale, tNow);
+                // Existing sample feed's 15-min-late job stays problem-free.
+                Snapshot samp = Sample();
+                bool sampleClean = samp.Machines[0].Problems.Count == 0;
+                return activeOk && stale.Problems.Count == 0 && sampleClean;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }

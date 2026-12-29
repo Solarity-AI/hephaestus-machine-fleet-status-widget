@@ -49,7 +49,7 @@ mark. Offline has a dashed mark and a dimmed name.
 | red | offline | ssh fails, the check did not answer within the 45 s round, a [tablet](#a-tablet)'s debug bridge does not reach it, or it has not been checked yet |
 
 The `local` machine is this PC, so it is never red. Show more details draws a machine no check has reached yet in grey.
-Problems (gh or Claude Code signed out, a disk or memory at 90 % or more, CPU at 90 % or more for 5 min, battery under 30 % off AC) are listed in the card and marked by an amber dot on the pill without changing the state colour (a heartbeat more than 6 min old shows its own badge in the card). Busy GitHub Actions runners are shown in the card and
+Problems (gh or Claude Code signed out, a disk or memory at 90 % or more, CPU at 90 % or more for 5 min, a running job 2 h or more past its ETA, battery under 30 % off AC) are listed in the card and marked by an amber dot on the pill without changing the state colour (a heartbeat more than 6 min old shows its own badge in the card). Busy GitHub Actions runners are shown in the card and
 do not count as working. On a Mac the memory rule uses macOS's own free-memory level (`kern.memorystatus_level`),
 because the heartbeat counts the file cache as used memory.
 
@@ -69,7 +69,7 @@ in its state colour (an offline tile's stale numbers are dimmed):
 - CPU, RAM and disk as small meters (a meter turns yellow at the 90 % problem level for RAM, disks and sustained high CPU); a tablet has battery,
   RAM and disk. A value that was not read says "no reading" over an outline, never 0
 - Claude Code: signed in or out, the number of running `claude -p` runs and of `claude` processes
-- each running job of the plan feed: title, repo, ETA ("late" once it has passed), account, model and thinking mode, and
+- each running job of the plan feed: title, repo, ETA ("late" once it has passed; 2 h or more past ETA also raises a problem), account, model and thinking mode, and
   its passed checks with a progress bar ("3 of 5 checks")
 - gh signed in or out, Docker containers and runners (from the ssh probe's `docker ps` when Olympus has no Docker
   line), GitHub runners online and busy
