@@ -422,14 +422,14 @@ if (Test-Section 'package') {
     Write-Result ($relYml -match '\$title = "\$tag \$\(\[char\]0xB7\) \$day"[\s\S]*--title \$title ') 'release.yml titles the release with the tag and the Dallas date' ''
     # This repo is public: a pull request runs an outside contributor's code, so a workflow that pull requests trigger
     # runs on a GitHub-hosted image, never on a self-hosted runner (an owner machine), and its checkout leaves no job
-    # token in .git/config. The release runs only on pushes to main and tags.
+    # token in .git/config. The release (pushes to main and tags) runs on a GitHub-hosted image too.
     foreach ($wf in @(Get-ChildItem -LiteralPath (Join-Path $root '.github\workflows') -Filter '*.yml')) {
         $wfYml = [IO.File]::ReadAllText($wf.FullName)
         $wfOn = [regex]::Match($wfYml, '(?ms)^on:(.*?)(?=^\S|\z)').Groups[1].Value
-        if ($wfOn -notmatch 'pull_request') { continue }
         # runs-on on 1 line, as a [list] or as a block list (runs-on: then - self-hosted lines)
         $selfHosted = @([regex]::Matches($wfYml, '(?m)^([ \t]*)runs-on:(.*(?:\r?\n\1[ \t]+-.*)*)') | Where-Object { $_.Groups[2].Value -match 'self-hosted' } | ForEach-Object { ($_.Value -replace '\s+', ' ').Trim() })
-        Write-Result ($selfHosted.Count -eq 0) "$($wf.Name) (pull requests) runs on a GitHub-hosted image, never a self-hosted runner" "(found: $($selfHosted -join ' | '))"
+        Write-Result ($selfHosted.Count -eq 0) "$($wf.Name) runs on a GitHub-hosted image, never a self-hosted runner" "(found: $($selfHosted -join ' | '))"
+        if ($wfOn -notmatch 'pull_request') { continue }
         $checkouts = [regex]::Matches($wfYml, '(?m)^\s*-?\s*uses:\s*actions/checkout@').Count
         $noPersist = [regex]::Matches($wfYml, '(?m)^\s*persist-credentials:\s*false\s*$').Count
         Write-Result ($checkouts -ge 1 -and $noPersist -ge $checkouts) "$($wf.Name) (pull requests) checks out without keeping the job token" "($checkouts checkouts, $noPersist with persist-credentials: false)"

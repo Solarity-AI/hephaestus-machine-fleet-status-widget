@@ -66,8 +66,8 @@ What it shows and why is in [README.md](README.md).
 - `.github/workflows/ci.yml` runs `tools/privacy-check.sh` (with the `MW_PRIVATE_WORDS` secret when configured) on every
   pull request (`ubuntu-24.04`) and runs the verify command on every pull request that changes more than Markdown,
   `docs/` or `LICENSE`, on a GitHub-hosted Windows image (`windows-2025`): the repo is public, so pull request code
-  never runs on an owner machine, and checkout keeps no token (`persist-credentials: false`). Only `release.yml` (pushes
-  to main and tags) uses the self-hosted runner. The `package` section checks both. Still run the verify locally first.
+  never runs on an owner machine, and checkout keeps no token (`persist-credentials: false`). `release.yml` (pushes
+  to main and tags) runs on the same image. The `package` section checks every workflow. Still run the verify locally first.
 - Release: the project skill `.claude/skills/release-machines-widget/SKILL.md` has every step (the version lives in
   `Program.Version`, `.github/ISSUE_TEMPLATE/bug.yml` and `tests/fixtures/ux.expected`). The release files come from
   `powershell -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1 -Version <x.y.z>`.

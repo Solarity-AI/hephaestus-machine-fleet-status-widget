@@ -52,8 +52,8 @@ jobs:
 
   windows:
     # GitHub-hosted on purpose: this repo is public, so a pull request can carry an outside contributor's code, and it
-    # must never run on an owner machine (security audit A-01). Hosted minutes are free for public repos. Only
-    # release.yml (pushes to main and tags) uses the repo's self-hosted runner. tests/run-tests.ps1 checks both.
+    # must never run on an owner machine (security audit A-01). Hosted minutes are free for public repos.
+    # release.yml runs there too. tests/run-tests.ps1 checks every workflow.
     needs: changes
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-2025
