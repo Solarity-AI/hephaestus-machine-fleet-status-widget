@@ -5526,13 +5526,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (due.Count == 1)
             {
                 Machine m = due[0];
-                int min = (int)((now - a.Since(m.Name)) / 60);
-                return new string[] { m.Name + " is offline", "No answer over ssh for " + min.ToString(CultureInfo.InvariantCulture) + " min"
+                int min = Math.Max(0, (int)((now - a.Since(m.Name)) / 60));
+                string how = m.IsAndroid ? "from the debug bridge" : "over ssh";
+                return new string[] { m.Name + " is offline", "No answer " + how + " for " + min.ToString(CultureInfo.InvariantCulture) + " min"
                     + (m.ProbeError.Length > 0 ? " (" + m.ProbeError + ")" : "") + ". Click to open Olympus Machines." };
             }
-            List<string> names = new List<string>(); foreach (Machine m in due) names.Add(m.Name);
+            List<string> names = new List<string>(); bool anyTablet = false;
+            foreach (Machine m in due) { names.Add(m.Name); if (m.IsAndroid) anyTablet = true; }
             string list = string.Join(", ", names.GetRange(0, names.Count - 1).ToArray()) + " and " + names[names.Count - 1];
-            return new string[] { due.Count.ToString(CultureInfo.InvariantCulture) + " machines are offline", list + " have not answered over ssh for a while. Click to open Olympus Machines." };
+            string via = anyTablet ? "" : " over ssh";
+            return new string[] { due.Count.ToString(CultureInfo.InvariantCulture) + " machines are offline", list + " have not answered" + via + " for a while. Click to open Olympus Machines." };
         }
 
         // After a round: records it, then shows the notification when one is due, alerts are on and not snoozed.
@@ -5540,6 +5543,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public string Round(List<Machine> ms, Settings s, long now, Func<string, string, bool> send)
         {
             Observe(ms, now);
+            // If alerts.json was locked at startup, merge its Sent/OfflineSince before checking Due so unlocking at the
+            // threshold round never sends a duplicate alert for an outage already alerted before restart.
+            TryMerge();
             string shown = "";
             if (s.Alerts && s.SnoozeUntil <= now && RetryAt <= now)
             {
@@ -5619,14 +5625,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
         }
 
+        bool TryMerge()
+        {
+            if (!Unread || Path2.Length == 0) return true;
+            try { if (File.Exists(Path2)) MergeFile(Parse(Log.ReadShared(Path2))); Unread = false; return true; }
+            catch (Exception e) { Log.Write("alerts.json still not read (" + e.Message + "); not written over"); return false; }
+        }
+
         void Save()
         {
             if (Path2.Length == 0) return;
-            if (Unread)
-            {
-                try { if (File.Exists(Path2)) MergeFile(Parse(Log.ReadShared(Path2))); Unread = false; }
-                catch (Exception e) { Log.Write("alerts.json still not read (" + e.Message + "); not written over"); return; }
-            }
+            if (!TryMerge()) return;
             try { Log.WriteAtomic(Path2, Serialize()); }
             catch (Exception e) { Log.Write("could not save alerts: " + e.Message); }
         }
@@ -8863,6 +8872,28 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Func<string, string, bool> send = delegate(string x, string y) { sent++; return true; };
                 a.Round(ms, on, t, send); a.Round(ms, on, t + 9 * 60, send); a.Round(ms, on, t + 10 * 60, send); a.Round(ms, on, t + 20 * 60, send);
                 return sent == 1;
+            });
+            check("alerts: unlocking alerts.json at the threshold round sends no duplicate, and a tablet alert names the debug bridge", delegate
+            {
+                string tmp = Path.Combine(Path.GetTempPath(), "mw-alerts-selftest-" + Guid.NewGuid().ToString("N") + ".json");
+                try
+                {
+                    long t0 = now.ToUnixTimeSeconds();
+                    File.WriteAllText(tmp, "{\"offline_since\":{\"Nyx\":" + (t0 - 700) + "},\"sent\":[\"Nyx\"],\"seen_at\":" + (t0 - 60) + "}");
+                    List<Machine> ms = Machine.All(); foreach (Machine m in ms) m.ProbeOk = m.Name == "Nyx" ? (bool?)false : true;
+                    // Simulate alerts.json locked at startup and at round 1, then unlocked right before the 10-min threshold round.
+                    OfflineAlerts a = new OfflineAlerts(); a.Unread = true; a.Observe(ms, t0); a.Path2 = tmp;
+                    int sent = 0;
+                    a.Round(ms, new Settings(), t0 + 10 * 60, delegate(string x, string y) { sent++; return true; });
+                    Machine tab = new Machine { Name = "Echo", Kind = "android", Via = "Atlas", ProbeOk = false, ProbeError = "not connected to the debug bridge on Atlas" };
+                    OfflineAlerts ta = new OfflineAlerts(); ta.OfflineSince["Echo"] = t0 - 600;
+                    string[] one = OfflineAlerts.Message(new List<Machine> { tab }, ta, t0);
+                    string[] two = OfflineAlerts.Message(new List<Machine> { tab, ms[3] }, ta, t0);
+                    return sent == 0 && !a.Unread && a.Since("Nyx") == t0 - 700
+                        && one[1].Contains("debug bridge") && !one[1].Contains("over ssh")
+                        && !two[1].Contains("over ssh");
+                }
+                finally { try { File.Delete(tmp); } catch { } }
             });
             check("notification text is escaped", delegate { return Toast.Xml("a & b", "<x>", "u").Contains("a &amp; b") && Toast.Script("t", "x", "u").Contains(Toast.AppId); });
             foreach (bool compact in new bool[] { false, true })
