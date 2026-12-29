@@ -2075,8 +2075,9 @@ namespace MachinesWidget
     // ------------------------------------------------------------------ the read-only probes run on the remote machines
     internal static class Probes
     {
-        // Every ssh call starts the same way: never ask for a password, give up connecting after 5 s, print only errors.
-        public static string SshArgs(string alias) { return "-o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR " + alias + " "; }
+        // Every ssh call starts the same way: never ask for a password, give up connecting after 5 s, fail a half-open
+        // link after 2 missed 5 s keepalives (10 s) instead of waiting out the 45 s round, and print only errors.
+        public static string SshArgs(string alias) { return "-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o LogLevel=ERROR " + alias + " "; }
 
         // A Mac's or Linux machine's hardware (class Hardware), from what every account may read. It runs in a subshell, so a value
         // that can't be read never ends the check. Used = total - what is free for this account; CPU = the load over 1 s; a Linux
@@ -9713,6 +9714,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         && Scores.NoReading(new DayScore()) == "no reading" && Scores.NoReading(echo.Score) == "no reading (Not enough data yet)"
                         && rheaNull && forgeNull && echoLine && dv.Cuts.Count == 0 && nv.Cuts.Count == 0;
                 }
+            });
+            check("ssh probes and tablet bridge tunnels set ServerAliveInterval and ServerAliveCountMax so half-open links fail fast", delegate
+            {
+                string sa = Probes.SshArgs("demo-host");
+                string tun = Bridge.Tunnel(new Machine { Name = "Box", Alias = "box" }, new Machine { Name = "Echo", Kind = "android", Via = "Box", BridgePort = 5037 });
+                return sa.IndexOf("-o ServerAliveInterval=5 ", StringComparison.Ordinal) >= 0
+                    && sa.IndexOf("-o ServerAliveCountMax=2 ", StringComparison.Ordinal) >= 0
+                    && tun.IndexOf("-o ServerAliveInterval=5 ", StringComparison.Ordinal) >= 0
+                    && tun.IndexOf("-o ServerAliveCountMax=2 ", StringComparison.Ordinal) >= 0;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }

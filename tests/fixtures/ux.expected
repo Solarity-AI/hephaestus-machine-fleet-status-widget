@@ -315,8 +315,8 @@ config tablet refused: config.json: Echo: "device" must be its name in the debug
 config tablet refused: config.json: Echo: "device" must be its name in the debug bridge (letters, digits, spaces, . _ : - ( )) (still using the last good config) | kept 3
 config tablet refused: config.json: Echo: "via": "Bax" is not 1 of the computers in "machines" (still using the last good config) | kept 3
 config tablet refused: config.json: Echo: "via": "Echo" is not 1 of the computers in "machines" (still using the last good config) | kept 3
-config tablet: Box/BO/unix/box//0, Echo/EC/android/-/Android/0, device adb-echo-1 (2)._adb-tls-connect._tcp, ssh -W 127.0.0.1:5037 -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR box
-config tablet: Box/BO/unix/box//0, Echo/EC/android/-/Android/0, device 127.0.0.1:5555, ssh -W 127.0.0.1:5099 -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR box
+config tablet: Box/BO/unix/box//0, Echo/EC/android/-/Android/0, device adb-echo-1 (2)._adb-tls-connect._tcp, ssh -W 127.0.0.1:5037 -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o LogLevel=ERROR box
+config tablet: Box/BO/unix/box//0, Echo/EC/android/-/Android/0, device 127.0.0.1:5555, ssh -W 127.0.0.1:5099 -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o LogLevel=ERROR box
 config tablet refused: config.json: Echo: "bridgePort" must be a number from 1 to 65535 (the debug bridge's port, 5037 when left out) (still using the last good config) | kept 3
 config tablet refused: config.json: Echo: "bridgePort" must be a number from 1 to 65535 (the debug bridge's port, 5037 when left out) (still using the last good config) | kept 3
 config tablet refused: config.json: Echo: "bridgePort" must be a number from 1 to 65535 (the debug bridge's port, 5037 when left out) (still using the last good config) | kept 3
@@ -341,7 +341,7 @@ alerts file locked at start: Selene offline since the saved start True, alerts s
 text cuts whole: task cell True (59 chars), config name message True, saved search True (199 chars), 140-char cut True, monogram '🚀' True
 atomic write: new file 'first', replaced 'second é', BOM False, .tmp left False, read back 'second é'
 ages: -5 => just now | 0 => just now | 0.99 => just now | 1 => 1 min ago | 59.9 => 59 min ago | 60 => 1 h ago | 2879 => 47 h ago | 2880 => 2 d ago | Infinity => never
-ssh options: -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR demo-host |
+ssh options: -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o LogLevel=ERROR demo-host |
 ## uptime rows (sample)
 sect | Uptime, last 15 days | 100 % up
 uptime | Nov 8 | Today
