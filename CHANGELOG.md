@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A reachable machine with a problem (such as a disk or memory at 90 % or more, low battery, or a signed-out tool) now shows an amber dot on the pill (and on the compact pill) without changing its state colour.
+- Show more details no longer crashes on machines with 6 or more disks or on unseen machines whose state text has no `·` separator.
 - A tablet check cut off mid-line on a power reading no longer marks the tablet online, malformed debug-bridge `FAIL` responses report as refused instead of silent, and Unix hardware checks run in the `C` locale so non-English decimal commas never drop CPU or uptime readings.
 - SSH checks and tablet debug-bridge tunnels now send a keepalive every 5 seconds (`ServerAliveInterval=5`, `ServerAliveCountMax=2`), so a half-open link fails in 10 seconds instead of stalling the 45-second refresh round.
 
