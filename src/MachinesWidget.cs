@@ -594,7 +594,7 @@ namespace MachinesWidget
                 }
                 Match x = Line.Match(l);
                 double v;
-                if (!x.Success || !double.TryParse(x.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (!x.Success || !double.TryParse(x.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v) || double.IsInfinity(v) || v < 0 || v > 1000) continue;
                 Regex home = HomeZone;
                 string reset = x.Groups[3].Success ? (home != null ? home.Replace(x.Groups[3].Value.Trim(), "") : x.Groups[3].Value.Trim()) : "";
                 if (x.Groups[1].Value == "session") { u.Session = v; u.SessionReset = reset; } else { u.Week = v; u.WeekReset = reset; }
@@ -633,10 +633,16 @@ namespace MachinesWidget
             return d;
         }
 
+        static double? PctNum(object v)
+        {
+            double? n = J.Num(v);
+            return n.HasValue && !double.IsNaN(n.Value) && !double.IsInfinity(n.Value) && n.Value >= 0 && n.Value <= 1000 ? n : null;
+        }
+
         public static UsageInfo FromDict(object o)
         {
             UsageInfo u = new UsageInfo();
-            u.Session = J.Num(J.Get(o, "session")); u.Week = J.Num(J.Get(o, "week"));
+            u.Session = PctNum(J.Get(o, "session")); u.Week = PctNum(J.Get(o, "week"));
             u.SessionReset = J.Str(J.Get(o, "sessionReset")) ?? ""; u.WeekReset = J.Str(J.Get(o, "weekReset")) ?? "";
             u.NoSession = J.Bool(J.Get(o, "noSession")) ?? false;
             DateTimeOffset? at = J.Unix(J.Num(J.Get(o, "readAt")));
@@ -668,8 +674,8 @@ namespace MachinesWidget
             try { j = J.Parse(json); } catch { return; }
             DateTimeOffset? at = J.Unix(J.Num(J.Get(j, "fetchedAt")));
             object wk = J.Get(j, "weekly"), se = J.Get(j, "session");
-            u.Week = J.Num(J.Get(wk, "used")); u.WeekReset = Reset(J.Num(J.Get(wk, "resetsAt")));
-            u.Session = J.Num(J.Get(se, "used")); u.SessionReset = Reset(J.Num(J.Get(se, "resetsAt")));
+            u.Week = PctNum(J.Get(wk, "used")); u.WeekReset = Reset(J.Num(J.Get(wk, "resetsAt")));
+            u.Session = PctNum(J.Get(se, "used")); u.SessionReset = Reset(J.Num(J.Get(se, "resetsAt")));
             if (!u.Ok) return;
             u.NoSession = se == null; u.Source = "widget";
             if (at.HasValue) u.ReadAt = at.Value.ToLocalTime();
@@ -1806,11 +1812,11 @@ namespace MachinesWidget
 
         public static string Ago(double minutes)
         {
-            if (double.IsInfinity(minutes)) return "never";
+            if (double.IsNaN(minutes) || double.IsInfinity(minutes) || minutes >= 1e15) return "never";
             if (minutes < 1) return "just now";
             if (minutes < 60) return ((int)minutes).ToString(CultureInfo.InvariantCulture) + " min ago";
             if (minutes < 48 * 60) return ((int)(minutes / 60)).ToString(CultureInfo.InvariantCulture) + " h ago";
-            return ((int)(minutes / 1440)).ToString(CultureInfo.InvariantCulture) + " d ago";
+            return ((long)(minutes / 1440)).ToString(CultureInfo.InvariantCulture) + " d ago";
         }
 
         // macOS counts its file cache as used memory, so for a Mac the probe's free percentage (kern.memorystatus_level)
@@ -1831,11 +1837,11 @@ namespace MachinesWidget
             if (own == null) return;
             bool fresh = m.Hb && m.LastSeen.HasValue && (now - m.LastSeen.Value).TotalMinutes <= StaleMinutes;
             if (own.Cpu.HasValue && !(fresh && m.Cpu.HasValue)) m.Cpu = own.Cpu;
-            if (own.MemTotal.HasValue && !(fresh && m.MemUsed.HasValue && m.MemTotal.HasValue)) { m.MemUsed = own.MemUsed; m.MemTotal = own.MemTotal; }
+            if (own.MemTotal.HasValue && own.MemTotal.Value > 0 && own.MemUsed.HasValue && !(fresh && m.MemUsed.HasValue && m.MemTotal.HasValue && m.MemTotal.Value > 0)) { m.MemUsed = own.MemUsed; m.MemTotal = own.MemTotal; }
             if (own.Disks.Count > 0 && !(fresh && m.Disks.Count > 0)) m.Disks = own.Disks;
             if ((own.OnAc.HasValue || own.Battery.HasValue) && !(fresh && (m.OnAc.HasValue || m.Battery.HasValue))) { m.OnAc = own.OnAc; m.Battery = own.Battery; }
             if (own.Uptime.HasValue && !(fresh && m.Uptime.HasValue)) m.Uptime = own.Uptime;
-            if (own.MemTotal.HasValue && !m.MacMemFree.HasValue) m.MacMemFree = 100 - own.MemUsed / own.MemTotal * 100;   // MemPercent, a Mac's cut-off answer
+            if (own.MemTotal.HasValue && own.MemTotal.Value > 0 && own.MemUsed.HasValue && !m.MacMemFree.HasValue) m.MacMemFree = 100 - own.MemUsed.Value / own.MemTotal.Value * 100;   // MemPercent, a Mac's cut-off answer
         }
 
         // A machine whose check had not finished when the round ended gets a fresh record (Collect drops the half-filled
@@ -1886,7 +1892,7 @@ namespace MachinesWidget
         // The head-row badge for a heartbeat age in minutes (null: Olympus not reached, so nothing is known).
         public static string HbBadge(double? hbAge)
         {
-            if (!hbAge.HasValue || hbAge.Value <= StaleMinutes) return "";
+            if (!hbAge.HasValue || double.IsNaN(hbAge.Value) || hbAge.Value <= StaleMinutes) return "";
             if (double.IsInfinity(hbAge.Value) || hbAge.Value > OfflineMinutes) return "no heartbeat";
             return "heartbeat " + ((int)hbAge.Value).ToString(CultureInfo.InvariantCulture) + " min old";
         }
@@ -2451,9 +2457,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             string dir = Path.GetDirectoryName(Path.GetFullPath(path));
             Directory.CreateDirectory(dir);
-            string tmp = path + ".tmp";
-            File.WriteAllText(tmp, text, new UTF8Encoding(false));
-            if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+            string tmp = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+            try
+            {
+                File.WriteAllText(tmp, text, new UTF8Encoding(false));
+                if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                throw;
+            }
         }
 
         // Reads a saved file, waiting out a short lock (a backup or virus scan holding it) with 3 tries 200 ms apart.
@@ -5861,6 +5875,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Settings s = new Settings();
             foreach (string l in lines)
             {
+                if (l == null) continue;
                 int eq = l.IndexOf('=');
                 string vk = eq > 0 ? l.Substring(0, eq).Trim() : "", vv = eq > 0 ? l.Substring(eq + 1).Trim() : "";
                 if (vk == "view.search") { s.ViewSearch = Text.Head(vv, 200); continue; }
@@ -5889,7 +5904,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Func<string, long, string> L = delegate(string k, long v) { return k + "=" + v.ToString(CultureInfo.InvariantCulture) + "\r\n"; };
             return L("offset", OffsetFromRight) + L("interval", IntervalSec) + L("compact", Compact ? 1 : 0) + L("all_taskbars", AllTaskbars ? 1 : 0)
                 + L("alerts", Alerts ? 1 : 0) + L("alert_after", AlertAfterMin) + L("snooze_until", SnoozeUntil)
-                + "view.search=" + ViewSearch.Replace("\r", " ").Replace("\n", " ").Trim() + "\r\n" + "view.state=" + ViewState + "\r\n" + "view.os=" + ViewOs + "\r\n" + "view.sort=" + ViewSort + "\r\n";
+                + "view.search=" + (ViewSearch ?? "").Replace("\r", " ").Replace("\n", " ").Trim() + "\r\n" + "view.state=" + ViewState + "\r\n" + "view.os=" + ViewOs + "\r\n" + "view.sort=" + ViewSort + "\r\n";
         }
         public void Save()
         {
@@ -7104,7 +7119,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // "offline". os: "", "windows", "linux", "macos" or "android". sort: one of SortKeys, or "" for the configured order.
         public static List<Machine> Apply(List<Machine> ms, string search, string state, string os, string sort)
         {
-            string[] words = (search ?? "").Trim().ToLowerInvariant().Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string[] words = (search ?? "").Trim().ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             string level = state == "working" ? "green" : state == "idle" ? "yellow" : state == "offline" ? "red" : "";
             List<Machine> list = new List<Machine>();
             foreach (Machine m in ms)
@@ -10040,6 +10055,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 pl.Apply("mcp__ccd_turn__update_plan", J.Parse("{\"items\":[{\"content\":\"a\",\"status\":\"pending\"}],\"done\":[1.5,1e15]}"));
                 return feedOk && dtd == StartupTask.State.Missing && off == StartupTask.State.Off && on == StartupTask.State.On
                     && bigDays.HasValue && bigDays.Value > 2e9 && pl.Done == 0;
+            });
+            check("rules, usage, settings and search guard NaN, zero totals, negative percentages, null lines and tab searches", delegate
+            {
+                DateTimeOffset tNow = Sample().At;
+                Machine mac = new Machine { Name = "Selene", Kind = "unix", Os = "macOS", Own = new Hardware { MemUsed = 0, MemTotal = 0 } };
+                Rules.PickHardware(mac, tNow);
+                Machine pc = new Machine { Name = "Atlas", Kind = "local", Os = "Windows 11", Hb = true, LastSeen = tNow.AddMinutes(-1), MemUsed = 0, MemTotal = 0, Own = new Hardware { MemUsed = 8, MemTotal = 32 } };
+                Rules.PickHardware(pc, tNow);
+                bool rulesOk = !mac.MacMemFree.HasValue && pc.MemTotal == 32 && pc.MemUsed == 8
+                    && Rules.Ago(double.NaN) == "never" && Rules.Ago(1e16) == "never" && Rules.HbBadge(double.NaN) == "";
+                UsageInfo uBad = UsageInfo.FromDict(J.Parse("{\"session\":-5,\"week\":2500}"));
+                UsageInfo uRead = UsageInfo.Parse("@@UREAD {\"session\":{\"used\":-1},\"weekly\":{\"used\":10000}}\n@@UEND\n", tNow);
+                bool usageOk = !uBad.Ok && !uRead.Ok;
+                Settings sn = Settings.Parse(new string[] { null, "compact=1" }, 1000);
+                sn.ViewSearch = null;
+                bool setOk = sn.Compact && sn.Serialize().IndexOf("view.search=\r\n", StringComparison.Ordinal) >= 0;
+                List<Machine> found = MachineFilter.Apply(new List<Machine> { pc, mac }, "atlas\twindows", "", "", "");
+                return rulesOk && usageOk && setOk && found.Count == 1 && found[0].Name == "Atlas";
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
