@@ -25,7 +25,7 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   2.6 DIP, inset 8 DIP, at y 27. A cell is as wide as its name or score needs plus 6 DIP each side (at least 30 DIP),
   never wider. Without scores the name, as written, takes the value row (13 px). Working glows, idle is solid, offline
   is dashed (a hollow outline does not show at 2.6 DIP) and its name is dimmed, so state never relies on colour alone.
-  The compact pill stays dots only.
+  The compact pill stays dots only. A reachable machine with a problem shows a small amber dot (`4 DIP` in `Palette.DayInk("yellow", dark)`) at the top-right of its cell (`3.8 DIP` above-right on the compact pill), leaving its state colour and cell width unchanged.
 - **Card size:** every Solarity widget's rule: the whole work area of the pill's monitor, wide and tall (1536 x 872 DIP on
   the 1536 x 960 laptop, 2560 x 1352 on the 2560 x 1440 monitor), whatever the content, so the taskbar and the pill stay
   visible for the click that closes it; drawn 1.1x larger than the DPI alone (`CardZoom`), so the text, rows and spacing
