@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A tablet check cut off mid-line on a power reading no longer marks the tablet online, malformed debug-bridge `FAIL` responses report as refused instead of silent, and Unix hardware checks run in the `C` locale so non-English decimal commas never drop CPU or uptime readings.
 - SSH checks and tablet debug-bridge tunnels now send a keepalive every 5 seconds (`ServerAliveInterval=5`, `ServerAliveCountMax=2`), so a half-open link fails in 10 seconds instead of stalling the 45-second refresh round.
 
 ## 1.12.0 (2026-12-28)
