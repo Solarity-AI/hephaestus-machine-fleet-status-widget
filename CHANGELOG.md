@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Unlocking `alerts.json` right at the offline threshold no longer sends a duplicate notification, and offline alerts for Android tablets now say "from the debug bridge" instead of "over ssh".
 - Out-of-range Unix timestamps in `reading.json` or `usage.json` no longer crash the usage reader or drop cached limits, and non-finite, negative or overflowing probe numbers no longer break `status.json`.
 - A starter `config.json` that omits `"os"` on this PC now shows under Windows (not Linux) in Show all machines, `macOS` matches regardless of letter case, and the extended view no longer draws a stray leading `·` when `"os"` is empty.
 - A `planFeed` path on Windows that holds a typographic quote (`’`) no longer breaks the ssh probe, `~` only expands as `~/` or `~\`, and `config.json` now refuses duplicate machine names hidden in a later machine's `former` list or control characters in `planFeed.path`.
