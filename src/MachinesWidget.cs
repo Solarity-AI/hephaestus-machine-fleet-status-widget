@@ -879,6 +879,8 @@ namespace MachinesWidget
 
         // GitHub runners
         public bool CiKnown;
+        // Set when the runner list is an older one, kept while this PC's GitHub reads pause.
+        public DateTime? CiAt;
         public int CiTotal, CiOnline, CiBusy;
         public List<string> CiBusyNames = new List<string>();
         // result
@@ -3093,7 +3095,7 @@ if (Test-Path -LiteralPath $p) {
             snap.OlympusOk = hb != null; snap.OlympusError = hbErr;
             if (hb != null) MergeHeartbeats(snap.Machines, hb);
             snap.CiOk = runners != null;
-            if (runners != null) MergeRunners(snap.Machines, runners);
+            if (runners != null) MergeRunners(snap.Machines, runners, runnersKeptAt);
             snap.At = DateTimeOffset.Now;
             ApplyFeed(snap, cfg, plan);
             DateTimeOffset? prevAt = prev == null ? (DateTimeOffset?)null : prev.At;
@@ -3269,6 +3271,12 @@ if (Test-Path -LiteralPath $p) {
             List<Task> calls = new List<Task>();
             // The runner lists config.json names ("runnerSources"); none = the CI line stays unknown.
             if (sources == null || sources.Length == 0) return null;
+            runnersKeptAt = null;
+            if (GitHubPaused(PauseText(), DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
+            {
+                if (lastRunners != null) runnersKeptAt = lastRunnersAt;
+                return lastRunners;
+            }
             foreach (string src in sources)
             {
                 string a = src + "/actions/runners?per_page=100";
@@ -3285,12 +3293,38 @@ if (Test-Path -LiteralPath $p) {
                 }));
             }
             try { Task.WaitAll(calls.ToArray(), 30000); } catch { }
-            lock (gate) return any ? all.ToArray() : null;
+            lock (gate)
+            {
+                if (!any) return null;
+                lastRunners = all.ToArray(); lastRunnersAt = DateTime.Now;
+                return lastRunners;
+            }
         }
 
-        internal static void MergeRunners(List<Machine> ms, object[] runners)
+        // The last runner list read, shown with its time while GitHub is not asked.
+        static object[] lastRunners; static DateTime lastRunnersAt; static DateTime? runnersKeptAt;
+        internal const int PauseUnder = 1000;
+
+        // The pause file every program of this PC shares: { remaining, realRemaining, reset (Unix seconds) }. A missing
+        // or unreadable file, or a reset time that has passed, is no pause.
+        internal static bool GitHubPaused(string text, long now)
         {
-            foreach (Machine m in ms) m.CiKnown = true;
+            if (string.IsNullOrEmpty(text)) return false;
+            object o; try { o = J.Parse(text); } catch { return false; }
+            double? left = J.Num(J.Get(o, "remaining")), real = J.Num(J.Get(o, "realRemaining")), reset = J.Num(J.Get(o, "reset"));
+            if (real.HasValue && (!left.HasValue || real.Value < left.Value)) left = real;
+            return left.HasValue && reset.HasValue && left.Value < PauseUnder && reset.Value > now;
+        }
+
+        static string PauseText()
+        {
+            try { return Log.ReadShared(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local\\state\\gh-calls\\reserve.json")); }
+            catch { return null; }
+        }
+
+        internal static void MergeRunners(List<Machine> ms, object[] runners, DateTime? keptAt = null)
+        {
+            foreach (Machine m in ms) { m.CiKnown = true; m.CiAt = keptAt; }
             foreach (object o in runners)
             {
                 string name = J.Str(J.Get(o, "name")) ?? "";
@@ -4568,7 +4602,7 @@ if (Test-Path -LiteralPath $p) {
             else if (m.ProbeDocker == "none") p.Add("no Docker");
             else if (m.ProbeDocker == "down") p.Add("Docker not running");
             else if (m.ProbeDocker == "up") p.Add("Docker: " + N(m.DockNames.Count, "container", "containers") + " up");
-            if (m.CiKnown && m.CiTotal > 0) p.Add("CI: " + m.CiOnline + "/" + m.CiTotal + " online, " + m.CiBusy + " busy");
+            if (m.CiKnown && m.CiTotal > 0) p.Add("CI: " + m.CiOnline + "/" + m.CiTotal + " online, " + m.CiBusy + " busy" + Painter.ReadAt(m.CiAt));
             return string.Join(" · ", p.ToArray());
         }
 
@@ -4785,22 +4819,25 @@ if (Test-Path -LiteralPath $p) {
             Row si = new Row("text", ClaudeLine(m) + " · GitHub CLI (gh): " + gh, ""); si.Muted = true; si.Wrap = 2; rows.Add(si);
         }
 
+        // " at 21:40" behind a runner count that is older than this round, else nothing.
+        internal static string ReadAt(DateTime? t) { return t.HasValue ? " at " + t.Value.ToString("HH:mm", CultureInfo.InvariantCulture) : ""; }
+
         // The header's totals, each { kind, text, level }: machines per state, CI runners online, running jobs and claude -p runs.
         public static List<string[]> Totals(Snapshot s)
         {
             List<string[]> l = new List<string[]>();
-            int work = 0, idle = 0, off = 0, on = 0, tot = 0, heads = 0; int? jobs = null; bool ci = false;
+            int work = 0, idle = 0, off = 0, on = 0, tot = 0, heads = 0; int? jobs = null; bool ci = false; DateTime? kept = null;
             foreach (Machine m in s.Machines)
             {
                 if (m.Level == "green") work++; else if (m.Level == "yellow") idle++; else off++;
-                if (m.CiKnown) { ci = true; on += m.CiOnline; tot += m.CiTotal; }
+                if (m.CiKnown) { ci = true; on += m.CiOnline; tot += m.CiTotal; kept = m.CiAt; }
                 if (m.RunningJobs.HasValue) jobs = (jobs ?? 0) + m.RunningJobs.Value;
                 heads += m.Headless ?? 0;
             }
             if (work > 0) l.Add(new string[] { "working", work + " working", "green" });
             if (idle > 0) l.Add(new string[] { "idle", idle + " idle", "yellow" });
             if (off > 0) l.Add(new string[] { "offline", off + " offline", "red" });
-            if (ci && tot > 0) l.Add(new string[] { "runners", on + "/" + tot + " runners online", on == tot ? "green" : on == 0 ? "red" : "yellow" });
+            if (ci && tot > 0) l.Add(new string[] { "runners", on + "/" + tot + " runners online" + ReadAt(kept), on == tot ? "green" : on == 0 ? "red" : "yellow" });
             l.Add(new string[] { "jobs", !jobs.HasValue ? "Running jobs unknown" : N(jobs.Value, "job", "jobs") + " running", jobs > 0 ? "green" : "muted" });
             if (heads > 0) l.Add(new string[] { "runs", N(heads, "claude -p run", "claude -p runs"), "green" });
             return l;
@@ -4835,7 +4872,7 @@ if (Test-Path -LiteralPath $p) {
             string cv, cl = "muted";
             if (!m.CiKnown) cv = "unknown";
             else if (m.CiTotal == 0) cv = "none";
-            else { cv = m.CiOnline + "/" + m.CiTotal + " up · " + m.CiBusy + " busy"; cl = m.CiOnline == m.CiTotal ? "green" : m.CiOnline == 0 ? "red" : "yellow"; }
+            else { cv = m.CiOnline + "/" + m.CiTotal + " up · " + m.CiBusy + " busy" + ReadAt(m.CiAt); cl = m.CiOnline == m.CiTotal ? "green" : m.CiOnline == 0 ? "red" : "yellow"; }
             r.Cells.Add(new string[] { "CI", cv, cl });
             // An unused 5-hour limit: a small chip here instead of an empty bar.
             if (Idle5(m)) r.Cells.Add(new string[] { "5-hour", "0%", "muted" });
@@ -9960,6 +9997,27 @@ if (Test-Path -LiteralPath $p) {
                 Painter.CardFit fit = Painter.Fit(x, false, 1.25f, 960, 640, -1, false, x.At, "");
                 int tiles = 0; foreach (Row r in fit.Rows) if (r.Kind == "tstart") tiles++;
                 return fit.Height <= 640 && tiles == x.Machines.Count;
+            });
+            check("GitHub pause: under 1,000 calls left before the reset pauses, a passed reset or no file does not", delegate
+            {
+                return Collector.GitHubPaused("{\"remaining\":980,\"realRemaining\":980,\"reset\":2000}", 1000)
+                    && Collector.GitHubPaused("{\"remaining\":4000,\"realRemaining\":0,\"reset\":2000}", 1000)
+                    && !Collector.GitHubPaused("{\"remaining\":980,\"reset\":900}", 1000)
+                    && !Collector.GitHubPaused("{\"remaining\":1000,\"reset\":2000}", 1000)
+                    && !Collector.GitHubPaused("{}", 1000) && !Collector.GitHubPaused("not json", 1000) && !Collector.GitHubPaused(null, 1000);
+            });
+            check("a kept runner list shows its time, a fresh one shows none", delegate
+            {
+                Machine k = new Machine { Name = "Kept", Level = "green", Runners = new string[] { "kept-" } };
+                List<Machine> l = new List<Machine> { k };
+                object[] rs = new object[] { J.Parse("{\"name\":\"kept-1\",\"status\":\"online\",\"busy\":true}") };
+                Collector.MergeRunners(l, rs, new DateTime(2026, 11, 22, 21, 40, 0));
+                Snapshot ks = new Snapshot(); ks.Machines = l;
+                bool old = Painter.Facts(k, false).Cells.Exists(c => c[0] == "CI" && c[1] == "1/1 up \u00b7 1 busy at 21:40")
+                    && Painter.Totals(ks).Exists(c => c[1] == "1/1 runners online at 21:40");
+                k.CiTotal = k.CiOnline = k.CiBusy = 0; k.CiBusyNames.Clear();
+                Collector.MergeRunners(l, rs);
+                return old && Painter.Totals(ks).Exists(c => c[1] == "1/1 runners online");
             });
             check("header totals: 1 working, 1 idle, 2 offline, 4/4 runners online, 3 jobs running", delegate
             {
