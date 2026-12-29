@@ -882,6 +882,8 @@ namespace MachinesWidget
         // Level is "green" (working), "yellow" (idle) or "red" (offline); nothing else.
         public string Level = "red", State = "offline · not checked yet";
         public List<string> Problems = new List<string>();
+        public DateTimeOffset? HighCpuSince;   // when consecutive >= 90 % CPU readings began (null when normal or unknown)
+        public bool HighCpu;                   // true when sustained high CPU is currently flagged as a problem
         // A missing or late Olympus heartbeat while ssh works: 1 small badge on the machine's head row ("no heartbeat",
         // "heartbeat 9 min old"), never a problem line, because the machine itself is fine. "" = none.
         public string HbBadge = "";
@@ -1875,7 +1877,7 @@ namespace MachinesWidget
     {
         // The collectors send a heartbeat every 5 minutes (cron */5), so a heartbeat up to 5 min old is normal; the extra
         // minute keeps a beat that is a few seconds late from being listed as a problem.
-        public const double StaleMinutes = 6, OfflineMinutes = 15, FullPercent = 90, LowBattery = 30;
+        public const double StaleMinutes = 6, OfflineMinutes = 15, FullPercent = 90, LowBattery = 30, HighCpuMinutes = 5, HighCpuGapMinutes = 15;
         // The state in plain words, for the card, the tooltip and screen readers.
         public static string Word(Machine m) { return Word(m.Level); }
         public static string Word(string level) { return level == "green" ? "working" : level == "yellow" ? "idle" : "offline"; }
@@ -1917,6 +1919,28 @@ namespace MachinesWidget
             if (own.MemTotal.HasValue && own.MemTotal.Value > 0 && own.MemUsed.HasValue && !m.MacMemFree.HasValue) m.MacMemFree = 100 - own.MemUsed.Value / own.MemTotal.Value * 100;   // MemPercent, a Mac's cut-off answer
         }
 
+        // Tracks how long a reachable PC has stayed at >= FullPercent CPU across consecutive rounds.
+        // A single normal, missing or offline reading, or a gap longer than HighCpuGapMinutes (e.g. sleep), resets it.
+        public static void TrackHighCpu(Machine m, Machine prev, DateTimeOffset? prevAt, DateTimeOffset now)
+        {
+            if (m == null) return;
+            bool reach = m.Kind == "local" || m.ProbeOk == true;
+            if (!reach || m.IsAndroid || !m.Cpu.HasValue || double.IsNaN(m.Cpu.Value) || double.IsInfinity(m.Cpu.Value) || Math.Round(m.Cpu.Value) < FullPercent)
+            {
+                m.HighCpuSince = null;
+                return;
+            }
+            bool continuous = prev != null && prev.HighCpuSince.HasValue && prev.HighCpuSince.Value <= now
+                && (!prevAt.HasValue || (now >= prevAt.Value && (now - prevAt.Value).TotalMinutes <= HighCpuGapMinutes));
+            m.HighCpuSince = continuous ? prev.HighCpuSince : now;
+        }
+
+        public static bool HighCpuSustained(Machine m, DateTimeOffset now)
+        {
+            return m != null && !m.IsAndroid && m.Cpu.HasValue && !double.IsNaN(m.Cpu.Value) && !double.IsInfinity(m.Cpu.Value)
+                && Math.Round(m.Cpu.Value) >= FullPercent && m.HighCpuSince.HasValue && (now - m.HighCpuSince.Value).TotalMinutes >= HighCpuMinutes;
+        }
+
         // A machine whose check had not finished when the round ended gets a fresh record (Collect drops the half-filled
         // one), which must not look idle: a remote machine counts as ssh failing.
         public static void MarkLate(Machine m, int seconds)
@@ -1928,6 +1952,7 @@ namespace MachinesWidget
         public static void Classify(Machine m, DateTimeOffset now)
         {
             m.Problems = new List<string>();
+            m.HighCpu = false;
             bool local = m.Kind == "local", tablet = m.IsAndroid;
             double? hbAge = null;   // minutes since the last heartbeat; infinity when Olympus answered without this machine
             if (m.HbKnown) hbAge = m.LastSeen.HasValue ? Math.Max(0, (now - m.LastSeen.Value).TotalMinutes) : double.PositiveInfinity;
@@ -1954,6 +1979,12 @@ namespace MachinesWidget
             }
             double? mem = MemPercent(m);
             if (mem.HasValue && Math.Round(mem.Value) >= FullPercent) m.Problems.Add("Memory is " + Pct(mem.Value) + " used");
+            m.HighCpu = HighCpuSustained(m, now);
+            if (m.HighCpu)
+            {
+                long mins = Math.Max((long)HighCpuMinutes, (long)((now - m.HighCpuSince.Value).TotalMinutes));
+                m.Problems.Add("CPU is at " + Pct(m.Cpu.Value) + " for " + mins.ToString(CultureInfo.InvariantCulture) + " min");
+            }
             if (m.OnAc == false && m.Battery.HasValue && Math.Round(m.Battery.Value) < LowBattery) m.Problems.Add("On battery at " + Pct(m.Battery.Value));
 
             // The rules above compare the rounded value the card shows (Pct), so "90 %" is always full and "30 %" never low.
@@ -3021,7 +3052,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (runners != null) MergeRunners(snap.Machines, runners);
             snap.At = DateTimeOffset.Now;
             ApplyFeed(snap, cfg, plan);
-            foreach (Machine m in snap.Machines) { Rules.PickHardware(m, snap.At); Rules.Classify(m, snap.At); }
+            DateTimeOffset? prevAt = prev == null ? (DateTimeOffset?)null : prev.At;
+            foreach (Machine m in snap.Machines)
+            {
+                Rules.PickHardware(m, snap.At);
+                Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return m.Is(x.Name); });
+                Rules.TrackHighCpu(m, old, prevAt, snap.At);
+                Rules.Classify(m, snap.At);
+            }
             snap.Seconds = sw.Elapsed.TotalSeconds;
 
             StringBuilder sb = new StringBuilder();
@@ -4398,12 +4436,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // A gauge: its label, percent (null: not read), value and level; Limit: the 5-hour limit, not hardware.
         internal sealed class Meter { public string Label, Value, Suffix = "", Level = ""; public double? Pct; public bool Limit; }
 
-        static Meter Gauge(string label, double? pct, string suffix)
+        static Meter Gauge(string label, double? pct, string suffix, bool warnCpu = false)
         {
             if (pct.HasValue && (double.IsNaN(pct.Value) || double.IsInfinity(pct.Value))) pct = null;
             if (!pct.HasValue) return new Meter { Label = label, Value = NoReading };
-            // Yellow: a full RAM or disk, a low battery; CPU load is never a problem.
-            bool warn = label == "Battery" ? Math.Round(pct.Value) < Rules.LowBattery : label != "CPU" && Math.Round(pct.Value) >= Rules.FullPercent;
+            // Yellow: a full RAM or disk, a low battery, or sustained high CPU (never a brief spike).
+            bool warn = label == "Battery" ? Math.Round(pct.Value) < Rules.LowBattery : label == "CPU" ? warnCpu : Math.Round(pct.Value) >= Rules.FullPercent;
             return new Meter { Label = label, Pct = pct, Value = Rules.Pct(pct.Value), Suffix = suffix, Level = warn ? "yellow" : "" };
         }
 
@@ -4411,7 +4449,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // RAM and disk. each: a gauge per disk, else the fullest one's bar with every disk's percentage in the text.
         internal static List<Meter> Meters(Machine m, bool each = false)
         {
-            List<Meter> l = new List<Meter> { m.IsAndroid ? Gauge("Battery", m.Battery, "") : Gauge("CPU", m.Cpu, ""), Gauge("RAM", Rules.MemPercent(m), m.MemTotal.HasValue ? " of " + Gb(m.MemTotal.Value) : "") };
+            List<Meter> l = new List<Meter> { m.IsAndroid ? Gauge("Battery", m.Battery, "") : Gauge("CPU", m.Cpu, "", m.HighCpu), Gauge("RAM", Rules.MemPercent(m), m.MemTotal.HasValue ? " of " + Gb(m.MemTotal.Value) : "") };
             if (m.Disks.Count == 0) l.Add(Gauge("Disk", null, ""));
             else if (m.Disks.Count == 1 || each)
                 for (int i = 0; i < m.Disks.Count; i++)
@@ -10510,6 +10548,47 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     MachineConfig.Current = prevCfg;
                     try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
                 }
+            });
+            check("sustained high CPU (>=90% for 5+ min) raises a problem and yellow CPU gauge without alerting on brief spikes, gaps or tablets", delegate
+            {
+                DateTimeOffset t0 = Sample().At;
+                // Round 0: first 95% reading is a brief spike, not sustained yet.
+                Machine r0 = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, Cpu = 95, RunningJobs = 1 };
+                Rules.TrackHighCpu(r0, null, null, t0);
+                Rules.Classify(r0, t0);
+                bool spikeQuiet = r0.HighCpuSince == t0 && !r0.HighCpu && r0.Problems.Count == 0 && !Painter.HasProblem(r0)
+                    && Painter.Meters(r0)[0].Level == "" && r0.Level == "green";
+                // Round 1 (+4 min): still under 5 min, no problem yet.
+                Machine r1 = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, Cpu = 92, RunningJobs = 1 };
+                Rules.TrackHighCpu(r1, r0, t0, t0.AddMinutes(4));
+                Rules.Classify(r1, t0.AddMinutes(4));
+                bool underFiveQuiet = r1.HighCpuSince == t0 && !r1.HighCpu && r1.Problems.Count == 0;
+                // Round 2 (+5 min at 89.6%, which rounds to 90%): sustained problem active, CPU gauge yellow, pill dot on, state stays green.
+                Machine r2 = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, Cpu = 89.6, RunningJobs = 1 };
+                Rules.TrackHighCpu(r2, r1, t0.AddMinutes(4), t0.AddMinutes(5));
+                Rules.Classify(r2, t0.AddMinutes(5));
+                bool sustainedActive = r2.HighCpuSince == t0 && r2.HighCpu && r2.Level == "green" && Painter.HasProblem(r2)
+                    && r2.Problems.Count == 1 && r2.Problems[0] == "CPU is at 90 % for 5 min"
+                    && Painter.Meters(r2)[0].Level == "yellow";
+                // After a sleep gap (> 15 min), timer resets instead of falsely alerting across the gap.
+                Machine rGap = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, Cpu = 96, RunningJobs = 1 };
+                Rules.TrackHighCpu(rGap, r2, t0.AddMinutes(5), t0.AddMinutes(25));
+                Rules.Classify(rGap, t0.AddMinutes(25));
+                bool gapResets = rGap.HighCpuSince == t0.AddMinutes(25) && !rGap.HighCpu && rGap.Problems.Count == 0;
+                // Normal CPU reading clears HighCpuSince and problem.
+                Machine rCool = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, Cpu = 45, RunningJobs = 1 };
+                Rules.TrackHighCpu(rCool, r2, t0.AddMinutes(5), t0.AddMinutes(6));
+                Rules.Classify(rCool, t0.AddMinutes(6));
+                bool coolResets = !rCool.HighCpuSince.HasValue && !rCool.HighCpu && rCool.Problems.Count == 0 && Painter.Meters(rCool)[0].Level == "";
+                // Offline round or Android tablet resets/ignores CPU problem.
+                Machine rOff = new Machine { Name = "Selene", Code = "SE", Kind = "unix", ProbeOk = false, ProbeError = "ssh failed", Cpu = 99 };
+                Rules.TrackHighCpu(rOff, r2, t0.AddMinutes(5), t0.AddMinutes(6));
+                Rules.Classify(rOff, t0.AddMinutes(6));
+                Machine tab = new Machine { Name = "Echo", Code = "EC", Kind = "android", Via = "Atlas", ProbeOk = true, Cpu = 99 };
+                Rules.TrackHighCpu(tab, r2, t0.AddMinutes(5), t0.AddMinutes(6));
+                Rules.Classify(tab, t0.AddMinutes(6));
+                return spikeQuiet && underFiveQuiet && sustainedActive && gapResets && coolResets
+                    && !rOff.HighCpuSince.HasValue && !rOff.HighCpu && !tab.HighCpuSince.HasValue && !tab.HighCpu && tab.Problems.Count == 0;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
