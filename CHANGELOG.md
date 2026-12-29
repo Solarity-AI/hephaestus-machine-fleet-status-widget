@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.12.0 (2026-12-28)
+
 - A machine with no score today now shows `no reading` with the dashboard's reason in Show more details and screen-reader text, matches dashboard scores by machine `id` as well as seat or name, and rejects out-of-range score numbers instead of clamping them to 0 or 100.
 - The hover card, Show more details and Show all machines now group devices as PC, Tablet and Phone (with counts, empty groups left out, and unlisted devices last without guessing) from the 1 machines register (`registerUrl` or `registerPath` in `config.json`), keeping the last good copy whenever the register cannot be read.
 - Renaming a machine in `config.json` now always keeps its newest cached Claude usage and earliest offline start regardless of key order, `--save-score-token` accepts bare filenames, and HTTP error responses from Olympus or the dashboard are closed cleanly.
