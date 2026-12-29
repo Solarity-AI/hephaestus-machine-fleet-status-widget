@@ -1173,6 +1173,7 @@ namespace MachinesWidget
         public List<Machine> Machines = new List<Machine>();
         public string[] RunnerSources = new string[0];   // gh api paths, "orgs/<org>" or "repos/<owner>/<repo>"
         public string ScoresUrl = "";                    // GET address of today's scores; "" = none
+        public string RegisterUrl = "", RegisterPath = "";   // the 1 machines register (machines.json: https:// URL or local file path)
         public string PlanPath = "", PlanMachine = "";   // the plan feed's file ("" = none) and its machine ("" = this PC)
         public string Error = "";   // why the file could not be used ("" = fine)
         public const int MaxMachines = 8;
@@ -1260,7 +1261,7 @@ namespace MachinesWidget
             return c;
         }
 
-        MachineConfig Copy() { MachineConfig c = new MachineConfig(); c.Machines = Machines; c.RunnerSources = RunnerSources; c.ScoresUrl = ScoresUrl; c.PlanPath = PlanPath; c.PlanMachine = PlanMachine; return c; }
+        MachineConfig Copy() { MachineConfig c = new MachineConfig(); c.Machines = Machines; c.RunnerSources = RunnerSources; c.ScoresUrl = ScoresUrl; c.RegisterUrl = RegisterUrl; c.RegisterPath = RegisterPath; c.PlanPath = PlanPath; c.PlanMachine = PlanMachine; return c; }
 
         static string[] Strings(object o, string which)
         {
@@ -1348,6 +1349,10 @@ namespace MachinesWidget
             foreach (string s in c.RunnerSources) if (!Source.IsMatch(s)) throw new FormatException("\"runnerSources\": \"" + Text.Head(s, 40) + "\" must be \"orgs/<org>\" or \"repos/<owner>/<repo>\"");
             c.ScoresUrl = (J.Str(J.Get(root, "scoresUrl")) ?? "").Trim();
             if (c.ScoresUrl.Length > 0 && !Regex.IsMatch(c.ScoresUrl, "^https://[^\\s/]+/\\S*$")) throw new FormatException("\"scoresUrl\" must be an https:// address");
+            c.RegisterUrl = (J.Str(J.Get(root, "registerUrl")) ?? "").Trim();
+            if (c.RegisterUrl.Length > 0 && !Regex.IsMatch(c.RegisterUrl, "^https://[^\\s/]+/\\S*$")) throw new FormatException("\"registerUrl\" must be an https:// address");
+            c.RegisterPath = (J.Str(J.Get(root, "registerPath")) ?? "").Trim();
+            if (c.RegisterPath.Length > 0 && (c.RegisterPath.Length > 260 || Regex.IsMatch(c.RegisterPath, "[\\x00-\\x1F]"))) throw new FormatException("\"registerPath\" must be a file path (at most 260 characters)");
             object feed = J.Get(root, "planFeed");
             if (feed != null)
             {
@@ -1398,6 +1403,155 @@ namespace MachinesWidget
         }
 
         public string Names() { List<string> l = new List<string>(); foreach (Machine m in Machines) l.Add(m.Name); return string.Join(", ", l.ToArray()); }
+    }
+
+    // ------------------------------------------------------------------ the 1 machines register: PC, tablet, phone (issue 232)
+    // Reads the built copy of the register (machines.json: {"kinds":["PC","tablet","phone"],"devices":[{"name":"...","kind":"PC"}]}),
+    // keeps no own list of machine names, groups devices in the order PC, tablet, phone (empty groups omitted; a device not in
+    // the register gets no guessed kind and stands last), and keeps the last good copy on disk whenever the register cannot be read.
+    internal sealed class DeviceGroup
+    {
+        public string Kind = "", Label = "", Heading = "";
+        public List<Machine> Machines = new List<Machine>();
+    }
+
+    internal sealed class DeviceRegister
+    {
+        public const double Minutes = 15;
+        public static readonly string[] Kinds = { "PC", "tablet", "phone" };
+        public const string UnknownLabel = "Not in the register";
+        public static string CachePath { get { return Path.Combine(Log.Dir, "machines-register.json"); } }
+
+        readonly Dictionary<string, string> byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public string Raw = "";
+        public int Count { get { return byName.Count; } }
+
+        public static string CanonicalKind(string raw)
+        {
+            string s = (raw ?? "").Trim();
+            foreach (string k in Kinds) if (string.Equals(s, k, StringComparison.OrdinalIgnoreCase)) return k;
+            return "";
+        }
+
+        public static string Label(string kind)
+        {
+            if (kind == "PC") return "PC";
+            if (kind == "tablet") return "Tablet";
+            if (kind == "phone") return "Phone";
+            return UnknownLabel;
+        }
+
+        public static string Heading(string kind, int count)
+        {
+            return Label(kind) + " " + count.ToString(CultureInfo.InvariantCulture);
+        }
+
+        // Parses machines.json; null when the text is unreadable, not JSON or has no "devices" list.
+        public static DeviceRegister Parse(string text)
+        {
+            object root = J.Parse((text ?? "").Trim().TrimStart('\uFEFF'));
+            object list = J.Get(root, "devices");
+            if (!(list is object[]) && !(list is System.Collections.ArrayList)) return null;
+            DeviceRegister r = new DeviceRegister();
+            r.Raw = text;
+            foreach (object o in J.Arr(list))
+            {
+                string name = (J.Str(J.Get(o, "name")) ?? "").Trim();
+                string kind = CanonicalKind(J.Str(J.Get(o, "kind")));
+                if (name.Length > 0 && kind.Length > 0) r.byName[name] = kind;
+            }
+            return r;
+        }
+
+        public string KindOf(string name)
+        {
+            string n = (name ?? "").Trim(), k;
+            return n.Length > 0 && byName.TryGetValue(n, out k) ? k : "";
+        }
+
+        // Matches the machine's current name, former names, host or id in the register; "" = not in the register (never guessed).
+        public string KindOf(Machine m)
+        {
+            if (m == null) return "";
+            string k = KindOf(m.Name); if (k.Length > 0) return k;
+            if (m.Former != null) foreach (string f in m.Former) { k = KindOf(f); if (k.Length > 0) return k; }
+            k = KindOf(m.Host); if (k.Length > 0) return k;
+            return KindOf(m.Id);
+        }
+
+        // Groups machines in the order PC, tablet, phone, then devices not in the register; empty groups are left out.
+        public static List<DeviceGroup> Group(List<Machine> ms, DeviceRegister reg)
+        {
+            List<DeviceGroup> res = new List<DeviceGroup>();
+            if (reg == null || ms == null || ms.Count == 0) return res;
+            string[] order = { "PC", "tablet", "phone", "" };
+            Dictionary<string, List<Machine>> buckets = new Dictionary<string, List<Machine>>(StringComparer.Ordinal);
+            foreach (string k in order) buckets[k] = new List<Machine>();
+            foreach (Machine m in ms)
+            {
+                string k = reg.KindOf(m);
+                if (!buckets.ContainsKey(k)) k = "";
+                buckets[k].Add(m);
+            }
+            foreach (string k in order)
+            {
+                List<Machine> items = buckets[k];
+                if (items.Count == 0) continue;
+                DeviceGroup g = new DeviceGroup();
+                g.Kind = k; g.Label = Label(k); g.Heading = Heading(k, items.Count); g.Machines = items;
+                res.Add(g);
+            }
+            return res;
+        }
+
+        public static DeviceRegister LoadCache(string path)
+        {
+            try { return !string.IsNullOrEmpty(path) && File.Exists(path) ? Parse(Log.ReadShared(path)) : null; }
+            catch { return null; }
+        }
+
+        // Updates from rawText when it parses cleanly and persists it to cachePath; otherwise returns lastGood untouched.
+        public static DeviceRegister Update(DeviceRegister lastGood, string rawText, string cachePath)
+        {
+            DeviceRegister next = Parse(rawText);
+            if (next == null) return lastGood;
+            if (!string.IsNullOrEmpty(cachePath))
+            {
+                try { Log.WriteAtomic(cachePath, rawText); } catch { }
+            }
+            return next;
+        }
+
+        public static string ReadSource(string url, string path)
+        {
+            if (!string.IsNullOrEmpty(path))
+            {
+                try { return Log.ReadShared(Environment.ExpandEnvironmentVariables(Probes.Home(path))); } catch { }
+            }
+            if (!string.IsNullOrEmpty(url))
+            {
+                try { return Fetch(url); } catch { }
+            }
+            return null;
+        }
+
+        static string Fetch(string url)
+        {
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;   // TLS 1.2
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "GET"; req.Accept = "application/json"; req.AllowAutoRedirect = false;
+            req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "machines-widget";
+            try
+            {
+                using (HttpWebResponse res = (HttpWebResponse)req.GetResponse())
+                using (StreamReader r = new StreamReader(res.GetResponseStream(), Encoding.UTF8))
+                    return (int)res.StatusCode == 200 ? r.ReadToEnd() : null;
+            }
+            catch (WebException we)
+            {
+                using (HttpWebResponse er = we.Response as HttpWebResponse) return null;
+            }
+        }
     }
 
     // ------------------------------------------------------------------ uptime history (15 days), for the trend chart
@@ -2231,6 +2385,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public bool OlympusOk, CiOk;
         public string OlympusError = "";
         public string ConfigError = "";   // why config.json could not be used ("" = fine)
+        public DeviceRegister Register;   // the 1 machines register (PC, tablet, phone; null when not set up or not yet read)
     }
 
     // ------------------------------------------------------------------ the collector (background thread)
@@ -2372,6 +2527,59 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         void ApplyScores(List<Machine> ms, bool on, DateTimeOffset now)
         {
             lock (scoreGate) Scores.Apply(ms, on, scoreGot, scoreAt, scoreErr, now);
+        }
+
+        // ------------------------------------------------ the 1 machines register (PC, tablet, phone, issue 232)
+        // Read every DeviceRegister.Minutes beside the rounds while registerUrl or registerPath is configured;
+        // an unreadable or invalid register keeps the last good copy (loaded from machines-register.json on start).
+        readonly object regGate = new object();
+        DeviceRegister regGot;
+        DateTimeOffset? regTried;
+        string regSource = "";
+        bool regLoaded, regBusy;
+
+        DeviceRegister RefreshRegister(MachineConfig cfg, DateTimeOffset now)
+        {
+            string url = cfg.RegisterUrl ?? "", path = cfg.RegisterPath ?? "";
+            if (url.Length == 0 && path.Length == 0)
+            {
+                lock (regGate) { regGot = null; regTried = null; regSource = ""; }
+                return null;
+            }
+            string source = url + "|" + path;
+            DeviceRegister cur;
+            bool start = false;
+            lock (regGate)
+            {
+                if (!regLoaded) { regLoaded = true; regGot = DeviceRegister.LoadCache(DeviceRegister.CachePath); }
+                if (source != regSource) { regSource = source; regTried = null; }
+                if (!regBusy && (!regTried.HasValue || now - regTried.Value >= TimeSpan.FromMinutes(DeviceRegister.Minutes)))
+                {
+                    regBusy = true; regTried = now; start = true;
+                }
+                cur = regGot;
+            }
+            if (start)
+            {
+                Proc.Spawn(delegate
+                {
+                    string raw = DeviceRegister.ReadSource(url, path);
+                    bool changed = false;
+                    lock (regGate)
+                    {
+                        if (source == regSource)
+                        {
+                            DeviceRegister next = DeviceRegister.Update(regGot, raw, DeviceRegister.CachePath);
+                            changed = next != null && (regGot == null || next.Raw != regGot.Raw);
+                            regGot = next;
+                        }
+                        regBusy = false;
+                    }
+                    if (raw == null) Log.Write("machines register not read; keeping last good copy");
+                    if (changed) Wake();
+                });
+            }
+            return cur;
         }
 
         void RefreshUsage(List<Machine> ms, DateTimeOffset now)
@@ -2524,6 +2732,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             RefreshUsage(snap.Machines, now);
             bool scoresOn = RefreshScores(now);
+            snap.Register = RefreshRegister(cfg, now);
             object hb = null; string hbErr = "";
             object[] runners = null;
             List<Task> tasks = new List<Task>();
@@ -3138,6 +3347,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     }
                     Dictionary<string, object> o = new Dictionary<string, object>();
                     o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["status"] = Rules.Word(m); o["state"] = m.State;
+                    if (s.Register != null) { string dk = s.Register.KindOf(m); o["deviceKind"] = dk.Length > 0 ? (object)dk : null; }
                     o["problems"] = m.Problems;
                     o["lastSeenAt"] = m.LastSeen.HasValue ? m.LastSeen.Value.ToString("o") : null;
                     o["cpuPercent"] = m.Cpu; o["memPercent"] = Rules.MemPercent(m);
@@ -4495,6 +4705,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             public List<Row> Rows; public bool Tight, Lean; public bool[] Bare, Open, Rich; public int[] Caps; public int Height, Columns, Cut; public float Gap = -1;
             public Rectangle[] TileRects = new Rectangle[0];   // set by PaintGrid
             public readonly List<string> Cuts = new List<string>();   // set by PaintGrid: the names and readings without room to show whole
+            public readonly List<string> GroupHeadings = new List<string>();   // set by PaintGrid when grouped from the 1 machines register
         }
 
         // The shrink ladder for a short screen: all running jobs with normal spacing; then tighter spacing; then without the
@@ -4524,21 +4735,27 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             foreach (int c in new int[] { 8, 6, 4, 3, 2, 1, 0 }) steps.Add(new int[] { 1, 1, c, focus >= 0 ? 99 : c, all });
             if (focus >= 0) foreach (int c in new int[] { 8, 6, 4, 3, 2, 1, 0 }) steps.Add(new int[] { 1, 1, 0, c, all });
             CardFit fit = null;
-            foreach (int[] st in steps)
+            int baseCols = Columns(width, scale);
+            int[] colTries = s.Register != null && baseCols == 2 && width / scale >= 1000 ? new int[] { 2, 3 } : new int[] { baseCols };
+            foreach (int tryCols in colTries)
             {
-                fit = new CardFit(); fit.Tight = st[0] == 1; fit.Lean = st[1] == 1; fit.Open = open; fit.Gap = gap;
-                fit.Caps = new int[n];
-                for (int i = 0; i < fit.Caps.Length; i++) fit.Caps[i] = i == focus ? st[3] : st[2];
-                fit.Bare = new bool[n];
-                for (int k = 0; k < st[4]; k++) fit.Bare[shortFirst[k]] = true;
-                fit.Rows = CardRows(s, fit.Caps, fit.Lean, fit.Bare, open, pinned, focus, checking, now, notice);
-                List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
-                Split(fit.Rows, top, tiles, bottom);
-                Grid g = Metrics(width, scale, fit.Tight, gap);
-                fit.Columns = g.Cols;
-                fit.Height = (int)Math.Ceiling(Layout(top, tiles, bottom, width, scale, fit.Tight, g));
-                fit.Cut = 0;
-                for (int i = 0; i < s.Machines.Count; i++) fit.Cut += Math.Max(0, s.Machines[i].JobsNow.Count - fit.Caps[i]);
+                foreach (int[] st in steps)
+                {
+                    fit = new CardFit(); fit.Tight = st[0] == 1; fit.Lean = st[1] == 1; fit.Open = open; fit.Gap = gap;
+                    fit.Caps = new int[n];
+                    for (int i = 0; i < fit.Caps.Length; i++) fit.Caps[i] = i == focus ? st[3] : st[2];
+                    fit.Bare = new bool[n];
+                    for (int k = 0; k < st[4]; k++) fit.Bare[shortFirst[k]] = true;
+                    fit.Rows = CardRows(s, fit.Caps, fit.Lean, fit.Bare, open, pinned, focus, checking, now, notice);
+                    List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
+                    Split(fit.Rows, top, tiles, bottom);
+                    Grid g = Metrics(width, scale, fit.Tight, gap, tryCols);
+                    fit.Columns = g.Cols;
+                    fit.Height = (int)Math.Ceiling(Layout(top, tiles, bottom, width, scale, fit.Tight, g, s.Register));
+                    fit.Cut = 0;
+                    for (int i = 0; i < s.Machines.Count; i++) fit.Cut += Math.Max(0, s.Machines[i].JobsNow.Count - fit.Caps[i]);
+                    if (fit.Height <= maxHeight) break;
+                }
                 if (fit.Height <= maxHeight) break;
             }
             // Jobs were cut: give the room left back, 1 job at a time, the focused machine first.
@@ -4558,7 +4775,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         List<Row> rows = CardRows(s, caps, fit.Lean, fit.Bare, open, pinned, focus, checking, now, notice);
                         List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
                         Split(rows, top, tiles, bottom);
-                        int h = (int)Math.Ceiling(Layout(top, tiles, bottom, width, scale, fit.Tight, Metrics(width, scale, fit.Tight, gap)));
+                        int h = (int)Math.Ceiling(Layout(top, tiles, bottom, width, scale, fit.Tight, Metrics(width, scale, fit.Tight, gap, fit.Columns), s.Register));
                         if (h > maxHeight) continue;
                         fit.Caps = caps; fit.Rows = rows; fit.Height = h; fit.Cut--; grew = true;
                     }
@@ -4580,7 +4797,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     List<Row> rows = CardRows(s, fit.Caps, fit.Lean, fit.Bare, open, rich, pinned, focus, checking, now, notice);
                     List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
                     Split(rows, top, tiles, bottom);
-                    int h = (int)Math.Ceiling(Layout(top, tiles, bottom, width, scale, fit.Tight, Metrics(width, scale, fit.Tight, gap)));
+                    int h = (int)Math.Ceiling(Layout(top, tiles, bottom, width, scale, fit.Tight, Metrics(width, scale, fit.Tight, gap, fit.Columns), s.Register));
                     if (h > maxHeight) continue;
                     fit.Rich = rich; fit.Rows = rows; fit.Height = h;
                 }
@@ -4615,9 +4832,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static Grid Metrics(int w, float scale, bool tight) { return Metrics(w, scale, tight, TileGap * scale / CardZoom); }
 
         // gap: the space between tiles in pixels, kept at 16 DIP when FillZoom draws the content larger.
-        static Grid Metrics(int w, float scale, bool tight, float gap)
+        static Grid Metrics(int w, float scale, bool tight, float gap) { return Metrics(w, scale, tight, gap, Columns(w, scale)); }
+
+        static Grid Metrics(int w, float scale, bool tight, float gap, int cols)
         {
-            Grid g = new Grid(); g.Cols = Columns(w, scale);
+            Grid g = new Grid(); g.Cols = Math.Max(1, cols);
             g.Pad = R(16 * scale); g.ColGap = gap; g.RowGap = gap; g.SecGap = (tight ? 8 : 16) * scale;
             g.TilePadT = (tight ? 4 : 8) * scale; g.TilePadB = (tight ? 4 : 8) * scale;
             g.TileW = (w - 2 * g.Pad - (g.Cols - 1) * g.ColGap) / g.Cols;
@@ -4852,38 +5071,93 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return best;
         }
 
-        // Places the tiles (balanced across the columns) and returns the card's height.
-        static float Layout(List<Row> top, List<Tile> tiles, List<Row> bottom, int w, float scale, bool tight, Grid g)
+        // One device-kind group heading band above its tiles on a grouped hover card (issue 232).
+        sealed class GroupBand { public string Heading = "", Label = "", Count = ""; public RectangleF Rect; }
+
+        // Places the tiles (balanced across the columns, grouped by device kind when reg != null) and returns the card's height.
+        static float Layout(List<Row> top, List<Tile> tiles, List<Row> bottom, int w, float scale, bool tight, Grid g, DeviceRegister reg)
         {
-            return Layout(top, tiles, bottom, w, scale, tight, g, 0);
+            return Layout(top, tiles, bottom, w, scale, tight, g, 0, reg, null);
         }
 
         // fill > 0: the card is that tall; the foot sits at the card's bottom and the room the content leaves stays below
         // the tile columns. Each tile keeps its own height: none is stretched to match a taller neighbour.
-        static float Layout(List<Row> top, List<Tile> tiles, List<Row> bottom, int w, float scale, bool tight, Grid g, float fill)
+        static float Layout(List<Row> top, List<Tile> tiles, List<Row> bottom, int w, float scale, bool tight, Grid g, float fill, DeviceRegister reg, List<GroupBand> bands)
         {
             float span = w - 2 * g.Pad, y = g.Pad;
             foreach (Row r in top) y += RowH(r, span, scale, tight);
             y += g.SecGap;
-            float[] colY = new float[g.Cols];
-            for (int i = 0; i < g.Cols; i++) colY[i] = y;
             float inner = Inner(g, scale);
-            float[] hs = new float[tiles.Count];
-            for (int k = 0; k < tiles.Count; k++)
-            {
-                hs[k] = g.TilePadT + g.TilePadB;
-                foreach (Row r in tiles[k].Rows) hs[k] += Lead(r, scale, tight) + RowH(r, inner, scale, tight);
-            }
-            int[] col = Balance(hs, g.Cols, g.RowGap);
-            for (int k = 0; k < tiles.Count; k++)
-            {
-                int c = col[k];
-                tiles[k].Rect = new RectangleF(g.Pad + c * (g.TileW + g.ColGap), colY[c], g.TileW, hs[k]);
-                colY[c] += hs[k] + g.RowGap;
-            }
             float end = y;
-            foreach (float v in colY) end = Math.Max(end, v);
-            if (tiles.Count > 0) end -= g.RowGap;
+            if (reg == null || tiles.Count == 0)
+            {
+                float[] colY = new float[g.Cols];
+                for (int i = 0; i < g.Cols; i++) colY[i] = y;
+                float[] hs = new float[tiles.Count];
+                for (int k = 0; k < tiles.Count; k++)
+                {
+                    hs[k] = g.TilePadT + g.TilePadB;
+                    foreach (Row r in tiles[k].Rows) hs[k] += Lead(r, scale, tight) + RowH(r, inner, scale, tight);
+                }
+                int[] col = Balance(hs, g.Cols, g.RowGap);
+                for (int k = 0; k < tiles.Count; k++)
+                {
+                    int c = col[k];
+                    tiles[k].Rect = new RectangleF(g.Pad + c * (g.TileW + g.ColGap), colY[c], g.TileW, hs[k]);
+                    colY[c] += hs[k] + g.RowGap;
+                }
+                foreach (float v in colY) end = Math.Max(end, v);
+                if (tiles.Count > 0) end -= g.RowGap;
+            }
+            else
+            {
+                List<Machine> ms = new List<Machine>();
+                Dictionary<Machine, Tile> byM = new Dictionary<Machine, Tile>();
+                foreach (Tile t in tiles) if (t.M != null) { ms.Add(t.M); byM[t.M] = t; }
+                List<DeviceGroup> groups = DeviceRegister.Group(ms, reg);
+                float rowTop = y, rowBottom = y, bandH = R((tight ? 22 : 26) * scale), bandGap = (tight ? 4 : 6) * scale;
+                int usedCols = 0;
+                for (int gi = 0; gi < groups.Count; gi++)
+                {
+                    DeviceGroup dg = groups[gi];
+                    List<Tile> gt = new List<Tile>();
+                    foreach (Machine m in dg.Machines) { Tile t; if (byM.TryGetValue(m, out t)) gt.Add(t); }
+                    int spanCols = Math.Min(g.Cols, Math.Max(1, gt.Count));
+                    if (usedCols > 0 && usedCols + spanCols > g.Cols)
+                    {
+                        rowTop = rowBottom + g.SecGap;
+                        rowBottom = rowTop;
+                        usedCols = 0;
+                    }
+                    int startCol = usedCols;
+                    float gx = g.Pad + startCol * (g.TileW + g.ColGap);
+                    float gw = spanCols * g.TileW + (spanCols - 1) * g.ColGap;
+                    if (bands != null)
+                        bands.Add(new GroupBand { Heading = dg.Heading, Label = dg.Label, Count = dg.Machines.Count.ToString(CultureInfo.InvariantCulture), Rect = new RectangleF(gx, rowTop, gw, bandH) });
+                    float tileTop = rowTop + bandH + bandGap;
+                    float[] colY = new float[spanCols];
+                    for (int i = 0; i < spanCols; i++) colY[i] = tileTop;
+                    float[] hs = new float[gt.Count];
+                    for (int k = 0; k < gt.Count; k++)
+                    {
+                        hs[k] = g.TilePadT + g.TilePadB;
+                        foreach (Row r in gt[k].Rows) hs[k] += Lead(r, scale, tight) + RowH(r, inner, scale, tight);
+                    }
+                    int[] col = Balance(hs, spanCols, g.RowGap);
+                    for (int k = 0; k < gt.Count; k++)
+                    {
+                        int c = startCol + col[k];
+                        gt[k].Rect = new RectangleF(g.Pad + c * (g.TileW + g.ColGap), colY[col[k]], g.TileW, hs[k]);
+                        colY[col[k]] += hs[k] + g.RowGap;
+                    }
+                    float gEnd = tileTop;
+                    foreach (float v in colY) gEnd = Math.Max(gEnd, v);
+                    if (gt.Count > 0) gEnd -= g.RowGap;
+                    rowBottom = Math.Max(rowBottom, gEnd);
+                    usedCols += spanCols;
+                }
+                end = rowBottom;
+            }
             float foot = g.SecGap + g.Pad;
             foreach (Row r in bottom) foot += RowH(r, span, scale, tight);
             if (fill > end + foot && tiles.Count > 0) end = fill - foot;
@@ -4897,8 +5171,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             CardFit fit = Fit(s, false, scale, w, h, -1, false, s.At, "");
             List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
             Split(fit.Rows, top, tiles, bottom);
-            Grid gr = Metrics(w, scale, fit.Tight);
-            Layout(top, tiles, bottom, w, scale, fit.Tight, gr, h);
+            Grid gr = Metrics(w, scale, fit.Tight, TileGap * scale / CardZoom, fit.Columns > 0 ? fit.Columns : Columns(w, scale));
+            Layout(top, tiles, bottom, w, scale, fit.Tight, gr, h, s.Register, null);
             List<float[]> res = new List<float[]>();
             float inner = Inner(gr, scale);
             foreach (Tile t in tiles)
@@ -4915,10 +5189,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
             Split(fit.Rows, top, tiles, bottom);
-            Grid gr = fit.Gap >= 0 ? Metrics(w, scale, fit.Tight, fit.Gap) : Metrics(w, scale, fit.Tight);
-            Layout(top, tiles, bottom, w, scale, fit.Tight, gr, h);
+            Grid gr = Metrics(w, scale, fit.Tight, fit.Gap >= 0 ? fit.Gap : TileGap * scale / CardZoom, fit.Columns > 0 ? fit.Columns : Columns(w, scale));
+            List<GroupBand> bands = new List<GroupBand>();
+            Layout(top, tiles, bottom, w, scale, fit.Tight, gr, h, s.Register, bands);
             h = Math.Max(1, h);
             fit.TileRects = new Rectangle[s.Machines.Count];
+            fit.GroupHeadings.Clear();
             foreach (Tile t in tiles) { int ti = s.Machines.IndexOf(t.M); if (ti >= 0) fit.TileRects[ti] = Rectangle.Round(t.Rect); }
             string accentLevel = "yellow";
             foreach (Machine m in s.Machines) if (m.Level == "green") accentLevel = "green";
@@ -4953,6 +5229,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     c.w = w; c.pad = pad;
                     float y = pad;
                     foreach (Row r in top) { float rh = RowH(r, span, scale, fit.Tight); row(r, pad, w - pad, y, rh); y += rh; }
+                    foreach (GroupBand gb in bands)
+                    {
+                        fit.GroupHeadings.Add(gb.Heading);
+                        RectangleF r = gb.Rect;
+                        float lx = r.X + 4 * scale;
+                        float lw = g.MeasureString(gb.Label, c.chf).Width;
+                        float cw = g.MeasureString(gb.Count, c.sf).Width + 14 * scale;
+                        if (lw + 6 * scale + cw > r.Width - 8 * scale) c.cuts.Add(gb.Heading);
+                        g.DrawString(gb.Label, c.chf, c.tb, new RectangleF(lx, r.Y, lw + 2 * scale, r.Height), c.one);
+                        float px = lx + lw + 6 * scale, ph = Math.Min(r.Height - 2 * scale, 20 * scale), py = r.Y + (r.Height - ph) / 2f;
+                        RectangleF pr = new RectangleF(px, py, cw, ph);
+                        Fill(g, Palette.Alpha(Palette.Muted(dark), Palette.TextTint(dark)), pr, ph / 2f);
+                        g.DrawString(gb.Count, c.sf, c.mb, pr, c.mid);
+                        float lineX = pr.Right + 10 * scale;
+                        if (lineX < r.Right - 4 * scale)
+                            using (Pen sp = new Pen(Palette.Sep(dark), 1f))
+                                g.DrawLine(sp, lineX, r.Y + r.Height / 2f, r.Right - 4 * scale, r.Y + r.Height / 2f);
+                    }
                     float inner = Inner(gr, scale);
                     foreach (Tile t in tiles)
                     {
@@ -5937,6 +6231,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public readonly List<List<string>> Said = new List<List<string>>();           // per card, every line of text
         public readonly List<string> Cuts = new List<string>();                       // texts that did not fit whole
         public readonly List<int> Hidden = new List<int>();                           // per card, the jobs behind "+N more"
+        public readonly List<string> GroupHeadings = new List<string>();              // drawn group headings when grouped from the 1 machines register
         public float Zoom = 1, Smallest = float.MaxValue;                             // Smallest: the smallest text in px at 100 %
 
         Graphics g; bool dark, paint, low, old; float u, scale, lh; int chipLines, dropped;   // low: a card is low; old: the card's plan data is; lh: a line's height; dropped: facts left out
@@ -5946,6 +6241,78 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         float room, jobW, colGap; readonly float[] colW = new float[5];
         // Alike on every card too: the accounts title's width and, from the right, the gauge slots of a low card's head.
         float titleW; readonly float[] slotW = new float[8];
+
+        // Grouped card rectangles (issue 232): each group gets a heading band and its own rows of equal cards; on 2-column
+        // screens consecutive single-device groups (such as Tablet 1 and Phone 1) sit side by side. The returned array stays
+        // indexed by the original order in all, matching Rects, Said, Hidden and Toggles.
+        static Rectangle[] GroupedCards(List<DeviceGroup> groups, List<Machine> all, int cols, int width, int height, int gutter, int bandH, int minH, out Rectangle[] groupRects, out int contentH)
+        {
+            int n = all.Count;
+            Rectangle[] l = new Rectangle[n];
+            groupRects = new Rectangle[groups.Count];
+            if (n == 0 || groups.Count == 0) { contentH = height; return l; }
+            int headGap = Math.Max(4, gutter / 2), totalBands = 0, totalRows = 0;
+            for (int gi = 0; gi < groups.Count; gi++)
+            {
+                bool pair = cols >= 2 && groups[gi].Machines.Count == 1 && gi + 1 < groups.Count && groups[gi + 1].Machines.Count == 1;
+                totalBands++;
+                if (pair) { totalRows++; gi++; }
+                else totalRows += (groups[gi].Machines.Count + cols - 1) / cols;
+            }
+            int chrome = gutter + totalBands * (bandH + headGap) + totalRows * gutter;
+            int w = Math.Max(1, (width - (cols + 1) * gutter) / cols);
+            int spareX = Math.Max(0, width - (cols + 1) * gutter - cols * w);
+            int h = Math.Max(Math.Max(1, minH), totalRows > 0 ? (height - chrome) / totalRows : minH);
+            int y = gutter;
+            for (int gi = 0; gi < groups.Count; gi++)
+            {
+                bool pair = cols >= 2 && groups[gi].Machines.Count == 1 && gi + 1 < groups.Count && groups[gi + 1].Machines.Count == 1;
+                if (pair)
+                {
+                    int rx = gutter + (w + gutter) + spareX;
+                    groupRects[gi] = new Rectangle(gutter, y, w, bandH);
+                    groupRects[gi + 1] = new Rectangle(rx, y, w, bandH);
+                    y += bandH + headGap;
+                    int idx0 = all.IndexOf(groups[gi].Machines[0]);
+                    int idx1 = all.IndexOf(groups[gi + 1].Machines[0]);
+                    if (idx0 >= 0) l[idx0] = new Rectangle(gutter, y, w, h);
+                    if (idx1 >= 0) l[idx1] = new Rectangle(rx, y, w, h);
+                    y += h + gutter;
+                    gi++;
+                    continue;
+                }
+                DeviceGroup dg = groups[gi];
+                groupRects[gi] = new Rectangle(gutter, y, Math.Max(1, width - 2 * gutter), bandH);
+                y += bandH + headGap;
+                int rows = (dg.Machines.Count + cols - 1) / cols;
+                for (int k = 0; k < dg.Machines.Count; k++)
+                {
+                    int c = k % cols, r = k / cols;
+                    bool wide = cols > 1 && c == 0 && k == dg.Machines.Count - 1;
+                    int idx = all.IndexOf(dg.Machines[k]);
+                    if (idx >= 0) l[idx] = new Rectangle(gutter + c * (w + gutter) + (cols > 1 ? spareX * c / (cols - 1) : 0), y + r * (h + gutter), wide ? Math.Max(1, width - 2 * gutter) : w, h);
+                }
+                y += rows * (h + gutter);
+            }
+            contentH = y;
+            return l;
+        }
+
+        void DrawGroupHeading(DeviceGroup dg, Rectangle gr)
+        {
+            GroupHeadings.Add(dg.Heading);
+            line = new List<string>();
+            float x = gr.X + 4 * u;
+            float afterLabel = Say(dg.Label, bold, Palette.Text(dark), x, gr.Right, gr.Y, gr.Height);
+            string cnt = dg.Machines.Count.ToString(CultureInfo.InvariantCulture);
+            float cw = Wide(cnt, body) + 14 * u;
+            float ph = Math.Min(gr.Height - 2 * u, 20 * u), py = gr.Y + (gr.Height - ph) / 2f;
+            float px = afterLabel + 6 * u;
+            if (paint) Painter.Fill(g, Palette.Alpha(Palette.Muted(dark), Palette.TextTint(dark)), new RectangleF(px, py, cw, ph), ph / 2f);
+            Say(cnt, body, Palette.Muted(dark), px + 7 * u, gr.Right, gr.Y, gr.Height);
+            float lineX = px + cw + 10 * u;
+            if (lineX < gr.Right - 4 * u) Rule(lineX, gr.Right - 4 * u, gr.Y + gr.Height / 2f);
+        }
 
         // The window's picture. scale: the monitor's DPI; open: the machines whose whole plan is shown; told: those that show
         // how their score was made. The content is drawn up to 1.5x larger while every job and text still fits, no card is low,
@@ -5981,9 +6348,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 one.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces; one.Trimming = StringTrimming.EllipsisCharacter; one.LineAlignment = StringAlignment.Center;
                 int gut = (int)Math.Round(Gutter * scale), cols = width >= TwoColumnW * scale ? 2 : 1, n = s.Machines.Count;
                 room = Cards(cols, cols, width, height, gut, 1)[0].Width - 2 * Pad * u; Columns(s, now);
+                List<DeviceGroup> groups = s.Register != null ? DeviceRegister.Group(s.Machines, s.Register) : null;
+                int bandH = (int)Math.Ceiling(26 * u);
+                Rectangle[] groupRects = null; int contentH = height;
                 // An opened plan makes every card as tall as it needs, so the cards stay equal and the view scrolls. A score's
                 // lines take their card's free room first, then make every card taller: they never push a job out of its plan.
-                float need = MinCardH * scale; Rectangle[] probe = Cards(n, cols, width, height, gut, 1); float[] rest = new float[n], lines = new float[n];
+                float need = MinCardH * scale;
+                Rectangle[] probe = groups != null ? GroupedCards(groups, s.Machines, cols, width, height, gut, bandH, 1, out groupRects, out contentH) : Cards(n, cols, width, height, gut, 1);
+                float[] rest = new float[n], lines = new float[n];
                 for (int i = 0; i < n; i++)
                 {
                     bool whole = On(open, i);
@@ -5994,10 +6366,19 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 }
                 float without = n == 0 ? need : Math.Max(need, probe[0].Height);
                 for (int i = 0; i < n; i++) if (lines[i] > 0) need = Math.Max(need, Math.Min(rest[i], without) + lines[i]);
-                Toggles.Clear(); ScoreToggles.Clear(); Said.Clear(); Cuts.Clear(); Hidden.Clear(); chipLines = dropped = 0;
-                Rects = Cards(n, cols, width, height, gut, (int)Math.Ceiling(need));
-                Content = new Size(width, Math.Max(height, n == 0 ? height : Rects[n - 1].Bottom + gut));
+                Toggles.Clear(); ScoreToggles.Clear(); Said.Clear(); Cuts.Clear(); Hidden.Clear(); GroupHeadings.Clear(); chipLines = dropped = 0;
+                if (groups != null)
+                {
+                    Rects = GroupedCards(groups, s.Machines, cols, width, height, gut, bandH, (int)Math.Ceiling(need), out groupRects, out contentH);
+                    Content = new Size(width, Math.Max(height, contentH));
+                }
+                else
+                {
+                    Rects = Cards(n, cols, width, height, gut, (int)Math.Ceiling(need));
+                    Content = new Size(width, Math.Max(height, n == 0 ? height : Rects[n - 1].Bottom + gut));
+                }
                 if (paint) using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, -1, Content.Width, Content.Height + 2), Palette.CardTop(dark), Palette.CardBottom(dark), LinearGradientMode.Vertical)) g.FillRectangle(br, 0, 0, Content.Width, Content.Height);
+                if (groups != null) for (int gi = 0; gi < groups.Count; gi++) DrawGroupHeading(groups[gi], groupRects[gi]);
                 for (int i = 0; i < n; i++) Card(s.Machines[i], i, Rects[i], On(open, i), now, true);
             }
         }
@@ -6734,6 +7115,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The selected machine and the first visible one, by name: kept across a refill, so a refresh never loses the place.
         public string SelectedName { get { return list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string : null; } }
 
+        static ListViewItem MakeRow(Machine m, DateTimeOffset now)
+        {
+            ListViewItem it = new ListViewItem(MachineFilter.Cells(m, now));
+            if (m.Problems.Count > 0) it.ToolTipText = string.Join(Environment.NewLine, m.Problems.ToArray());
+            it.Tag = m.Name;
+            it.ForeColor = m.Level == "red" ? Color.FromArgb(185, 28, 28) : m.Level == "yellow" ? Color.FromArgb(146, 100, 0) : Color.FromArgb(21, 128, 61);
+            it.UseItemStyleForSubItems = false;
+            for (int i = 1; i < it.SubItems.Count; i++) it.SubItems[i].ForeColor = i == 1 ? it.ForeColor : SystemColors.WindowText;
+            return it;
+        }
+
         void Fill()
         {
             // Ages as of the last round, as the State column says them.
@@ -6743,15 +7135,21 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             string topName = list.Items.Count > 0 && list.TopItem != null ? list.TopItem.Tag as string : null;
             list.BeginUpdate();
             list.Items.Clear();
-            foreach (Machine m in rows)
+            list.Groups.Clear();
+            if (snap.Register != null && rows.Count > 0)
             {
-                ListViewItem it = new ListViewItem(MachineFilter.Cells(m, now));
-                if (m.Problems.Count > 0) it.ToolTipText = string.Join(Environment.NewLine, m.Problems.ToArray());
-                it.Tag = m.Name;
-                it.ForeColor = m.Level == "red" ? Color.FromArgb(185, 28, 28) : m.Level == "yellow" ? Color.FromArgb(146, 100, 0) : Color.FromArgb(21, 128, 61);
-                it.UseItemStyleForSubItems = false;
-                for (int i = 1; i < it.SubItems.Count; i++) it.SubItems[i].ForeColor = i == 1 ? it.ForeColor : SystemColors.WindowText;
-                list.Items.Add(it);
+                list.ShowGroups = true;
+                foreach (DeviceGroup dg in DeviceRegister.Group(rows, snap.Register))
+                {
+                    ListViewGroup grp = new ListViewGroup(dg.Heading, HorizontalAlignment.Left);
+                    list.Groups.Add(grp);
+                    foreach (Machine m in dg.Machines) { ListViewItem it = MakeRow(m, now); it.Group = grp; list.Items.Add(it); }
+                }
+            }
+            else
+            {
+                list.ShowGroups = false;
+                foreach (Machine m in rows) list.Items.Add(MakeRow(m, now));
             }
             ListViewItem top = null;
             foreach (ListViewItem it in list.Items)
@@ -9194,6 +9592,86 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             check("hang guard: restarts only after 2 stale checks in a row; a stale stamp right after sleep alone never does", delegate {
                 return !HangGuard.Decide(150, false, out hs1) && hs1 && HangGuard.Decide(180, true, out hs2) && hs2 && !HangGuard.Decide(5, true, out hs3) && !hs3;
             });
+            check("machines register groups PC, tablet and phone in order with counts, omits empty groups and puts unknown devices last without guessing", delegate
+            {
+                Snapshot gs = SampleGrouped(true);
+                List<Machine> shuffled = new List<Machine>();
+                shuffled.Add(Named(gs.Machines, "Lyra")); shuffled.Add(Named(gs.Machines, "Rhea")); shuffled.Add(Named(gs.Machines, "Echo"));
+                foreach (Machine m in gs.Machines) if (!shuffled.Contains(m)) shuffled.Add(m);
+                List<DeviceGroup> groups = DeviceRegister.Group(shuffled, gs.Register);
+                List<string> heads = groups.ConvertAll(delegate(DeviceGroup dg) { return dg.Heading; });
+                // Empty group omitted: remove the tablet -> only PC, Phone, Not in the register.
+                List<Machine> noTab = shuffled.FindAll(delegate(Machine m) { return m.Name != "Echo"; });
+                List<string> headsNoTab = DeviceRegister.Group(noTab, gs.Register).ConvertAll(delegate(DeviceGroup dg) { return dg.Heading; });
+                // Unknown Android device is never guessed as tablet or phone.
+                Machine unkAndroid = new Machine { Name = "Vega", Code = "VG", Kind = "android", Os = "Android 16" };
+                // Former-name lookup matches Atlas via Kronos.
+                DeviceRegister formerReg = DeviceRegister.Parse("{\"kinds\":[\"PC\",\"tablet\",\"phone\"],\"devices\":[{\"name\":\"Kronos\",\"kind\":\"PC\"}]}");
+                return string.Join("|", heads.ToArray()) == "PC 5|Tablet 1|Phone 1|Not in the register 1"
+                    && string.Join("|", headsNoTab.ToArray()) == "PC 5|Phone 1|Not in the register 1"
+                    && gs.Register.KindOf(Named(gs.Machines, "Rhea")) == ""
+                    && gs.Register.KindOf(unkAndroid) == ""
+                    && formerReg != null && formerReg.KindOf(Named(gs.Machines, "Atlas")) == "PC";
+            });
+            check("machines register keeps the last good copy on disk and in memory when unreadable or invalid", delegate
+            {
+                string tmp = Path.Combine(Path.GetTempPath(), "mw-reg-test-" + Guid.NewGuid().ToString("N") + ".json");
+                try
+                {
+                    string goodJson = "{\"kinds\":[\"PC\",\"tablet\",\"phone\"],\"devices\":[{\"name\":\"Atlas\",\"kind\":\"PC\"},{\"name\":\"Echo\",\"kind\":\"tablet\"}]}";
+                    DeviceRegister good = DeviceRegister.Update(null, goodJson, tmp);
+                    DeviceRegister fromDisk = DeviceRegister.LoadCache(tmp);
+                    DeviceRegister afterNull = DeviceRegister.Update(good, null, tmp);
+                    DeviceRegister afterBad = DeviceRegister.Update(good, "{not json", tmp);
+                    DeviceRegister afterNoList = DeviceRegister.Update(good, "{\"kinds\":[\"PC\"]}", tmp);
+                    DeviceRegister stillOnDisk = DeviceRegister.LoadCache(tmp);
+                    MachineConfig okCfg = MachineConfig.Parse("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\"}],\"registerUrl\":\"https://example.com/machines.json\",\"registerPath\":\"~/machines.json\"}");
+                    bool badUrl = false, badPath = false;
+                    try { MachineConfig.Parse("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\"}],\"registerUrl\":\"http://example.com/machines.json\"}"); } catch (FormatException) { badUrl = true; }
+                    try { MachineConfig.Parse("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\"}],\"registerPath\":\"~/bad\\npath.json\"}"); } catch (FormatException) { badPath = true; }
+                    return good != null && fromDisk != null && fromDisk.KindOf("Echo") == "tablet"
+                        && ReferenceEquals(afterNull, good) && ReferenceEquals(afterBad, good) && ReferenceEquals(afterNoList, good)
+                        && stillOnDisk != null && stillOnDisk.KindOf("Atlas") == "PC" && stillOnDisk.KindOf("Echo") == "tablet"
+                        && okCfg.RegisterUrl == "https://example.com/machines.json" && okCfg.RegisterPath == "~/machines.json"
+                        && badUrl && badPath;
+                }
+                finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+            });
+            check("grouped hover card and extended view show group headings with no cut text at widget sizes", delegate
+            {
+                Snapshot gs = SampleGrouped(true);
+                string want = "PC 5|Tablet 1|Phone 1|Not in the register 1";
+                float[][] cardSizes = new float[][] { new float[] { 1.25f, 1536, 960, 1536, 872 }, new float[] { 1.5f, 1280, 720, 1280, 632 }, new float[] { 1f, 2560, 1440, 2560, 1352 } };
+                foreach (float[] cs in cardSizes)
+                {
+                    float sc = cs[0];
+                    int cw = Painter.CardWidth((int)Math.Round(cs[1] * sc), (int)Math.Round(cs[3] * sc), sc);
+                    int ch = Painter.CardHeight((int)Math.Round(cs[2] * sc), (int)Math.Round(cs[4] * sc), sc);
+                    float z = sc * Painter.CardZoom;
+                    bool[] open = Painter.OpenToFit(gs, false, z, cw, ch, -1, false, gs.At, "", null);
+                    Rectangle btn; Painter.CardFit fit;
+                    using (Bitmap bmp = Painter.Card(gs, false, true, z, cw, ch, -1, false, gs.At, "", open, out btn, out fit))
+                    {
+                        if (bmp.Width != cw || bmp.Height != ch || fit.Height > ch || fit.Cuts.Count > 0) return false;
+                        if (btn.IsEmpty || btn.Bottom > ch) return false;
+                        if (string.Join("|", fit.GroupHeadings.ToArray()) != want) return false;
+                        if (fit.TileRects.Length != gs.Machines.Count) return false;
+                        foreach (Rectangle tr in fit.TileRects) if (tr.Width <= 0 || tr.Height <= 0 || tr.Bottom > btn.Top) return false;
+                    }
+                }
+                foreach (float[] ds in new float[][] { new float[] { 1.25f, 1920, 1080 }, new float[] { 1f, 2560, 1387 } })
+                {
+                    Bitmap bmp;
+                    DayView v = DayView.Draw(gs, true, ds[0], (int)ds[1], (int)ds[2], null, null, gs.At, out bmp);
+                    using (bmp)
+                    {
+                        if (v.Cuts.Count > 0 || v.Smallest < 14.6f || v.Rects.Length != gs.Machines.Count) return false;
+                        if (string.Join("|", v.GroupHeadings.ToArray()) != want) return false;
+                        foreach (Rectangle r in v.Rects) if (r.Width <= 0 || r.Height <= 0) return false;
+                    }
+                }
+                return true;
+            });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
             return fail == 0 ? 0 : 1;
@@ -9350,6 +9828,25 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Snapshot s = Sample7(true);
             string why = Proc.FirstLine("ssh: connect to host sample-host.example port 22: Connection timed out, a made-up reason that is just as long as the longest one the widget keeps");
             foreach (Machine m in s.Machines) if (m.Kind != "local") { m.ProbeOk = false; m.ProbeError = why; Rules.Classify(m, s.At); }
+            return s;
+        }
+
+        // The sample fleet with a register (PC, tablet, phone) and a made-up phone Lyra; includeUnknown leaves Rhea out
+        // of the register so the "Not in the register" fallback group is covered too.
+        internal static Snapshot SampleGrouped(bool includeUnknown)
+        {
+            Snapshot s = Sample7(true); DateTimeOffset now = s.At;
+            Machine lyra = new Machine { Name = "Lyra", Code = "LY", Kind = "android", Via = "Atlas", Device = "lyra-phone:5555", Os = "Android 15" };
+            Collector.ApplyTablet(lyra, new ProcResult { Out = EchoAnswer });
+            new UptimeHistory().Apply(new List<Machine> { lyra }, now.ToUnixTimeSeconds(), TimeSpan.Zero);
+            s.Machines.Add(lyra);
+            Rules.PickHardware(lyra, now); Rules.Classify(lyra, now);
+            string extra = includeUnknown ? "" : ",{\"name\":\"Rhea\",\"kind\":\"PC\"}";
+            string json = "{\"kinds\":[\"PC\",\"tablet\",\"phone\"],\"devices\":["
+                + "{\"name\":\"Atlas\",\"kind\":\"PC\"},{\"name\":\"Iris\",\"kind\":\"PC\"},{\"name\":\"Selene\",\"kind\":\"PC\"},"
+                + "{\"name\":\"Nyx\",\"kind\":\"PC\"},{\"name\":\"Forge\",\"kind\":\"PC\"},"
+                + "{\"name\":\"Echo\",\"kind\":\"tablet\"},{\"name\":\"Lyra\",\"kind\":\"phone\"}" + extra + "]}";
+            s.Register = DeviceRegister.Parse(json);
             return s;
         }
 
@@ -9525,6 +10022,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     using (Bitmap b = Painter.Card(seven, false, dark, 1.5f * Painter.CardZoom, 2304, 1308, -1, false, seven.At, "", Only(seven, who), out nb, out at))
                     using (Bitmap c = b.Clone(Rectangle.Intersect(new Rectangle(Point.Empty, b.Size), Rectangle.Inflate(at[i], 12, 12)), b.PixelFormat)) c.Save(Path.Combine(dir, "seven-tile-" + who.ToLowerInvariant() + t));
                 }
+            }
+            // Machines grouped from the 1 register (PC, tablet, phone and Not in the register) at the widget's sizes.
+            foreach (bool dark in new bool[] { true, false })
+            {
+                string t = dark ? "-dark.png" : "-light.png"; Snapshot grp = SampleGrouped(true);
+                using (Bitmap b = WorkAreaCard(grp, dark, 1.25f, 1536, 960, 1536, 872)) b.Save(Path.Combine(dir, "grouped-card-laptop" + t));
+                using (Bitmap b = WorkAreaCard(grp, dark, 1.5f, 1280, 720, 1280, 632)) b.Save(Path.Combine(dir, "grouped-card-1920x1080-150" + t));
+                using (Bitmap b = WorkAreaCard(grp, dark, 1f, 2560, 1440, 2560, 1352)) b.Save(Path.Combine(dir, "grouped-card-monitor" + t));
+                using (Bitmap b = DayCards(grp, dark, 1.25f, 1920, 1080)) b.Save(Path.Combine(dir, "grouped-details-laptop" + t));
+                using (Bitmap b = DayCards(grp, dark, 1f, 2560, 1387)) b.Save(Path.Combine(dir, "grouped-details-monitor" + t));
             }
             // The extended view with 5 machines, a busy plan closed and open, without a plan feed, with an old one, and with how
             // Atlas's score was made.
