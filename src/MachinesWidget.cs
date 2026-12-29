@@ -385,7 +385,7 @@ namespace MachinesWidget
         public static string Of(string line)
         {
             // A line a tail cut into starts mid-way: never read as a prompt.
-            if (!line.StartsWith("{", StringComparison.Ordinal)) return null;
+            if (string.IsNullOrEmpty(line) || !line.StartsWith("{", StringComparison.Ordinal)) return null;
             if (line.IndexOf("\"tool_use_id\"", StringComparison.Ordinal) >= 0 || line.IndexOf("\"isMeta\":true", StringComparison.Ordinal) >= 0
                 || line.IndexOf("\"isSidechain\":true", StringComparison.Ordinal) >= 0) return null;
             string text = null;
@@ -614,8 +614,9 @@ namespace MachinesWidget
         {
             get
             {
-                string o = Org.EndsWith("'s Organization", StringComparison.Ordinal) || Org == Account ? "" : Org;
-                return Account.Length == 0 ? o : o.Length == 0 ? Account : Account + " · " + o;
+                string org = Org ?? "", acct = Account ?? "";
+                string o = org.EndsWith("'s Organization", StringComparison.Ordinal) || org == acct ? "" : org;
+                return acct.Length == 0 ? o : o.Length == 0 ? acct : acct + " · " + o;
             }
         }
 
@@ -671,7 +672,7 @@ namespace MachinesWidget
         {
             if (!Ok) return "";
             double age = ReadAt.HasValue ? Math.Max(0, (now - ReadAt.Value).TotalMinutes) : double.PositiveInfinity;
-            bool failed = Error.Length > 0;
+            bool failed = !string.IsNullOrEmpty(Error);
             if (!failed && age <= StaleMinutes) return "";
             string when = !ReadAt.HasValue ? "of unknown age" : age < 1 ? "from just now" : "from " + Rules.Ago(age);
             return "Claude limits " + when + (failed ? " · last check failed" : "");
@@ -1161,7 +1162,7 @@ namespace MachinesWidget
             }
             if (t.Length < 16 || Regex.IsMatch(t, "\\s")) { Console.WriteLine("❌ that does not look like a token (one word, 16 or more characters); nothing saved"); return 1; }
             Directory.CreateDirectory(TokenDir(path));
-            File.WriteAllBytes(path, Protect(t));
+            Log.WriteAtomicBytes(path, Protect(t));
             Console.WriteLine("✅ score token saved for this Windows user; the widget reads the scores within 5 min");
             return 0;
         }
@@ -1906,10 +1907,12 @@ namespace MachinesWidget
 
         // macOS counts its file cache as used memory, so for a Mac the probe's free percentage (kern.memorystatus_level)
         // decides, and with no probe there is no memory rule.
+        static bool Finite(double v) { return !double.IsNaN(v) && !double.IsInfinity(v); }
+
         public static double? MemPercent(Machine m)
         {
-            if (m.IsMac) return m.MacMemFree.HasValue ? 100 - m.MacMemFree.Value : (double?)null;
-            if (m.MemTotal.HasValue && m.MemTotal.Value > 0 && m.MemUsed.HasValue) return m.MemUsed.Value / m.MemTotal.Value * 100;
+            if (m.IsMac) return m.MacMemFree.HasValue && Finite(m.MacMemFree.Value) && m.MacMemFree.Value >= 0 && m.MacMemFree.Value <= 100 ? 100 - m.MacMemFree.Value : (double?)null;
+            if (m.MemTotal.HasValue && Finite(m.MemTotal.Value) && m.MemTotal.Value > 0 && m.MemUsed.HasValue && Finite(m.MemUsed.Value) && m.MemUsed.Value >= 0) return m.MemUsed.Value / m.MemTotal.Value * 100;
             return null;
         }
 
@@ -1922,11 +1925,13 @@ namespace MachinesWidget
             if (own == null) return;
             bool fresh = m.Hb && m.LastSeen.HasValue && (now - m.LastSeen.Value).TotalMinutes <= StaleMinutes;
             if (own.Cpu.HasValue && !(fresh && m.Cpu.HasValue)) m.Cpu = own.Cpu;
-            if (own.MemTotal.HasValue && own.MemTotal.Value > 0 && own.MemUsed.HasValue && !(fresh && m.MemUsed.HasValue && m.MemTotal.HasValue && m.MemTotal.Value > 0)) { m.MemUsed = own.MemUsed; m.MemTotal = own.MemTotal; }
-            if (own.Disks.Count > 0 && !(fresh && m.Disks.Count > 0)) m.Disks = own.Disks;
+            bool ownMem = own.MemTotal.HasValue && Finite(own.MemTotal.Value) && own.MemTotal.Value > 0 && own.MemUsed.HasValue && Finite(own.MemUsed.Value) && own.MemUsed.Value >= 0;
+            bool hbMem = m.MemUsed.HasValue && Finite(m.MemUsed.Value) && m.MemUsed.Value >= 0 && m.MemTotal.HasValue && Finite(m.MemTotal.Value) && m.MemTotal.Value > 0;
+            if (ownMem && !(fresh && hbMem)) { m.MemUsed = own.MemUsed; m.MemTotal = own.MemTotal; }
+            if (own.Disks != null && own.Disks.Count > 0 && !(fresh && m.Disks != null && m.Disks.Count > 0)) m.Disks = own.Disks;
             if ((own.OnAc.HasValue || own.Battery.HasValue) && !(fresh && (m.OnAc.HasValue || m.Battery.HasValue))) { m.OnAc = own.OnAc; m.Battery = own.Battery; }
             if (own.Uptime.HasValue && !(fresh && m.Uptime.HasValue)) m.Uptime = own.Uptime;
-            if (own.MemTotal.HasValue && own.MemTotal.Value > 0 && own.MemUsed.HasValue && !m.MacMemFree.HasValue) m.MacMemFree = 100 - own.MemUsed.Value / own.MemTotal.Value * 100;   // MemPercent, a Mac's cut-off answer
+            if (ownMem && !m.MacMemFree.HasValue) m.MacMemFree = 100 - own.MemUsed.Value / own.MemTotal.Value * 100;   // MemPercent, a Mac's cut-off answer
         }
 
         // Tracks how long a reachable PC has stayed at >= FullPercent CPU across consecutive rounds.
@@ -1991,21 +1996,24 @@ namespace MachinesWidget
             m.HbBadge = HbBadge(hbAge);
             if (m.GhExit.HasValue && m.GhExit.Value > 0) m.Problems.Add("GitHub CLI (gh) is signed out");
             if (m.ClaudeIn == false) m.Problems.Add("Claude Code is signed out");
-            for (int i = 0; i < m.Disks.Count; i++)
+            if (m.Disks != null)
             {
-                double[] d = m.Disks[i];
-                if (d[1] > 0 && Math.Round(d[0] / d[1] * 100) >= FullPercent)
-                    m.Problems.Add("Disk " + (m.Disks.Count > 1 ? (i + 1).ToString(CultureInfo.InvariantCulture) + " " : "") + "is " + Pct(d[0] / d[1] * 100) + " full");
+                for (int i = 0; i < m.Disks.Count; i++)
+                {
+                    double[] d = m.Disks[i];
+                    if (d != null && d.Length >= 2 && Finite(d[0]) && Finite(d[1]) && d[0] >= 0 && d[1] > 0 && Math.Round(d[0] / d[1] * 100) >= FullPercent)
+                        m.Problems.Add("Disk " + (m.Disks.Count > 1 ? (i + 1).ToString(CultureInfo.InvariantCulture) + " " : "") + "is " + Pct(d[0] / d[1] * 100) + " full");
+                }
             }
             double? mem = MemPercent(m);
-            if (mem.HasValue && Math.Round(mem.Value) >= FullPercent) m.Problems.Add("Memory is " + Pct(mem.Value) + " used");
+            if (mem.HasValue && Finite(mem.Value) && Math.Round(mem.Value) >= FullPercent) m.Problems.Add("Memory is " + Pct(mem.Value) + " used");
             m.HighCpu = HighCpuSustained(m, now);
             if (m.HighCpu)
             {
                 long mins = Math.Max((long)HighCpuMinutes, (long)((now - m.HighCpuSince.Value).TotalMinutes));
                 m.Problems.Add("CPU is at " + Pct(m.Cpu.Value) + " for " + mins.ToString(CultureInfo.InvariantCulture) + " min");
             }
-            if (m.OnAc == false && m.Battery.HasValue && Math.Round(m.Battery.Value) < LowBattery) m.Problems.Add("On battery at " + Pct(m.Battery.Value));
+            if (m.OnAc == false && m.Battery.HasValue && Finite(m.Battery.Value) && m.Battery.Value >= 0 && Math.Round(m.Battery.Value) < LowBattery) m.Problems.Add("On battery at " + Pct(m.Battery.Value));
             foreach (FeedJob j in m.JobsNow)
             {
                 string overdue = OverdueJobMessage(j, now);
@@ -2376,15 +2384,15 @@ fi
 if [ -n ""$A"" ]; then
 gh auth status -h github.com >/dev/null 2>&1; g=$?
 command -v gh >/dev/null 2>&1 || g=missing
-c=$(claude auth status 2>/dev/null | grep -oE '""loggedIn"": *(true|false)' | grep -oE '(true|false)$')
+c=$(claude auth status 2>/dev/null | grep -oE '""loggedIn"": *(true|false)' | grep -oE '(true|false)$' | head -n 1)
 echo ""@@AUTH gh=$g claude=${c:-unknown}""
 fi
 if command -v docker >/dev/null 2>&1; then o=$(docker ps --format '{{.Names}}' 2>/dev/null) && { echo ""@@DOCKER up""; printf '%s\n' ""$o"" | grep . | head -n 40 | sed 's/^/@@DOCK /'; } || echo ""@@DOCKER down""; else echo ""@@DOCKER none""; fi
 P=""$HOME/.local/state/compute-pool""
 if [ -d ""$P"" ]; then
-for x in ""$P/worker.json"" ""$P""/lanes/*/worker.json; do [ -f ""$x"" ] && echo ""@@POOL $(tr -d '\n' < ""$x"" | grep -o '""current"": *{[^{}]*}' | head -n 1)""; done
-[ -f ""$P/pace.json"" ] && echo ""@@PACEJ $(head -c 4000 ""$P/pace.json"" | tr -d '\n')""
-[ -f ""$P/limits.json"" ] && echo ""@@LIMJ $(head -c 4000 ""$P/limits.json"" | tr -d '\n')""
+for x in ""$P/worker.json"" ""$P""/lanes/*/worker.json; do [ -f ""$x"" ] && echo ""@@POOL $(tr -d '\r\n' < ""$x"" | grep -o '""current"": *{[^{}]*}' | head -n 1)""; done
+[ -f ""$P/pace.json"" ] && echo ""@@PACEJ $(head -c 4000 ""$P/pace.json"" | tr -d '\r\n')""
+[ -f ""$P/limits.json"" ] && echo ""@@LIMJ $(head -c 4000 ""$P/limits.json"" | tr -d '\r\n')""
 fi
 echo ""@@END""
 ";
@@ -2469,9 +2477,9 @@ if ($c::GetSystemTimes([ref]$i, [ref]$k, [ref]$u)) { Start-Sleep 1; [void]$c::Ge
 $p = Join-Path $env:USERPROFILE '.local\state\compute-pool'
 if (Test-Path $p) {
   $w = @(Join-Path $p 'worker.json') + @(Get-ChildItem (Join-Path $p 'lanes') -Directory | ForEach-Object { Join-Path $_.FullName 'worker.json' })
-  foreach ($x in $w) { if (Test-Path -LiteralPath $x) { '@@POOL ' + ([regex]::Match([IO.File]::ReadAllText($x), '""current""\s*:\s*\{[^{}]*\}').Value -replace '\s+', ' ') } }
+  foreach ($x in $w) { if (Test-Path -LiteralPath $x) { try { '@@POOL ' + ([regex]::Match([IO.File]::ReadAllText($x), '""current""\s*:\s*\{[^{}]*\}').Value -replace '\s+', ' ') } catch {} } }
   $t = @{ pace = '@@PACEJ '; limits = '@@LIMJ ' }
-  foreach ($n in $t.Keys) { $f = Join-Path $p ($n + '.json'); if (Test-Path $f) { $t[$n] + ([IO.File]::ReadAllText($f) -replace '\s+', ' ') } }
+  foreach ($n in $t.Keys) { $f = Join-Path $p ($n + '.json'); if (Test-Path -LiteralPath $f) { try { $t[$n] + ([IO.File]::ReadAllText($f) -replace '\s+', ' ') } catch {} } }
 }
 '@@XEND'
 ";
@@ -2524,9 +2532,10 @@ if (Test-Path -LiteralPath $p) {
     {
         public const int CheckMs = 30000;
         public const double StaleSeconds = 120;
-        static long beat = DateTime.UtcNow.Ticks;
+        static long beat = Stopwatch.GetTimestamp();
 
-        public static void Beat() { Interlocked.Exchange(ref beat, DateTime.UtcNow.Ticks); }
+        public static void Beat() { Interlocked.Exchange(ref beat, Stopwatch.GetTimestamp()); }
+        internal static double ElapsedSeconds(long from, long to) { long d = to - from; return d <= 0 || Stopwatch.Frequency <= 0 ? 0 : d / (double)Stopwatch.Frequency; }
 
         // Pure: restart when this check and the one before both saw a stale stamp.
         public static bool Decide(double ageSec, bool wasStale, out bool stale)
@@ -2543,7 +2552,7 @@ if (Test-Path -LiteralPath $p) {
                 while (true)
                 {
                     Thread.Sleep(CheckMs);
-                    double age = (DateTime.UtcNow.Ticks - Interlocked.Read(ref beat)) / (double)TimeSpan.TicksPerSecond;
+                    double age = ElapsedSeconds(Interlocked.Read(ref beat), Stopwatch.GetTimestamp());
                     bool stale;
                     if (Decide(age, wasStale, out stale)) { Restart(age, log); return; }
                     wasStale = stale;
@@ -2571,7 +2580,7 @@ if (Test-Path -LiteralPath $p) {
         // --replace: the copy that takes over waits up to 15 s for the hung one to let go of the single-instance lock.
         public static bool TakeOver(Mutex mutex, string[] args)
         {
-            if (args.Length != 1 || args[0] != "--replace") return false;
+            if (mutex == null || args == null || args.Length != 1 || args[0] != "--replace") return false;
             try { return mutex.WaitOne(15000); }
             catch (AbandonedMutexException) { return true; }
         }
@@ -2582,6 +2591,8 @@ if (Test-Path -LiteralPath $p) {
         static readonly object Gate = new object();
         public static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local\\state\\machines-widget"); } }
         public static string FilePath { get { return Path.Combine(Dir, "widget.log"); } }
+        internal static string CleanLine(string line) { return string.IsNullOrEmpty(line) ? "" : line.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' '); }
+
         public static void Write(string line)
         {
             lock (Gate)
@@ -2591,7 +2602,7 @@ if (Test-Path -LiteralPath $p) {
                     Directory.CreateDirectory(Dir);
                     FileInfo fi = new FileInfo(FilePath);
                     if (fi.Exists && fi.Length > 512 * 1024) { File.Copy(FilePath, FilePath + ".1", true); File.WriteAllText(FilePath, ""); }
-                    File.AppendAllText(FilePath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  " + line + "\r\n");
+                    File.AppendAllText(FilePath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  " + CleanLine(line) + "\r\n");
                 }
                 catch { }
             }
@@ -2601,12 +2612,17 @@ if (Test-Path -LiteralPath $p) {
         // power cut mid-write leaves the old file, never a half-written one. UTF-8 without a BOM, as before.
         public static void WriteAtomic(string path, string text)
         {
+            WriteAtomicBytes(path, new UTF8Encoding(false).GetBytes(text ?? ""));
+        }
+
+        public static void WriteAtomicBytes(string path, byte[] data)
+        {
             string dir = Path.GetDirectoryName(Path.GetFullPath(path));
             Directory.CreateDirectory(dir);
             string tmp = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
             try
             {
-                File.WriteAllText(tmp, text, new UTF8Encoding(false));
+                File.WriteAllBytes(tmp, data ?? new byte[0]);
                 if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
             }
             catch
@@ -10751,6 +10767,52 @@ if (Test-Path -LiteralPath $p) {
                 return renamed && emptyOk
                     && Widget.EscapeMenuText("Open a terminal on R&D") == "Open a terminal on R&&D"
                     && Widget.EscapeMenuText(null) == "";
+            });
+            check("Rules, UsageInfo, Prompts, HangGuard, Log and extras probes guard malformed inputs, nulls and clock jumps", delegate
+            {
+                DateTimeOffset tNow = Sample().At;
+                Machine bad = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Os = "Windows 11", ProbeOk = true, MemUsed = double.NaN, MemTotal = 100, OnAc = false, Battery = double.NegativeInfinity };
+                bad.Disks.Add(null);
+                bad.Disks.Add(new double[] { 95 });
+                bad.Disks.Add(new double[] { double.NaN, 100 });
+                bad.Disks.Add(new double[] { 95, double.PositiveInfinity });
+                bool rulesSafe = false;
+                try
+                {
+                    Rules.Classify(bad, tNow);
+                    Machine macBad = new Machine { Name = "Selene", Kind = "unix", Os = "macOS", MacMemFree = double.NaN };
+                    Machine macOob = new Machine { Name = "Selene", Kind = "unix", Os = "macOS", MacMemFree = 150 };
+                    Machine nullDisks = new Machine { Name = "Iris", Kind = "local", Os = "Windows 11", Disks = null };
+                    Rules.Classify(nullDisks, tNow);
+                    rulesSafe = bad.Problems.Count == 0 && !Rules.MemPercent(bad).HasValue && !Rules.MemPercent(macBad).HasValue && !Rules.MemPercent(macOob).HasValue;
+                }
+                catch { }
+                bool nullSafe = false;
+                try
+                {
+                    UsageInfo un = new UsageInfo { Session = 10, Account = null, Org = null, Error = null, ReadAt = tNow };
+                    nullSafe = un.Who == "" && un.Stale(tNow) == "" && Prompts.Of(null) == null && !HangGuard.TakeOver(null, null);
+                }
+                catch { }
+                bool probesSafe = Probes.Unix.IndexOf("| head -n 1)", StringComparison.Ordinal) >= 0
+                    && Probes.Unix.IndexOf("tr -d '\\r\\n'", StringComparison.Ordinal) >= 0
+                    && Probes.WinExtras.IndexOf("try { '@@POOL '", StringComparison.Ordinal) >= 0
+                    && Probes.WinExtras.IndexOf("try { $t[$n]", StringComparison.Ordinal) >= 0;
+                bool hangMono = Math.Abs(HangGuard.ElapsedSeconds(100, 100 + Stopwatch.Frequency * 5) - 5.0) < 0.01
+                    && HangGuard.ElapsedSeconds(500, 100) == 0;
+                bool logClean = Log.CleanLine("a\r\nb\nc") == "a b c" && Log.CleanLine(null) == "";
+                string binPath = Path.Combine(Path.GetTempPath(), "mw-bin-test-" + Guid.NewGuid().ToString("N") + ".dat");
+                bool binOk = false;
+                try
+                {
+                    Log.WriteAtomicBytes(binPath, new byte[] { 1, 2, 3 });
+                    Log.WriteAtomicBytes(binPath, new byte[] { 4, 5, 6, 7 });
+                    byte[] got = File.ReadAllBytes(binPath);
+                    binOk = got.Length == 4 && got[0] == 4 && got[3] == 7;
+                }
+                catch { }
+                finally { try { if (File.Exists(binPath)) File.Delete(binPath); } catch { } }
+                return rulesSafe && nullSafe && probesSafe && hangMono && logClean && binOk;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
