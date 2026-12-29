@@ -468,10 +468,12 @@ pill value row, 2 not read: Atlas score, Iris score, Selene –, Nyx –, Forge 
 pill value row, 6 offline: Atlas score, Iris score, Selene –, Nyx –, Forge –, Rhea –, Echo –
 pill numbers at 1: whole in their cell yes, 100·62·41 whole too yes and the pill stays as wide yes, a new reading redraws it yes, none on the compact pill yes
 pill numbers at 1.5: whole in their cell yes, 100·62·41 whole too yes and the pill stays as wide yes, a new reading redraws it yes, none on the compact pill yes
-pill without a score, 2 offline, at 1: numbers in 4 cells, at most 280 px wide yes, names and numbers whole yes
-pill without a score, 2 offline, at 1.5: numbers in 4 cells, at most 420 px wide yes, names and numbers whole yes
-pill without a score, all read, at 1: numbers in 6 cells, at most 280 px wide yes, names and numbers whole yes
-pill without a score, all read, at 1.5: numbers in 6 cells, at most 420 px wide yes, names and numbers whole yes
+pill without a score, 2 offline, at 1: numbers in 4 cells, at most 280 DIP wide yes, names and numbers whole yes
+pill without a score, 2 offline, at 1.5: numbers in 4 cells, at most 280 DIP wide yes, names and numbers whole yes
+pill without a score, all read, at 1: numbers in 6 cells, at most 280 DIP wide yes, names and numbers whole yes
+pill without a score, all read, at 1.5: numbers in 6 cells, at most 280 DIP wide yes, names and numbers whole yes
+pill without a score, all read, longer names, at 1: numbers in 6 cells, at most 10 DIP wider for them yes, names and numbers whole yes, 3.5 DIP beside them yes
+pill without a score, all read, longer names, at 1.5: numbers in 6 cells, at most 10 DIP wider for them yes, names and numbers whole yes, 3.5 DIP beside them yes
 pill numbers, memory not read: 34·–·41, a real 0: 0·–·41, a score takes their place yes
 1536x960 px at 100%, all read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0
 1536x960 px at 100%, 2 not read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; extended view, names whole yes, every gauge there yes, texts cut 0

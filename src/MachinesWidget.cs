@@ -3573,7 +3573,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // HW's geometry and type, in DIP.
-        public const float PillH = 34, PillPad = 8, PillLabelPx = 8.6f, PillValuePx = 13f, PillBarH = 2.6f, PillBarY = 27f, PillBarInset = 8f, PillTextGap = 6f, PillNumberGap = 3.5f, PillMinCell = 30f, PillUsualW = 280f;
+        public const float PillH = 34, PillPad = 8, PillLabelPx = 8.6f, PillValuePx = 13f, PillBarH = 2.6f, PillBarY = 27f, PillBarInset = 8f, PillTextGap = 6f, PillNumberGap = 3.5f, PillMinCell = 30f, PillUsualW = 280f, PillNumberGrow = 10f;
 
         // HW's font: Segoe UI Variable Display when installed, else Segoe UI, bold.
         static string pillFontName;
@@ -3629,14 +3629,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         l.Numbers[i] = l.Scored ? PillNumbers(ms[i]) : "";
                         if (l.Numbers[i].Length > 0) l.NumberWidth[i] = pg.MeasureString(l.Numbers[i], lf, PointF.Empty, StringFormat.GenericTypographic).Width;
                     }
-                    // Room for 3 readings of 2 digits, whatever they are now, so the pill does not move with every round. When many
-                    // computers have no score, the space beside the numbers gives way, down to 1 DIP, before the pill passes PillUsualW.
+                    // Room for 3 readings of 2 digits, whatever they are now, so the pill does not move with every round. The space beside
+                    // the numbers gives way, down to 1 DIP, before they widen a pill past PillUsualW by more than PillNumberGrow.
                     float usual = pg.MeasureString("88·88·88", lf, PointF.Empty, StringFormat.GenericTypographic).Width; float[] bare = need;
                     for (float gap = PillNumberGap; gap >= 1; gap -= 0.5f)
                     {
-                        need = (float[])bare.Clone(); float sum = 2 * PillPad * scale;
-                        for (int i = 0; i < n; i++) { if (l.NumberWidth[i] > 0) need[i] = Math.Max(need[i], Math.Max(usual + 2 * gap * scale, l.NumberWidth[i] + 2 * scale)); sum += need[i]; }
-                        if (sum <= PillUsualW * scale) break;
+                        need = (float[])bare.Clone(); float sum = 2 * PillPad * scale, grow = 0;
+                        for (int i = 0; i < n; i++)
+                        {
+                            if (l.NumberWidth[i] > 0) need[i] = Math.Max(bare[i], Math.Max(usual + 2 * gap * scale, l.NumberWidth[i] + 2 * scale));
+                            sum += need[i]; grow += need[i] - bare[i];
+                        }
+                        if (sum <= PillUsualW * scale || grow <= PillNumberGrow * scale) break;
                     }
                 }
             l.Pad = PillPad * scale;
@@ -8574,19 +8578,25 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     sb.Append("pill numbers at " + sc.ToString(CultureInfo.InvariantCulture) + ": whole in their cell " + yes(a.NumberWidth[at] > 0 && a.NumberWidth[at] <= a.Cell[at] - 2 * sc) + ", " + b.Numbers[at] + " whole too " + yes(b.NumberWidth[at] <= b.Cell[at] - 2 * sc)
                         + " and the pill stays as wide " + yes(a.W == b.W) + ", a new reading redraws it " + yes(k0 != k1) + ", none on the compact pill " + yes(Array.TrueForAll(Painter.LayOut(ms, sc, true).NumberWidth, w => w == 0)) + "\n");
                 }
-                foreach (bool online in new bool[] { false, true })
+                // No computer has a score: the space beside the numbers gives way first; with longer names there is room for all of it.
+                foreach (string fleet in new string[] { "2 offline", "all read", "all read, longer names" })
                 {
-                    List<Machine> none = Sample7(true).Machines;
-                    foreach (Machine m in none)
+                    List<Machine> none = Sample7(true).Machines; bool longer = fleet.EndsWith("names"); string[] names = { "Atlantis", "Oceanus", "Selas", "Triton", "Phoebus", "Talos", "Echo" };
+                    for (int i = 0; i < none.Count; i++)
                     {
-                        m.Score = new DayScore();
-                        if (online && m.Level == "red") { m.Level = "green"; m.Cpu = rh.Cpu; m.MemTotal = rh.MemTotal; m.MemUsed = rh.MemUsed; m.Disks = rh.Disks; }
+                        Machine m = none[i]; m.Score = new DayScore(); if (longer) m.Name = names[i];
+                        if (fleet != "2 offline" && m.Level == "red") { m.Level = "green"; m.Cpu = rh.Cpu; m.MemTotal = rh.MemTotal; m.MemUsed = rh.MemUsed; m.Disks = rh.Disks; }
                     }
                     foreach (float sc in new float[] { 1f, 1.5f })
                     {
-                        Painter.PillLayout p = Painter.LayOut(none, sc); bool whole = true;
-                        for (int i = 0; i < none.Count; i++) whole &= p.NameWidth[i] <= p.Cell[i] - 2 * sc && p.NumberWidth[i] <= p.Cell[i] - 2 * sc;
-                        sb.Append("pill without a score, " + (online ? "all read" : "2 offline") + ", at " + sc.ToString(CultureInfo.InvariantCulture) + ": numbers in " + Array.FindAll(p.Numbers, x => x.Length > 0).Length + " cells, at most " + (sc == 1f ? 280 : 420) + " px wide " + yes(p.W <= (sc == 1f ? 280 : 420)) + ", names and numbers whole " + yes(whole) + "\n");
+                        Painter.PillLayout p = Painter.LayOut(none, sc); bool whole = true, room = true; float bare = 0; int cells = 0;
+                        for (int i = 0; i < none.Count; i++)
+                        {
+                            whole &= p.NameWidth[i] <= p.Cell[i] - 2 * sc && p.NumberWidth[i] <= p.Cell[i] - 2 * sc; room &= p.NumberWidth[i] <= p.Cell[i] - 7 * sc;
+                            bare += Math.Max(30 * sc, p.NameWidth[i] + 12 * sc); if (p.NumberWidth[i] > 0) cells++;
+                        }
+                        float most = longer ? bare + 26 * sc : 280 * sc;
+                        sb.Append("pill without a score, " + fleet + ", at " + sc.ToString(CultureInfo.InvariantCulture) + ": numbers in " + cells + " cells, at most " + (longer ? "10 DIP wider for them " : "280 DIP wide ") + yes(p.W <= Math.Ceiling(most)) + ", names and numbers whole " + yes(whole) + (longer ? ", 3.5 DIP beside them " + yes(room) : "") + "\n");
                     }
                 }
                 rh.MemTotal = null; string part = Painter.PillNumbers(rh); rh.Cpu = 0; string idle = Painter.PillNumbers(rh); rh.Score = new DayScore { Value = 71 };
