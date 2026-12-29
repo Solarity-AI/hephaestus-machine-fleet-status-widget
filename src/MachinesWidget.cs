@@ -1265,7 +1265,7 @@ namespace MachinesWidget
             try
             {
                 if (!File.Exists(FilePath)) return Default();
-                text = File.ReadAllText(FilePath, Encoding.UTF8);
+                text = Log.ReadShared(FilePath);
             }
             catch (Exception ex) { return Failed(lastGood, ex.Message); }
             return FromText(text, lastGood);
@@ -1289,10 +1289,13 @@ namespace MachinesWidget
 
         MachineConfig Copy() { MachineConfig c = new MachineConfig(); c.Machines = Machines; c.RunnerSources = RunnerSources; c.ScoresUrl = ScoresUrl; c.RegisterUrl = RegisterUrl; c.RegisterPath = RegisterPath; c.PlanPath = PlanPath; c.PlanMachine = PlanMachine; return c; }
 
+        internal static bool IsValidAlias(string alias) { return !string.IsNullOrEmpty(alias) && Alias.IsMatch(alias); }
+
         static string[] Strings(object o, string which)
         {
             if (o == null) return new string[0];
             if (o is string) return ((string)o).Trim().Length > 0 ? new string[] { ((string)o).Trim() } : new string[0];
+            if (!(o is object[]) && !(o is System.Collections.ArrayList)) throw new FormatException(which + " must be a list of words");
             List<string> l = new List<string>();
             foreach (object x in J.Arr(o))
             {
@@ -1327,10 +1330,12 @@ namespace MachinesWidget
                 Machine m = new Machine(); m.Name = name;
                 m.Seat = (J.Str(J.Get(e, "seat")) ?? "").Trim();
                 m.Former = Strings(J.Get(e, "former"), name + ": \"former\"");
+                HashSet<string> ownNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                ownNames.Add(name);
                 foreach (string fm in m.Former)
                 {
                     string fn = fm;
-                    if (c.Machines.Exists(delegate(Machine x) { return string.Equals(x.Name, fn, StringComparison.OrdinalIgnoreCase) || Array.Exists(x.Former, delegate(string f) { return string.Equals(f, fn, StringComparison.OrdinalIgnoreCase); }); }))
+                    if (!ownNames.Add(fn) || c.Machines.Exists(delegate(Machine x) { return string.Equals(x.Name, fn, StringComparison.OrdinalIgnoreCase) || Array.Exists(x.Former, delegate(string f) { return string.Equals(f, fn, StringComparison.OrdinalIgnoreCase); }); }))
                         throw new FormatException("\"" + fm + "\" is listed twice");
                 }
                 m.Icon = (J.Str(J.Get(e, "icon")) ?? "").Trim().ToLowerInvariant();
@@ -1372,7 +1377,12 @@ namespace MachinesWidget
                 t.Via = holds.Name;
             }
             c.RunnerSources = Strings(J.Get(root, "runnerSources"), "\"runnerSources\"");
-            foreach (string s in c.RunnerSources) if (!Source.IsMatch(s)) throw new FormatException("\"runnerSources\": \"" + Text.Head(s, 40) + "\" must be \"orgs/<org>\" or \"repos/<owner>/<repo>\"");
+            foreach (string s in c.RunnerSources)
+            {
+                string[] segs = s.Split('/');
+                bool badSeg = Array.Exists(segs, delegate(string seg) { return seg == "." || seg == ".."; });
+                if (!Source.IsMatch(s) || badSeg) throw new FormatException("\"runnerSources\": \"" + Text.Head(s, 40) + "\" must be \"orgs/<org>\" or \"repos/<owner>/<repo>\"");
+            }
             c.ScoresUrl = (J.Str(J.Get(root, "scoresUrl")) ?? "").Trim();
             if (c.ScoresUrl.Length > 0 && !Regex.IsMatch(c.ScoresUrl, "^https://[^\\s/]+/\\S*$")) throw new FormatException("\"scoresUrl\" must be an https:// address");
             c.RegisterUrl = (J.Str(J.Get(root, "registerUrl")) ?? "").Trim();
@@ -1606,10 +1616,43 @@ namespace MachinesWidget
         // This PC is always known (it is running); another machine only after a check that answered.
         public static bool Known(Machine m) { return m.Kind == "local" || (m.ProbeOk.HasValue && !m.Late); }
 
+        // Live config.json renames (former -> new name): merge rows under a former key into the current name so history stays intact without restart.
+        // Caller must hold lock (gate).
+        void Reindex()
+        {
+            List<string> move = null;
+            foreach (string k in Rows.Keys)
+            {
+                string c = MachineConfig.Canonical(k);
+                if (!string.IsNullOrEmpty(c) && !string.Equals(k, c, StringComparison.Ordinal))
+                {
+                    if (move == null) move = new List<string>();
+                    move.Add(k);
+                }
+            }
+            if (move == null) return;
+            foreach (string oldKey in move)
+            {
+                List<long[]> src = Rows[oldKey];
+                Rows.Remove(oldKey);
+                string dstKey = MachineConfig.Canonical(oldKey);
+                List<long[]> dst;
+                if (Rows.TryGetValue(dstKey, out dst))
+                {
+                    dst.AddRange(src); dst.Sort(delegate(long[] x, long[] y) { return x[0].CompareTo(y[0]); });
+                    for (int i = dst.Count - 1; i > 0; i--) if (dst[i][0] == dst[i - 1][0]) dst.RemoveAt(i);
+                }
+                else Rows[dstKey] = src;
+            }
+            Dirty = true;
+        }
+
         public bool Add(List<Machine> ms, long now)
         {
             bool added = false;
             lock (gate)
+            {
+                Reindex();
                 foreach (Machine m in ms)
                 {
                     if (!Known(m)) continue;
@@ -1622,6 +1665,7 @@ namespace MachinesWidget
                     if (last != null && (now <= last[0] || (last[1] == lv && now - last[0] < SpacingSeconds))) continue;
                     l.Add(new long[] { now, lv }); added = true;
                 }
+            }
             if (added) Dirty = true;
             return added;
         }
@@ -1636,6 +1680,7 @@ namespace MachinesWidget
             long first = start[0];
             lock (gate)
             {
+                Reindex();
                 List<long[]> l;
                 if (!Rows.TryGetValue(MachineConfig.Canonical(name), out l)) return;
                 for (int i = 0; i < l.Count; i++)
@@ -1696,6 +1741,7 @@ namespace MachinesWidget
             List<string> parts = new List<string>();
             lock (gate)
             {
+                Reindex();
                 List<string> names = new List<string>(Rows.Keys); names.Sort(StringComparer.Ordinal);
                 foreach (string n in names)
                 {
@@ -2517,7 +2563,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             for (int i = 0; ; i++)
             {
-                try { return File.ReadAllText(path, Encoding.UTF8); }
+                try
+                {
+                    using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (StreamReader r = new StreamReader(fs, Encoding.UTF8, true)) return r.ReadToEnd();
+                }
                 catch (IOException) { if (i >= 2 || !File.Exists(path)) throw; Thread.Sleep(200); }
             }
         }
@@ -6064,6 +6114,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 if (SeenAt > 0 && now - SeenAt > StaleSeconds) { List<string> keys = new List<string>(OfflineSince.Keys); foreach (string k in keys) OfflineSince[k] = now; }
                 SeenAt = now;
+                // Live config.json renames (former -> new name): keep the earliest outage start and sent marker.
+                foreach (string k in new List<string>(OfflineSince.Keys))
+                {
+                    string c = MachineConfig.Canonical(k);
+                    if (!string.IsNullOrEmpty(c) && !string.Equals(k, c, StringComparison.Ordinal))
+                    {
+                        long t = OfflineSince[k], prev;
+                        OfflineSince.Remove(k);
+                        if (!OfflineSince.TryGetValue(c, out prev) || t < prev) OfflineSince[c] = t;
+                    }
+                }
+                for (int i = 0; i < Sent.Count; i++)
+                {
+                    string c = MachineConfig.Canonical(Sent[i]);
+                    if (!string.IsNullOrEmpty(c)) Sent[i] = c;
+                }
+                for (int i = Sent.Count - 1; i >= 0; i--) if (Sent.IndexOf(Sent[i]) < i) Sent.RemoveAt(i);
                 // A machine taken out of config.json leaves no outage behind.
                 foreach (string k in new List<string>(OfflineSince.Keys)) if (!ms.Exists(delegate(Machine x) { return x.Name == k; })) OfflineSince.Remove(k);
                 Sent.RemoveAll(delegate(string k) { return !ms.Exists(delegate(Machine x) { return x.Name == k; }); });
@@ -6094,13 +6161,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // One notification for every machine due together.
         public static string[] Message(List<Machine> due, OfflineAlerts a, long now)
         {
+            if (due == null || due.Count == 0) return new string[] { "", "" };
             if (due.Count == 1)
             {
                 Machine m = due[0];
-                int min = Math.Max(0, (int)((now - a.Since(m.Name)) / 60));
+                long since = a != null ? a.Since(m.Name) : 0;
+                long mins = since > 0 && now > since ? (now - since) / 60 : 0;
+                int min = mins > int.MaxValue ? int.MaxValue : (int)mins;
                 string how = m.IsAndroid ? "from the debug bridge" : "over ssh";
+                string err = m.ProbeError ?? "";
                 return new string[] { m.Name + " is offline", "No answer " + how + " for " + min.ToString(CultureInfo.InvariantCulture) + " min"
-                    + (m.ProbeError.Length > 0 ? " (" + m.ProbeError + ")" : "") + ". Click to open Olympus Machines." };
+                    + (err.Length > 0 ? " (" + err + ")" : "") + ". Click to open Olympus Machines." };
             }
             List<string> names = new List<string>(); bool anyTablet = false;
             foreach (Machine m in due) { names.Add(m.Name); if (m.IsAndroid) anyTablet = true; }
@@ -6158,13 +6229,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (since != null) foreach (KeyValuePair<string, object> kv in since)
             {
                 double? v = J.Num(kv.Value);
-                if (!v.HasValue || v.Value <= 0) continue;
-                string key = MachineConfig.Canonical(kv.Key);
+                if (!v.HasValue || double.IsNaN(v.Value) || double.IsInfinity(v.Value) || v.Value <= 0 || v.Value > 253402300799.0) continue;
+                string key = MachineConfig.Canonical((kv.Key ?? "").Trim());
+                if (string.IsNullOrEmpty(key)) continue;
                 long prev, t = (long)v.Value;
                 if (!a.OfflineSince.TryGetValue(key, out prev) || t < prev) a.OfflineSince[key] = t;
             }
-            foreach (object x in J.Arr(J.Get(o, "sent"))) { string n = MachineConfig.Canonical(x as string); if (!string.IsNullOrEmpty(n) && !a.Sent.Contains(n)) a.Sent.Add(n); }
-            double? seen = J.Num(J.Get(o, "seen_at")); if (seen.HasValue && seen.Value > 0) a.SeenAt = (long)seen.Value;
+            foreach (object x in J.Arr(J.Get(o, "sent"))) { string n = MachineConfig.Canonical(((x as string) ?? "").Trim()); if (!string.IsNullOrEmpty(n) && !a.Sent.Contains(n)) a.Sent.Add(n); }
+            double? seen = J.Num(J.Get(o, "seen_at"));
+            if (seen.HasValue && !double.IsNaN(seen.Value) && !double.IsInfinity(seen.Value) && seen.Value > 0 && seen.Value <= 253402300799.0) a.SeenAt = (long)seen.Value;
             return a;
         }
 
@@ -7145,7 +7218,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         void Flip(List<string> shown, int machine)
         {
-            if (machine < 0 || machine >= snap.Machines.Count) return;
+            if (snap == null || machine < 0 || machine >= snap.Machines.Count) return;
             string name = snap.Machines[machine].Name;
             if (!shown.Remove(name)) shown.Add(name);
             Render();
@@ -7234,7 +7307,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public static double? Disk(Machine m)
         {
             double? max = null;
-            foreach (double[] d in m.Disks) if (d[1] > 0) { double p = d[0] / d[1] * 100; if (!max.HasValue || p > max.Value) max = p; }
+            foreach (double[] d in m.Disks)
+            {
+                if (d == null || d.Length < 2) continue;
+                if (double.IsNaN(d[0]) || double.IsInfinity(d[0]) || double.IsNaN(d[1]) || double.IsInfinity(d[1])) continue;
+                if (d[1] > 0 && d[0] >= 0) { double p = d[0] / d[1] * 100; if (!max.HasValue || p > max.Value) max = p; }
+            }
             return max;
         }
 
@@ -7428,7 +7506,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             DateTimeOffset now = snap.At == default(DateTimeOffset) ? DateTimeOffset.Now : snap.At;
             List<Machine> rows = MachineFilter.Apply(snap.Machines, search.Text, StateKey, OsKey, sort);
             string sel = SelectedName;
-            string topName = list.Items.Count > 0 && list.TopItem != null ? list.TopItem.Tag as string : null;
+            string topName = null;
+            if (!list.ShowGroups && list.Items.Count > 0) try { if (list.TopItem != null) topName = list.TopItem.Tag as string; } catch { }
             list.BeginUpdate();
             list.Items.Clear();
             list.Groups.Clear();
@@ -8261,6 +8340,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // Windows Terminal running ssh to the machine's alias; plain cmd when Windows Terminal is missing.
         internal static void OpenTerminal(string alias)
         {
+            if (!MachineConfig.IsValidAlias(alias)) return;
             try { Process.Start(new ProcessStartInfo("wt.exe", "ssh " + alias) { UseShellExecute = true }); return; } catch { }
             try { Process.Start(new ProcessStartInfo("cmd.exe", "/k ssh " + alias) { UseShellExecute = true }); } catch { }
         }
@@ -10352,6 +10432,84 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 }
                 catch { return false; }
                 finally { MachineConfig.Current = prevCfg; try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+            });
+            check("config.json rejects non-list former/runnerSources, self-duplicate former names and dot runner segments; MachineFilter.Disk and DetailsForm.Toggle guard bad inputs", delegate
+            {
+                MachineConfig badFormerType = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\",\"former\":42}]}", null);
+                MachineConfig badSrcType = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\"}],\"runnerSources\":{}}", null);
+                MachineConfig selfFormer = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\",\"former\":[\"atlas\"]}]}", null);
+                MachineConfig dupSelfFormer = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\",\"former\":[\"Old\",\"old\"]}]}", null);
+                MachineConfig dotOrg = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\"}],\"runnerSources\":[\"orgs/..\"]}", null);
+                MachineConfig dotRepo = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\"}],\"runnerSources\":[\"repos/org/..\"]}", null);
+                bool cfgOk = badFormerType.Error.Length > 0 && badSrcType.Error.Length > 0
+                    && selfFormer.Error.Length > 0 && dupSelfFormer.Error.Length > 0
+                    && dotOrg.Error.Length > 0 && dotRepo.Error.Length > 0
+                    && MachineConfig.IsValidAlias("demo-host")
+                    && !MachineConfig.IsValidAlias("-oProxyCommand=calc")
+                    && !MachineConfig.IsValidAlias("a;calc")
+                    && !MachineConfig.IsValidAlias("a & calc")
+                    && !MachineConfig.IsValidAlias("")
+                    && !MachineConfig.IsValidAlias(null);
+                Machine dm = new Machine { Name = "Atlas" };
+                dm.Disks.Add(null);
+                dm.Disks.Add(new double[] { 10 });
+                dm.Disks.Add(new double[] { double.NaN, 100 });
+                dm.Disks.Add(new double[] { -5, 100 });
+                dm.Disks.Add(new double[] { 40, 100 });
+                double? dp = null;
+                bool diskOk = false;
+                try { dp = MachineFilter.Disk(dm); diskOk = dp.HasValue && Math.Abs(dp.Value - 40) < 0.01; } catch { diskOk = false; }
+                bool toggleOk = true;
+                try { using (DetailsForm df = new DetailsForm()) df.Toggle(0); } catch { toggleOk = false; }
+                bool groupRefreshOk = true;
+                try
+                {
+                    Snapshot gs = Sample();
+                    gs.Register = DeviceRegister.Parse("{\"kinds\":[\"PC\",\"tablet\",\"phone\"],\"devices\":[{\"name\":\"Atlas\",\"kind\":\"PC\"},{\"name\":\"Iris\",\"kind\":\"PC\"}]}");
+                    using (AllMachinesForm am = new AllMachinesForm(new Settings())) { am.NoSave = true; am.SetData(gs); am.SetData(gs); groupRefreshOk = am.ShownText().Contains("Atlas"); }
+                }
+                catch { groupRefreshOk = false; }
+                return cfgOk && diskOk && toggleOk && groupRefreshOk;
+            });
+            check("live config rename preserves uptime history and offline alerts, OfflineAlerts guards extreme times and empty due, and ReadShared reads shared-write files", delegate
+            {
+                MachineConfig prevCfg = MachineConfig.Current;
+                string tmp = Path.Combine(Path.GetTempPath(), "mw-readshared-" + Guid.NewGuid().ToString("N") + ".txt");
+                try
+                {
+                    long t0 = 1763800000L;
+                    // Start under old name "Kronos" with history + an already-alerted offline outage.
+                    MachineConfig.Current = MachineConfig.Parse("{\"machines\":[{\"name\":\"Kronos\",\"kind\":\"win\",\"ssh\":\"kronos\"}]}");
+                    UptimeHistory uh = new UptimeHistory(); uh.Path2 = "";
+                    uh.Rows["Kronos"] = new List<long[]> { new long[] { t0 - 1800, 2 }, new long[] { t0 - 1200, 2 }, new long[] { t0 - 600, 2 } };
+                    OfflineAlerts oa = new OfflineAlerts(); oa.Path2 = ""; oa.SeenAt = t0;
+                    oa.OfflineSince["Kronos"] = t0 - 900; oa.Sent.Add("Kronos");
+                    // Live reload config renaming "Kronos" -> "Atlas" with former=["Kronos"].
+                    MachineConfig.Current = MachineConfig.Parse("{\"machines\":[{\"name\":\"Atlas\",\"former\":[\"Kronos\"],\"kind\":\"win\",\"ssh\":\"atlas\"}]}");
+                    List<Machine> ms = MachineConfig.Current.Fresh();
+                    ms[0].ProbeOk = false; ms[0].Level = "red"; ms[0].ProbeError = null;
+                    oa.Observe(ms, t0 + 60);
+                    bool alertKept = oa.Since("Atlas") == t0 - 900 && oa.Due(ms, 10, t0 + 60).Count == 0 && !oa.OfflineSince.ContainsKey("Kronos");
+                    double? tot; uh.Daily("Atlas", t0, TimeSpan.Zero, out tot);
+                    bool histKept = tot.HasValue && tot.Value > 0.99 && uh.Rows.ContainsKey("Atlas") && !uh.Rows.ContainsKey("Kronos");
+                    // OfflineAlerts.Parse rejects huge overflowing timestamps and blank sent entries; Message handles empty due, missing since and null ProbeError.
+                    OfflineAlerts badOa = OfflineAlerts.Parse("{\"offline_since\":{\"Atlas\":1e30,\"Iris\":1763800000},\"sent\":[\"   \"],\"seen_at\":1e30}");
+                    bool parseOk = badOa.OfflineSince.Count == 1 && badOa.OfflineSince.ContainsKey("Iris") && badOa.Sent.Count == 0 && badOa.SeenAt == 0;
+                    string[] emptyMsg = OfflineAlerts.Message(new List<Machine>(), oa, t0);
+                    string[] nullErrMsg = OfflineAlerts.Message(new List<Machine> { new Machine { Name = "NewBox", ProbeError = null } }, oa, t0);
+                    bool msgOk = emptyMsg.Length == 2 && emptyMsg[0] == "" && nullErrMsg[1].IndexOf("for 0 min.", StringComparison.Ordinal) >= 0;
+                    // Log.ReadShared reads a file held open for writing with FileShare.ReadWrite.
+                    File.WriteAllText(tmp, "shared-ok", new UTF8Encoding(true));
+                    string readBack = "";
+                    using (new FileStream(tmp, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) readBack = Log.ReadShared(tmp);
+                    return alertKept && histKept && parseOk && msgOk && readBack == "shared-ok";
+                }
+                catch { return false; }
+                finally
+                {
+                    MachineConfig.Current = prevCfg;
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                }
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }

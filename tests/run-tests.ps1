@@ -286,6 +286,14 @@ if (Test-Section 'install') {
     # A failed install names where to look: the rollback prints the log's path before it stops.
     $undo = [regex]::Match($text, '(?s)function Undo-Install.*?\n\}').Value
     Write-Result ($undo -match "widget\.log" -and $undo.IndexOf('widget.log') -lt $undo.IndexOf('throw')) 'a rolled-back install points to widget.log' ''
+    # A build that writes "0 passed, 0 failed" must also fail the gate: at least 1 check must pass.
+    $zeroStub = Join-Path $tmp 'ZeroSelfTest.cmd'
+    Set-Content -LiteralPath $zeroStub -Value "@echo off`r`necho 0 passed, 0 failed>`"%~2`"`r`nexit /b 0" -Encoding ASCII
+    Write-Result ((-not (Invoke-SelfTest $zeroStub $report)) -and (Test-Path -LiteralPath $report)) 'a 0 passed, 0 failed report fails the gate' ''
+    # uninstall.ps1 itself parses and moves out of the widget folder before deleting it.
+    $uErrs = $null; $uText = [IO.File]::ReadAllText((Join-Path $root 'uninstall.ps1'))
+    [void][System.Management.Automation.Language.Parser]::ParseInput($uText, [ref]$null, [ref]$uErrs)
+    Write-Result ($uErrs.Count -eq 0 -and $uText.IndexOf('Set-Location') -gt 0 -and $uText.IndexOf('Set-Location') -lt $uText.IndexOf('Remove-Item -LiteralPath $dir')) 'uninstall.ps1 parses and leaves the widget folder before deleting it' (($uErrs | ForEach-Object { $_.Message }) -join ' | ')
     # The hourly release check is turned on last, after the new version runs, and a failure there never stops it.
     $iOld = $text.IndexOf('Remove-OldExe $exe'); $iRu = $text.IndexOf('Register-ReleaseUpdate -Updater')
     Write-Result ($iOld -gt 0 -and $iRu -gt $iOld -and $text.Substring($iRu) -notmatch 'throw|Undo-Install') 'install.ps1 turns on the release check only after a good install, and never fails on it' "(reported in $iOld, release check $iRu)"
@@ -377,7 +385,7 @@ exit 0
     Write-Result ($iSand -gt 0 -and $iOut -gt $iSand -and $iBuild -gt $iOut -and $iEnd -gt $iRu -and ([regex]::Matches($text, 'Test-AppDataRedirected')).Count -eq 1 -and $text -match 'if \(\$outside -ge 0\) \{ exit \$outside \}' -and $text -match '(?s)if \(\$sandboxed\) \{.*Register-ReleaseUpdate -Updater') 'install.ps1 re-runs itself outside a sandbox before the build, registers the release check there, and installs in the sandbox when that run never starts' "(check $iSand, re-run $iOut, build $iBuild, release check $iRu, exit marker $iEnd)"
     # The uninstaller turns the release check off (its task and folder) before it removes the widget's folder.
     $un = [IO.File]::ReadAllText((Join-Path $root 'uninstall.ps1'))
-    $iUnreg = $un.IndexOf('-Unregister -Widget'); $iTask = $un.IndexOf("'Machines Widget release update'"); $iRm = $un.IndexOf('Remove-Item $dir')
+    $iUnreg = $un.IndexOf('-Unregister -Widget'); $iTask = $un.IndexOf("'Machines Widget release update'"); $iRm = $un.IndexOf('Remove-Item -LiteralPath $dir')
     Write-Result ($iUnreg -gt 0 -and $iTask -gt 0 -and $iRm -gt $iUnreg -and $iRm -gt $iTask) 'uninstall.ps1 removes the release check before the widget folder' "(unregister $iUnreg, task $iTask, remove $iRm)"
     $errs = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($un, [ref]$null, [ref]$errs)
     Write-Result ($errs.Count -eq 0) 'uninstall.ps1 parses' (($errs | ForEach-Object { $_.Message }) -join ' | ')
