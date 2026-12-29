@@ -6710,7 +6710,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             List<string> l = new List<string>();
             if (m.Usage != null && m.Usage.Ok && m.Usage.SessionReset.Length > 0) l.Add("5-hour limit resets " + ResetClock(m.Usage.SessionReset));
-            if (m.Score != null) l.Add("score " + (m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : Scores.NoReading(m.Score)));
+            if (m.Score != null)
+            {
+                string sc = m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : Scores.NoReading(m.Score);
+                if (!m.Score.Value.HasValue && Wide("score " + sc, body) > stop - x) sc = Painter.NoReading;
+                l.Add("score " + sc);
+            }
             foreach (string[] c in Painter.Facts(m, off).Cells) if (c[0] != "5-hour") l.Add(c[0] + " " + c[1]);
             if (m.PoolJobs.Count > 0) l.Add("pool " + Painter.PoolText(m));
             if (m.Headless > 0) l.Add(Painter.N(m.Headless.Value, "claude -p run", "claude -p runs"));
@@ -9696,16 +9701,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Scores.Apply(ms, true, got, tNow.AddMinutes(-2), "", tNow);
                 foreach (Machine m in ms) Rules.Classify(m, tNow);
                 Snapshot sn = new Snapshot { Machines = ms, At = tNow, OlympusOk = true };
-                Bitmap bmp;
+                Bitmap bmp, narrowBmp;
                 DayView dv = DayView.Draw(sn, true, 1f, 2560, 1387, null, null, tNow, out bmp);
-                using (bmp)
+                DayView nv = DayView.Draw(Sample(), true, 1f, 700, 700, null, null, tNow, out narrowBmp);
+                using (bmp) using (narrowBmp)
                 {
                     bool echoLine = dv.Said.Count == 3 && dv.Said[0].Exists(delegate(string t) { return t.IndexOf("score no reading (Not enough data yet)", StringComparison.Ordinal) >= 0; });
                     bool rheaNull = rhea.Score != null && !rhea.Score.Value.HasValue && rhea.Score.Note == "invalid score";
                     bool forgeNull = forge.Score != null && !forge.Score.Value.HasValue && forge.Score.Note == "invalid score";
                     return got != null && echo.Score != null && !echo.Score.Value.HasValue && echo.Score.Note == "Not enough data yet"
                         && Scores.NoReading(new DayScore()) == "no reading" && Scores.NoReading(echo.Score) == "no reading (Not enough data yet)"
-                        && rheaNull && forgeNull && echoLine && dv.Cuts.Count == 0;
+                        && rheaNull && forgeNull && echoLine && dv.Cuts.Count == 0 && nv.Cuts.Count == 0;
                 }
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
