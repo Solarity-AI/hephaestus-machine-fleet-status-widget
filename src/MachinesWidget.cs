@@ -90,6 +90,9 @@ namespace MachinesWidget
         [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageNameW(IntPtr h, int flags, StringBuilder sb, ref int size);
         [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr CreateJobObjectW(IntPtr attr, string name);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool TerminateJobObject(IntPtr job, uint exitCode);
 
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, GW_HWNDPREV = 3;
@@ -236,17 +239,14 @@ namespace MachinesWidget
             foreach (object d in J.Arr(J.Get(input, "done")))
             {
                 double? n = J.Num(d);
-                if (n.HasValue) Set((int)n.Value - 1, "completed");
+                if (n.HasValue && n.Value >= 1 && n.Value <= Status.Count && n.Value == Math.Floor(n.Value)) Set((int)n.Value - 1, "completed");
             }
             double? start = J.Num(J.Get(input, "start"));
-            if (start.HasValue)
+            if (start.HasValue && start.Value >= 1 && start.Value <= Status.Count && start.Value == Math.Floor(start.Value))
             {
                 int s = (int)start.Value - 1;
-                if (s >= 0 && s < Status.Count)
-                {
-                    for (int i = 0; i < Status.Count; i++) if (i != s && Status[i] == "in_progress") Status[i] = "pending";
-                    Status[s] = "in_progress";
-                }
+                for (int i = 0; i < Status.Count; i++) if (i != s && Status[i] == "in_progress") Status[i] = "pending";
+                Status[s] = "in_progress";
             }
             if (J.Bool(J.Get(input, "advance")) == true) Advance();
             Seen = true;
@@ -504,7 +504,7 @@ namespace MachinesWidget
             if (p.Length < 2 || p.Length > 3) return null;
             double sec = 0;
             foreach (string part in p) { int n; if (!int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out n)) return null; sec = sec * 60 + n; }
-            return days * 1440 + sec / 60;
+            return (double)days * 1440 + sec / 60;
         }
 
         // The work lines of a probe's answer: @@WRUN <status line 1>, @@WNEXT <its "Next:" line>, @@WHEAD <elapsed>,
@@ -594,7 +594,7 @@ namespace MachinesWidget
                 }
                 Match x = Line.Match(l);
                 double v;
-                if (!x.Success || !double.TryParse(x.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (!x.Success || !double.TryParse(x.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v) || double.IsInfinity(v) || v < 0 || v > 1000) continue;
                 Regex home = HomeZone;
                 string reset = x.Groups[3].Success ? (home != null ? home.Replace(x.Groups[3].Value.Trim(), "") : x.Groups[3].Value.Trim()) : "";
                 if (x.Groups[1].Value == "session") { u.Session = v; u.SessionReset = reset; } else { u.Week = v; u.WeekReset = reset; }
@@ -633,10 +633,16 @@ namespace MachinesWidget
             return d;
         }
 
+        static double? PctNum(object v)
+        {
+            double? n = J.Num(v);
+            return n.HasValue && !double.IsNaN(n.Value) && !double.IsInfinity(n.Value) && n.Value >= 0 && n.Value <= 1000 ? n : null;
+        }
+
         public static UsageInfo FromDict(object o)
         {
             UsageInfo u = new UsageInfo();
-            u.Session = J.Num(J.Get(o, "session")); u.Week = J.Num(J.Get(o, "week"));
+            u.Session = PctNum(J.Get(o, "session")); u.Week = PctNum(J.Get(o, "week"));
             u.SessionReset = J.Str(J.Get(o, "sessionReset")) ?? ""; u.WeekReset = J.Str(J.Get(o, "weekReset")) ?? "";
             u.NoSession = J.Bool(J.Get(o, "noSession")) ?? false;
             DateTimeOffset? at = J.Unix(J.Num(J.Get(o, "readAt")));
@@ -668,8 +674,8 @@ namespace MachinesWidget
             try { j = J.Parse(json); } catch { return; }
             DateTimeOffset? at = J.Unix(J.Num(J.Get(j, "fetchedAt")));
             object wk = J.Get(j, "weekly"), se = J.Get(j, "session");
-            u.Week = J.Num(J.Get(wk, "used")); u.WeekReset = Reset(J.Num(J.Get(wk, "resetsAt")));
-            u.Session = J.Num(J.Get(se, "used")); u.SessionReset = Reset(J.Num(J.Get(se, "resetsAt")));
+            u.Week = PctNum(J.Get(wk, "used")); u.WeekReset = Reset(J.Num(J.Get(wk, "resetsAt")));
+            u.Session = PctNum(J.Get(se, "used")); u.SessionReset = Reset(J.Num(J.Get(se, "resetsAt")));
             if (!u.Ok) return;
             u.NoSession = se == null; u.Source = "widget";
             if (at.HasValue) u.ReadAt = at.Value.ToLocalTime();
@@ -748,15 +754,17 @@ namespace MachinesWidget
             foreach (object o in J.Arr(J.Get(root, "machines")))
             {
                 FeedMachine m = new FeedMachine(); m.Id = Str(o, "id");
-                if (J.Get(o, "accounts") != null)
+                object accs = J.Get(o, "accounts");
+                if (accs is object[] || accs is System.Collections.ArrayList)
                 {
                     m.Accounts = new List<FeedAccount>();
-                    foreach (object a in J.Arr(J.Get(o, "accounts"))) m.Accounts.Add(new FeedAccount { Name = Known(Str(a, "name")), Ready = J.Bool(J.Get(a, "ready")), Active = J.Bool(J.Get(a, "active")) });
+                    foreach (object a in J.Arr(accs)) m.Accounts.Add(new FeedAccount { Name = Known(Str(a, "name")), Ready = J.Bool(J.Get(a, "ready")), Active = J.Bool(J.Get(a, "active")) });
                 }
-                if (J.Get(o, "jobs") != null)
+                object jobs = J.Get(o, "jobs");
+                if (jobs is object[] || jobs is System.Collections.ArrayList)
                 {
                     m.Jobs = new List<FeedJob>();
-                    foreach (object x in J.Arr(J.Get(o, "jobs")))
+                    foreach (object x in J.Arr(jobs))
                         m.Jobs.Add(new FeedJob { Title = Str(x, "title"), Repo = Str(x, "repo"), Account = Str(x, "account"), Model = Str(x, "model"), Effort = Str(x, "effort"),
                             State = Str(x, "state").ToLowerInvariant(), Note = Str(x, "note"), Start = Time(x, "start"), Eta = Time(x, "eta"), End = Time(x, "end"), Passed = Int(x, "checksPassed"), Total = Int(x, "checksTotal") });
                     m.Jobs.Sort(FeedJob.Compare);
@@ -770,7 +778,7 @@ namespace MachinesWidget
         }
 
         static string Str(object o, string key) { return Regex.Replace(J.Str(J.Get(o, key)) ?? "", "\\s+", " ").Trim(); }
-        static int? Int(object o, string key) { double? v = J.Num(J.Get(o, key)); return v >= 0 && v < 1000000 ? (int?)(int)v.Value : null; }
+        static int? Int(object o, string key) { double? v = J.Num(J.Get(o, key)); return v >= 0 && v < 1000000 && v == Math.Floor(v.Value) ? (int?)(int)v.Value : null; }
         static DateTimeOffset? Time(object o, string key) { return J.Time(Str(o, key)); }
 
         // "" while the feed is at most FreshMinutes old.
@@ -1806,11 +1814,11 @@ namespace MachinesWidget
 
         public static string Ago(double minutes)
         {
-            if (double.IsInfinity(minutes)) return "never";
+            if (double.IsNaN(minutes) || double.IsInfinity(minutes) || minutes >= 1e15) return "never";
             if (minutes < 1) return "just now";
             if (minutes < 60) return ((int)minutes).ToString(CultureInfo.InvariantCulture) + " min ago";
             if (minutes < 48 * 60) return ((int)(minutes / 60)).ToString(CultureInfo.InvariantCulture) + " h ago";
-            return ((int)(minutes / 1440)).ToString(CultureInfo.InvariantCulture) + " d ago";
+            return ((long)(minutes / 1440)).ToString(CultureInfo.InvariantCulture) + " d ago";
         }
 
         // macOS counts its file cache as used memory, so for a Mac the probe's free percentage (kern.memorystatus_level)
@@ -1831,11 +1839,11 @@ namespace MachinesWidget
             if (own == null) return;
             bool fresh = m.Hb && m.LastSeen.HasValue && (now - m.LastSeen.Value).TotalMinutes <= StaleMinutes;
             if (own.Cpu.HasValue && !(fresh && m.Cpu.HasValue)) m.Cpu = own.Cpu;
-            if (own.MemTotal.HasValue && !(fresh && m.MemUsed.HasValue && m.MemTotal.HasValue)) { m.MemUsed = own.MemUsed; m.MemTotal = own.MemTotal; }
+            if (own.MemTotal.HasValue && own.MemTotal.Value > 0 && own.MemUsed.HasValue && !(fresh && m.MemUsed.HasValue && m.MemTotal.HasValue && m.MemTotal.Value > 0)) { m.MemUsed = own.MemUsed; m.MemTotal = own.MemTotal; }
             if (own.Disks.Count > 0 && !(fresh && m.Disks.Count > 0)) m.Disks = own.Disks;
             if ((own.OnAc.HasValue || own.Battery.HasValue) && !(fresh && (m.OnAc.HasValue || m.Battery.HasValue))) { m.OnAc = own.OnAc; m.Battery = own.Battery; }
             if (own.Uptime.HasValue && !(fresh && m.Uptime.HasValue)) m.Uptime = own.Uptime;
-            if (own.MemTotal.HasValue && !m.MacMemFree.HasValue) m.MacMemFree = 100 - own.MemUsed / own.MemTotal * 100;   // MemPercent, a Mac's cut-off answer
+            if (own.MemTotal.HasValue && own.MemTotal.Value > 0 && own.MemUsed.HasValue && !m.MacMemFree.HasValue) m.MacMemFree = 100 - own.MemUsed.Value / own.MemTotal.Value * 100;   // MemPercent, a Mac's cut-off answer
         }
 
         // A machine whose check had not finished when the round ended gets a fresh record (Collect drops the half-filled
@@ -1886,7 +1894,7 @@ namespace MachinesWidget
         // The head-row badge for a heartbeat age in minutes (null: Olympus not reached, so nothing is known).
         public static string HbBadge(double? hbAge)
         {
-            if (!hbAge.HasValue || hbAge.Value <= StaleMinutes) return "";
+            if (!hbAge.HasValue || double.IsNaN(hbAge.Value) || hbAge.Value <= StaleMinutes) return "";
             if (double.IsInfinity(hbAge.Value) || hbAge.Value > OfflineMinutes) return "no heartbeat";
             return "heartbeat " + ((int)hbAge.Value).ToString(CultureInfo.InvariantCulture) + " min old";
         }
@@ -1926,37 +1934,112 @@ namespace MachinesWidget
             // Process.Start takes one lock for the whole process, so one slow start holds up every probe: note it.
             if (started.Elapsed.TotalSeconds > 2)
                 lock (slowStarts) slowStarts.Add(Path.GetFileName(exe) + " " + started.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s");
-            using (p)
+            IntPtr job = TrackTree(p);
+            try
             {
-                // Pipes are read and written on their own threads, never the thread pool: blocking pipe reads there
-                // starve the pool (8 threads on the owner's PC), so later probes start late, fill their pipes and time out.
-                string outText = null, errText = null;
-                Process pp = p;
-                Thread to = Background(delegate { try { outText = talk == null ? pp.StandardOutput.ReadToEnd() : talk(pp.StandardInput.BaseStream, pp.StandardOutput.BaseStream); } catch { } });
-                Thread te = Background(delegate { try { errText = pp.StandardError.ReadToEnd(); } catch { } });
-                Background(delegate
+                using (p)
                 {
-                    try
+                    // Pipes are read and written on their own threads, never the thread pool: blocking pipe reads there
+                    // starve the pool (8 threads on the owner's PC), so later probes start late, fill their pipes and time out.
+                    string outText = null, errText = null;
+                    Process pp = p;
+                    Thread to = Background(delegate { try { outText = talk == null ? pp.StandardOutput.ReadToEnd() : talk(pp.StandardInput.BaseStream, pp.StandardOutput.BaseStream); } catch { } });
+                    Thread te = Background(delegate { try { errText = pp.StandardError.ReadToEnd(); } catch { } });
+                    Background(delegate
                     {
-                        // Raw ASCII bytes, no byte order mark, so sh and PowerShell read the script as written.
-                        if (talk != null) to.Join();   // the input ends with the talk
-                        if (stdin != null) { byte[] b = Encoding.UTF8.GetBytes(stdin); pp.StandardInput.BaseStream.Write(b, 0, b.Length); pp.StandardInput.BaseStream.Flush(); }
-                        pp.StandardInput.Close();
+                        try
+                        {
+                            // Raw ASCII bytes, no byte order mark, so sh and PowerShell read the script as written.
+                            if (talk != null) to.Join();   // the input ends with the talk
+                            if (stdin != null) { byte[] b = Encoding.UTF8.GetBytes(stdin); pp.StandardInput.BaseStream.Write(b, 0, b.Length); pp.StandardInput.BaseStream.Flush(); }
+                            pp.StandardInput.Close();
+                        }
+                        catch { }
+                    });
+                    if (!p.WaitForExit(timeoutMs))
+                    {
+                        r.TimedOut = true;
+                        KillTree(p, job);
+                        try { p.WaitForExit(2000); } catch { }
                     }
-                    catch { }
-                });
-                if (!p.WaitForExit(timeoutMs))
-                {
-                    r.TimedOut = true;
-                    try { p.Kill(); } catch { }
-                    try { p.WaitForExit(2000); } catch { }
+                    // A child process that inherited the pipes can keep them open after the exit: wait 3 s at most.
+                    if (to.Join(3000)) r.Out = outText ?? "";
+                    if (te.Join(1000)) r.Err = errText ?? "";
+                    try { if (!r.TimedOut) r.Exit = p.ExitCode; } catch { }
                 }
-                // A child process that inherited the pipes can keep them open after the exit: wait 3 s at most.
-                if (to.Join(3000)) r.Out = outText ?? "";
-                if (te.Join(1000)) r.Err = errText ?? "";
-                try { if (!r.TimedOut) r.Exit = p.ExitCode; } catch { }
             }
+            finally { ReleaseTree(job); }
             return r;
+        }
+
+        // Attaches a Windows job object to p so every descendant it spawns (even one whose parent exits early) can be
+        // terminated together if p times out. Returns IntPtr.Zero when unsupported or unavailable; KillTree then falls
+        // back to taskkill /T /F (Windows) or recursive child kill (Unix) and p.Kill().
+        internal static IntPtr TrackTree(Process p)
+        {
+            if (p == null || Environment.OSVersion.Platform == PlatformID.Unix) return IntPtr.Zero;
+            IntPtr job = IntPtr.Zero;
+            try
+            {
+                job = Native.CreateJobObjectW(IntPtr.Zero, null);
+                if (job == IntPtr.Zero) return IntPtr.Zero;
+                if (!Native.AssignProcessToJobObject(job, p.Handle)) { Native.CloseHandle(job); return IntPtr.Zero; }
+                return job;
+            }
+            catch { if (job != IntPtr.Zero) try { Native.CloseHandle(job); } catch { } return IntPtr.Zero; }
+        }
+
+        internal static void ReleaseTree(IntPtr job)
+        {
+            if (job != IntPtr.Zero) try { Native.CloseHandle(job); } catch { }
+        }
+
+        // Terminates p and every descendant it spawned. Runs taskkill /T /F first while p's PID is still visible in the
+        // process table (catching any child spawned before job assignment), then TerminateJobObject (catching any
+        // grandchild whose intermediate parent already exited), then p.Kill() as a final fallback.
+        internal static void KillTree(Process p, IntPtr job)
+        {
+            if (p != null)
+            {
+                int pid = 0;
+                try { pid = p.Id; } catch { }
+                if (pid > 0)
+                {
+                    if (Environment.OSVersion.Platform == PlatformID.Unix) KillUnixChildren(pid);
+                    else
+                    {
+                        try
+                        {
+                            string tk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "taskkill.exe");
+                            ProcessStartInfo ki = new ProcessStartInfo(File.Exists(tk) ? tk : "taskkill.exe", "/PID " + pid.ToString(CultureInfo.InvariantCulture) + " /T /F");
+                            ki.UseShellExecute = false; ki.CreateNoWindow = true; ki.WindowStyle = ProcessWindowStyle.Hidden;
+                            ki.RedirectStandardOutput = true; ki.RedirectStandardError = true;
+                            using (Process kp = Process.Start(ki))
+                                if (kp != null)
+                                {
+                                    Process kpp = kp;
+                                    Background(delegate { try { kpp.StandardOutput.ReadToEnd(); } catch { } });
+                                    Background(delegate { try { kpp.StandardError.ReadToEnd(); } catch { } });
+                                    if (!kp.WaitForExit(5000)) try { kp.Kill(); } catch { }
+                                }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            if (job != IntPtr.Zero) try { Native.TerminateJobObject(job, 1); } catch { }
+            if (p != null) try { if (!p.HasExited) p.Kill(); } catch { }
+        }
+
+        static void KillUnixChildren(int pid)
+        {
+            try
+            {
+                ProcessStartInfo ki = new ProcessStartInfo("/bin/sh", "-c \"k(){ for c in $(ps -o pid= --ppid $1 2>/dev/null); do k $c; kill -9 $c 2>/dev/null; done; }; k " + pid.ToString(CultureInfo.InvariantCulture) + "\"");
+                ki.UseShellExecute = false; ki.CreateNoWindow = true;
+                using (Process kp = Process.Start(ki)) if (kp != null && !kp.WaitForExit(3000)) try { kp.Kill(); } catch { }
+            }
+            catch { }
         }
 
         static readonly List<string> slowStarts = new List<string>();
@@ -2376,9 +2459,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             string dir = Path.GetDirectoryName(Path.GetFullPath(path));
             Directory.CreateDirectory(dir);
-            string tmp = path + ".tmp";
-            File.WriteAllText(tmp, text, new UTF8Encoding(false));
-            if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+            string tmp = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+            try
+            {
+                File.WriteAllText(tmp, text, new UTF8Encoding(false));
+                if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                throw;
+            }
         }
 
         // Reads a saved file, waiting out a short lock (a backup or virus scan holding it) with 3 tries 200 ms apart.
@@ -2771,7 +2862,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 });
             };
             tasks.Add(part("Olympus", delegate { try { hb = Olympus(); } catch (Exception e) { hbErr = Short(e); } }));
-            tasks.Add(part("runners", delegate { try { runners = Runners(); } catch { } }));
+            tasks.Add(part("runners", delegate { try { runners = Runners(cfg.RunnerSources); } catch { } }));
             string plan = null;   // the plan feed's text when its file is on this PC
             if (cfg.PlanPath.Length > 0 && cfg.PlanMachine.Length == 0) tasks.Add(part("plan feed", delegate { plan = ReadPlan(cfg.PlanPath); }));
             foreach (Machine m in snap.Machines)
@@ -2829,7 +2920,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         static string Secs(double s) { return s.ToString("0.0", CultureInfo.InvariantCulture); }
 
-        static string Short(Exception e) { string m = e.Message.Replace("\r", " ").Replace("\n", " "); return Text.Cut(m, 140, "..."); }
+        internal static string Short(Exception e) { string m = Prompts.Mask((e.Message ?? "").Replace("\r", " ").Replace("\n", " ")); return Text.Cut(m, 140, "..."); }
 
         // ------------------------------------------------ Olympus heartbeats
         // The address and Bearer header of the Olympus MCP server Claude Code already has (~/.claude.json), as
@@ -2838,14 +2929,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             string path = Path.Combine(Home, ".claude.json");
             FileInfo fi = new FileInfo(path);
-            if (!fi.Exists) { tokenHeader = ""; return; }
+            if (!fi.Exists) { tokenHeader = ""; tokenUrl = ""; OlympusPage = ""; return; }
             string key = fi.LastWriteTimeUtc.Ticks + ":" + fi.Length;
             if (key == tokenKey && tokenHeader.Length > 0) return;
             string text;
             using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (StreamReader r = new StreamReader(fs, Encoding.UTF8)) text = r.ReadToEnd();
             IDictionary<string, object> servers = J.Get(J.Parse(text), "mcpServers") as IDictionary<string, object>;
-            tokenKey = key; tokenHeader = "";
+            tokenKey = key; tokenHeader = ""; tokenUrl = ""; OlympusPage = "";
             if (servers == null) return;
             List<object> order = new List<object>();
             object first; if (servers.TryGetValue("olympus", out first)) order.Add(first);
@@ -2855,11 +2946,26 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 string url = J.Str(J.Get(s, "url")) ?? "";
                 object headers = J.Get(s, "headers");
                 string auth = (J.Str(J.Get(headers, "Authorization")) ?? J.Str(J.Get(headers, "authorization")) ?? "").Trim();
-                if (Regex.IsMatch(auth, "^Bearer\\s+omcp_\\S+$") && Regex.IsMatch(url, "^https://[^/]+/api/mcp$"))
+                if (Regex.IsMatch(auth, "^Bearer\\s+omcp_\\S+$") && Regex.IsMatch(url, "^https://[^\\s/]+/api/mcp$"))
                 {
                     tokenHeader = auth; tokenUrl = url; OlympusPage = url.Substring(0, url.Length - "/api/mcp".Length) + "/#machines"; return;
                 }
             }
+        }
+
+        internal static string UnwrapSse(string type, string text)
+        {
+            if (type == null || type.IndexOf("event-stream", StringComparison.OrdinalIgnoreCase) < 0) return text ?? "";
+            string json = "", last = "";
+            foreach (string l in (text ?? "").Split('\n'))
+            {
+                if (!l.StartsWith("data:", StringComparison.Ordinal)) continue;
+                string d = l.Substring(5).Trim();
+                if (d.Length == 0) continue;
+                last = d;
+                if (d.StartsWith("{", StringComparison.Ordinal)) json = d;
+            }
+            return json.Length > 0 ? json : last;
         }
 
         object Olympus()
@@ -2885,12 +2991,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 using (HttpWebResponse er = we.Response as HttpWebResponse)
                     throw new Exception(er != null ? "HTTP " + (int)er.StatusCode : we.Status.ToString());
             }
-            if (type.IndexOf("event-stream", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                string data = "";
-                foreach (string l in text.Split('\n')) if (l.StartsWith("data:", StringComparison.Ordinal)) data = l.Substring(5).Trim();
-                text = data;
-            }
+            text = UnwrapSse(type, text);
             object result = J.Get(J.Parse(text), "result");
             if (result == null) throw new Exception("no result in the answer");
             if (J.Bool(J.Get(result, "isError")) == true) throw new Exception("the tool answered with an error");
@@ -2928,24 +3029,27 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 object l = J.Get(o, "latest");
                 if (l == null) continue;
                 m.Hb = true;
-                m.Cpu = J.Num(J.Get(l, "cpuPercent")); m.CpuCount = J.Num(J.Get(l, "cpuCount"));
-                m.MemUsed = J.Num(J.Get(l, "memUsedBytes")); m.MemTotal = J.Num(J.Get(l, "memTotalBytes"));
-                m.Uptime = J.Num(J.Get(l, "uptimeSeconds"));
+                double? cpu = J.Num(J.Get(l, "cpuPercent")); m.Cpu = cpu >= 0 && cpu <= 100 ? cpu : null;
+                double? cpus = J.Num(J.Get(l, "cpuCount")); m.CpuCount = cpus > 0 ? cpus : null;
+                double[] mem = Hardware.Part(J.Num(J.Get(l, "memUsedBytes")), J.Num(J.Get(l, "memTotalBytes")));
+                if (mem != null) { m.MemUsed = mem[0]; m.MemTotal = mem[1]; }
+                double? up = J.Num(J.Get(l, "uptimeSeconds")); m.Uptime = up > 0 ? up : null;
                 foreach (object d in J.Arr(J.Get(l, "disks")))
                 {
-                    double? u = J.Num(J.Get(d, "usedBytes")), tt = J.Num(J.Get(d, "totalBytes"));
-                    if (u.HasValue && tt.HasValue && tt.Value > 0) m.Disks.Add(new double[] { u.Value, tt.Value });
+                    double[] dp = Hardware.Part(J.Num(J.Get(d, "usedBytes")), J.Num(J.Get(d, "totalBytes")));
+                    if (dp != null) m.Disks.Add(dp);
                 }
-                m.OnAc = J.Bool(J.At(l, "power", "onAc")); m.Battery = J.Num(J.At(l, "power", "batteryPercent"));
+                m.OnAc = J.Bool(J.At(l, "power", "onAc"));
+                double? bat = J.Num(J.At(l, "power", "batteryPercent")); m.Battery = bat >= 0 && bat <= 100 ? bat : null;
                 object dk = J.Get(l, "docker");
                 m.DockerState = J.Str(J.Get(dk, "state")) ?? "";
-                double? c = J.Num(J.Get(dk, "containersRunning")); m.Containers = c.HasValue ? (int?)(int)c.Value : null;
+                double? c = J.Num(J.Get(dk, "containersRunning")); m.Containers = c >= 0 && c <= int.MaxValue ? (int?)(int)Math.Round(c.Value) : null;
                 foreach (object r in J.Arr(J.Get(dk, "runners"))) { m.DockerRunners++; if (J.Str(J.Get(r, "state")) == "running") m.DockerRunnersUp++; }
             }
         }
 
         // ------------------------------------------------ GitHub runners (gh on this PC; skipped silently on failure)
-        static object[] Runners()
+        static object[] Runners(string[] sources)
         {
             string gh = Gh;
             if (gh == null) return null;
@@ -2955,8 +3059,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             object gate = new object();
             List<Task> calls = new List<Task>();
             // The runner lists config.json names ("runnerSources"); none = the CI line stays unknown.
-            string[] sources = MachineConfig.Current.RunnerSources;
-            if (sources.Length == 0) return null;
+            if (sources == null || sources.Length == 0) return null;
             runnersKeptAt = null;
             if (GitHubPaused(PauseText(), DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
             {
@@ -2971,7 +3074,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     ProcResult r = Proc.Run(gh, "api \"" + a + "\"", null, 20000);
                     if (r.TimedOut || r.Exit != 0) return;
                     object[] list = J.Arr(J.Get(J.Parse(r.Out), "runners"));
-                    lock (gate) { any = true; foreach (object o in list) if (names.Add(J.Str(J.Get(o, "name")) ?? "")) all.Add(o); }
+                    lock (gate)
+                    {
+                        any = true;
+                        foreach (object o in list) { string nm = J.Str(J.Get(o, "name")) ?? ""; if (nm.Length > 0 && names.Add(nm)) all.Add(o); }
+                    }
                 }));
             }
             try { Task.WaitAll(calls.ToArray(), 30000); } catch { }
@@ -3270,7 +3377,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         bool open = false; int n = 0;
                         try { foreach (string l in File.ReadLines(f)) { if (++n > 6) break; if (OpenRun.IsMatch(l)) open = true; } } catch { }
                         if (!open) continue;
-                        ProcResult r = Proc.Run(node, "\"" + js + "\" status " + Path.GetFileNameWithoutExtension(f), null, 15000);
+                        ProcResult r = Proc.Run(node, "\"" + js + "\" status \"" + Path.GetFileNameWithoutExtension(f).Replace("\"", "") + "\"", null, 15000);
                         string first = Proc.FirstLine(r.Out);
                         if (first.Length == 0) continue;
                         // FirstLine shortens to 140 characters; the whole line 1 is needed for the parse.
@@ -3290,7 +3397,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             string c = p["CommandLine"] as string, cd = p["CreationDate"] as string;
                             if (c == null || !HeadlessArg.IsMatch(c) || cd == null) continue;
                             DateTime started = System.Management.ManagementDateTimeConverter.ToDateTime(cd);
-                            sb.Append("@@WHEAD " + ((int)(DateTime.Now - started).TotalSeconds).ToString(CultureInfo.InvariantCulture) + "\n");
+                            long sec = (long)Math.Max(0, (DateTime.Now - started).TotalSeconds);
+                            sb.Append("@@WHEAD " + sec.ToString(CultureInfo.InvariantCulture) + "\n");
                         }
             }
             catch (Exception e) { Log.Write("claude -p scan failed: " + e.Message); }
@@ -3369,6 +3477,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static string[] SafeDirs(string dir) { try { return Directory.GetDirectories(dir); } catch { return new string[0]; } }
         static string[] SafeFiles(string dir, string pattern) { try { return Directory.GetFiles(dir, pattern, SearchOption.TopDirectoryOnly); } catch { return new string[0]; } }
 
+        static double? Finite(double? v) { return v.HasValue && !double.IsNaN(v.Value) && !double.IsInfinity(v.Value) ? v : null; }
+
         // ------------------------------------------------ status.json (no token, no secrets: what the card shows)
         public static void Save(Snapshot s, string path)
         {
@@ -3400,9 +3510,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     if (s.Register != null) { string dk = s.Register.KindOf(m); o["deviceKind"] = dk.Length > 0 ? (object)dk : null; }
                     o["problems"] = m.Problems;
                     o["lastSeenAt"] = m.LastSeen.HasValue ? m.LastSeen.Value.ToString("o") : null;
-                    o["cpuPercent"] = m.Cpu; o["memPercent"] = Rules.MemPercent(m);
-                    List<object> disks = new List<object>(); foreach (double[] d in m.Disks) disks.Add(Math.Round(d[0] / d[1] * 100, 1));
-                    o["diskPercent"] = disks; o["onAc"] = m.OnAc; o["batteryPercent"] = m.Battery;
+                    o["cpuPercent"] = Finite(m.Cpu); o["memPercent"] = Finite(Rules.MemPercent(m));
+                    List<object> disks = new List<object>();
+                    foreach (double[] d in m.Disks)
+                        if (d != null && d.Length >= 2 && d[1] > 0 && !double.IsNaN(d[0]) && !double.IsInfinity(d[0]) && !double.IsNaN(d[1]) && !double.IsInfinity(d[1]))
+                            disks.Add(Math.Round(d[0] / d[1] * 100, 1));
+                    o["diskPercent"] = disks; o["onAc"] = m.OnAc; o["batteryPercent"] = Finite(m.Battery);
                     o["probeOk"] = m.ProbeOk; o["probeError"] = m.ProbeError; o["claudeProcesses"] = m.ClaudeProcs; o["headlessRuns"] = m.Headless;
                     o["runningJobs"] = m.RunningJobs; o["planWarning"] = m.Day == null ? "no plan data" : m.DayWarning;   // null: unknown
                     o["ghSignedIn"] = m.GhExit.HasValue ? (object)(m.GhExit.Value == 0) : null; o["claudeSignedIn"] = m.ClaudeIn;
@@ -4000,11 +4113,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 }
                 using (Pen sep = new Pen(Palette.Sep(dark), 1f))
                 using (SolidBrush tb = new SolidBrush(Palette.Text(dark))) using (SolidBrush mb = new SolidBrush(Palette.Alpha(Palette.Muted(dark), 210)))
+                using (SolidBrush pb = new SolidBrush(Palette.DayInk("yellow", dark)))
                     for (int i = 0; i < ms.Count; i++)
                     {
                         float x = lay.X[i], cell = lay.Cell[i];
                         if (i > 0) g.DrawLine(sep, x, 9.5f * scale, x, h - 9.5f * scale);
-                        if (compact) { float d = CompactDot * scale; Mark(g, ms[i].Level, new RectangleF(lay.DotX[i], (h - d) / 2f, d, d), scale); continue; }
+                        if (compact)
+                        {
+                            float d = CompactDot * scale;
+                            Mark(g, ms[i].Level, new RectangleF(lay.DotX[i], (h - d) / 2f, d, d), scale);
+                            if (HasProblem(ms[i])) g.FillEllipse(pb, ProblemDotRect(lay, i, scale, true));
+                            continue;
+                        }
                         bool off = ms[i].Level == "red";
                         if (lay.Scored)
                         {
@@ -4016,10 +4136,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                                 g.DrawString(none ? "–" : Scores.Text(sc.Value), vf, vb, new RectangleF(x - 2 * scale, (none ? 12.6f : 11.6f) * scale, cell + 4 * scale, 15f * scale), mid);
                         }
                         else g.DrawString(PillName(ms[i], false), vf, off ? mb : tb, new RectangleF(x - 2 * scale, 4f * scale, cell + 4 * scale, 21f * scale), mid);
+                        if (HasProblem(ms[i])) g.FillEllipse(pb, ProblemDotRect(lay, i, scale, false));
                         PillMark(g, ms[i].Level, new RectangleF(lay.DotX[i], PillBarY * scale, cell - 2 * PillBarInset * scale, PillBarH * scale), scale);
                     }
             }
             return b;
+        }
+
+        // Reachable machines with a problem (full disk, full memory, low battery, signed-out tool) get an amber dot on
+        // the pill without changing their state colour; offline machines already show a red dashed bar and dimmed name.
+        internal static bool HasProblem(Machine m) { return m != null && m.Level != "red" && m.Problems != null && m.Problems.Count > 0; }
+
+        // Top-right of the cell, inside the 6 DIP text padding on full pills and above-right of the state dot on compact pills.
+        internal static RectangleF ProblemDotRect(PillLayout lay, int i, float scale, bool compact)
+        {
+            float d = (compact ? 3.8f : 4f) * scale;
+            return compact
+                ? new RectangleF(lay.X[i] + lay.Cell[i] - 4.4f * scale, 5.5f * scale, d, d)
+                : new RectangleF(lay.X[i] + lay.Cell[i] - 1.2f * scale - d, 4.5f * scale, d, d);
         }
 
         // The state bar at HW's 2.6 DIP: working glows, idle is solid, offline is dashed (a hollow outline does not show
@@ -4031,11 +4165,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             for (float x = r.X; x < r.Right - 0.5f; x += dash + gap) Fill(g, c, new RectangleF(x, r.Y, Math.Min(dash, r.Right - x), r.Height), r.Height / 2);
         }
 
-        // What the pill draws from the machines: each level and today's score, so a pill is redrawn when either changes.
+        // What the pill draws from the machines: each level, problem indicator and today's score, so a pill is redrawn when any changes.
         internal static string PillKey(List<Machine> ms)
         {
             StringBuilder sb = new StringBuilder();
-            foreach (Machine m in ms) sb.Append(m.Level[0]).Append(m.Score == null ? "" : m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "-").Append(',');
+            foreach (Machine m in ms) sb.Append(m.Level[0]).Append(HasProblem(m) ? "!" : "").Append(m.Score == null ? "" : m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "-").Append(',');
             return sb.ToString();
         }
 
@@ -4152,7 +4286,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (pct.HasValue && (double.IsNaN(pct.Value) || double.IsInfinity(pct.Value))) pct = null;
             if (!pct.HasValue) return new Meter { Label = label, Value = NoReading };
             // Yellow: a full RAM or disk, a low battery; CPU load is never a problem.
-            bool warn = label == "Battery" ? Math.Round(pct.Value) < Rules.LowBattery : label != "CPU" && pct.Value >= Rules.FullPercent;
+            bool warn = label == "Battery" ? Math.Round(pct.Value) < Rules.LowBattery : label != "CPU" && Math.Round(pct.Value) >= Rules.FullPercent;
             return new Meter { Label = label, Pct = pct, Value = Rules.Pct(pct.Value), Suffix = suffix, Level = warn ? "yellow" : "" };
         }
 
@@ -4163,11 +4297,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             List<Meter> l = new List<Meter> { m.IsAndroid ? Gauge("Battery", m.Battery, "") : Gauge("CPU", m.Cpu, ""), Gauge("RAM", Rules.MemPercent(m), m.MemTotal.HasValue ? " of " + Gb(m.MemTotal.Value) : "") };
             if (m.Disks.Count == 0) l.Add(Gauge("Disk", null, ""));
             else if (m.Disks.Count == 1 || each)
-                for (int i = 0; i < m.Disks.Count; i++) l.Add(Gauge(m.Disks.Count == 1 ? "Disk" : "Disk " + (i + 1).ToString(CultureInfo.InvariantCulture), m.Disks[i][0] / m.Disks[i][1] * 100, " of " + Gb(m.Disks[i][1])));
+                for (int i = 0; i < m.Disks.Count; i++)
+                {
+                    double[] d = m.Disks[i];
+                    bool ok = d != null && d.Length >= 2 && d[1] > 0;
+                    l.Add(Gauge(m.Disks.Count == 1 ? "Disk" : "Disk " + (i + 1).ToString(CultureInfo.InvariantCulture), ok ? (double?)(d[0] / d[1] * 100) : null, ok ? " of " + Gb(d[1]) : ""));
+                }
             else
             {
                 Meter t = Gauge("Disks", MachineFilter.Disk(m), "");
-                if (t.Pct.HasValue) t.Value = string.Join(", ", m.Disks.ConvertAll(d => Rules.Pct(d[0] / d[1] * 100)).ToArray());
+                List<double[]> valid = m.Disks.FindAll(delegate(double[] d) { return d != null && d.Length >= 2 && d[1] > 0; });
+                if (t.Pct.HasValue && valid.Count > 0) t.Value = string.Join(", ", valid.ConvertAll(d => Rules.Pct(d[0] / d[1] * 100)).ToArray());
                 l.Add(t);
             }
             return l;
@@ -5786,6 +5926,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Settings s = new Settings();
             foreach (string l in lines)
             {
+                if (l == null) continue;
                 int eq = l.IndexOf('=');
                 string vk = eq > 0 ? l.Substring(0, eq).Trim() : "", vv = eq > 0 ? l.Substring(eq + 1).Trim() : "";
                 if (vk == "view.search") { s.ViewSearch = Text.Head(vv, 200); continue; }
@@ -5814,7 +5955,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Func<string, long, string> L = delegate(string k, long v) { return k + "=" + v.ToString(CultureInfo.InvariantCulture) + "\r\n"; };
             return L("offset", OffsetFromRight) + L("interval", IntervalSec) + L("compact", Compact ? 1 : 0) + L("all_taskbars", AllTaskbars ? 1 : 0)
                 + L("alerts", Alerts ? 1 : 0) + L("alert_after", AlertAfterMin) + L("snooze_until", SnoozeUntil)
-                + "view.search=" + ViewSearch.Replace("\r", " ").Replace("\n", " ").Trim() + "\r\n" + "view.state=" + ViewState + "\r\n" + "view.os=" + ViewOs + "\r\n" + "view.sort=" + ViewSort + "\r\n";
+                + "view.search=" + (ViewSearch ?? "").Replace("\r", " ").Replace("\n", " ").Trim() + "\r\n" + "view.state=" + ViewState + "\r\n" + "view.os=" + ViewOs + "\r\n" + "view.sort=" + ViewSort + "\r\n";
         }
         public void Save()
         {
@@ -6025,15 +6166,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // "today 21:30", "tomorrow 08:00", "Wed 19:00" (24-hour, like the rest of the card).
         public static string SnoozeEnd(long unix, DateTime nowLocal)
         {
-            DateTime l = FromUnix(unix);
+            DateTimeOffset? at = J.Unix(unix);
+            if (!at.HasValue) return "";
+            DateTime l = UsageInfo.Clock(at.Value);
             string hm = l.ToString("HH:mm", CultureInfo.InvariantCulture);
             if (l.Date == nowLocal.Date) return "today " + hm;
             if (l.Date == nowLocal.Date.AddDays(1)) return "tomorrow " + hm;
             return l.ToString("ddd HH:mm", CultureInfo.InvariantCulture);
         }
 
-        static long ToUnix(DateTime local) { return new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Local)).ToUnixTimeSeconds(); }
-        static DateTime FromUnix(long unix) { return DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime; }
+        internal static long ToUnix(DateTime local)
+        {
+            DateTime u = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+            TimeZoneInfo z = UsageInfo.ClockZone;
+            // A wall-clock time inside a spring-forward DST gap has no instant of its own; step past the gap instead of throwing.
+            while (z.IsInvalidTime(u)) u = u.AddMinutes(30);
+            return new DateTimeOffset(u, z.GetUtcOffset(u)).ToUnixTimeSeconds();
+        }
     }
 
     // Shows a Windows notification by running Windows PowerShell hidden with the AI usage widgets' Show-Toast code:
@@ -6093,8 +6242,13 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 psi.CreateNoWindow = true; psi.UseShellExecute = false; psi.WindowStyle = ProcessWindowStyle.Hidden;
                 using (Process p = Process.Start(psi))
                 {
-                    if (!p.WaitForExit(30000)) { try { p.Kill(); } catch { } return false; }
-                    return p.ExitCode == 0;
+                    IntPtr job = Proc.TrackTree(p);
+                    try
+                    {
+                        if (!p.WaitForExit(30000)) { Proc.KillTree(p, job); try { p.WaitForExit(2000); } catch { } return false; }
+                        return p.ExitCode == 0;
+                    }
+                    finally { Proc.ReleaseTree(job); }
                 }
             }
             catch (Exception e) { Log.Write("alert failed: " + e.Message); return false; }
@@ -6116,7 +6270,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (string.IsNullOrEmpty(xml)) return State.Missing;
             try
             {
-                System.Xml.XmlDocument d = new System.Xml.XmlDocument(); d.LoadXml(xml.Trim().TrimStart('﻿'));
+                System.Xml.XmlDocument d = new System.Xml.XmlDocument(); d.XmlResolver = null;
+                System.Xml.XmlReaderSettings xs = new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null };
+                using (StringReader sr = new StringReader(xml.Trim().TrimStart('\uFEFF')))
+                using (System.Xml.XmlReader xr = System.Xml.XmlReader.Create(sr, xs)) d.Load(xr);
                 System.Xml.XmlNode n = d.SelectSingleNode("/*[local-name()='Task']/*[local-name()='Settings']/*[local-name()='Enabled']");
                 return n != null && n.InnerText.Trim().Equals("false", StringComparison.OrdinalIgnoreCase) ? State.Off : State.On;
             }
@@ -6129,15 +6286,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             exit = -1;
             try
             {
-                ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe"), args);
-                psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
-                using (Process p = Process.Start(psi))
-                {
-                    string o = p.StandardOutput.ReadToEnd();
-                    p.StandardError.ReadToEnd();
-                    if (!p.WaitForExit(10000)) { try { p.Kill(); } catch { } return ""; }
-                    exit = p.ExitCode; return o;
-                }
+                ProcResult r = Proc.Run(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe"), args, null, 10000);
+                if (r.TimedOut || r.Failed) return "";
+                exit = r.Exit; return r.Out;
             }
             catch { return ""; }
         }
@@ -6274,7 +6425,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // No check has reached this machine yet, so its card claims no state.
-        static bool Unseen(Machine m) { return m.Kind == "local" ? m.State.EndsWith("not checked yet", StringComparison.Ordinal) : !m.ProbeOk.HasValue; }
+        static bool Unseen(Machine m) { return m.Kind == "local" ? (m.State ?? "").EndsWith("not checked yet", StringComparison.Ordinal) : !m.ProbeOk.HasValue; }
 
         // ---------------------------------------------------------------- what a drawing leaves behind
         public Rectangle[] Rects = new Rectangle[0];
@@ -6293,7 +6444,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The day plan's table: its width, its job column's, the 5 after it and the gap between them, alike on every card.
         float room, jobW, colGap; readonly float[] colW = new float[5];
         // Alike on every card too: the accounts title's width and, from the right, the gauge slots of a low card's head.
-        float titleW; readonly float[] slotW = new float[8];
+        float titleW; readonly List<float> slotW = new List<float>();
+        float SlotAt(int idx) { return idx >= 0 && idx < slotW.Count ? slotW[idx] : 0; }
+        void SetSlot(int idx, float v) { if (idx < 0) return; while (slotW.Count <= idx) slotW.Add(0); if (v > slotW[idx]) slotW[idx] = v; }
 
         // Grouped card rectangles (issue 232): each group gets a heading band and its own rows of equal cards; on 2-column
         // screens consecutive single-device groups (such as Tablet 1 and Phone 1) sit side by side. The returned array stays
@@ -6461,8 +6614,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             // The slots hold every value; where a head is too narrow for that, "no reading" widens only its own card's.
             for (int pass = 0; pass < 2; pass++)
             {
-                Array.Clear(slotW, 0, slotW.Length);
-                foreach (Machine m in s.Machines) { List<Painter.Meter> l = Meters(m, true); for (int i = 0; i < l.Count; i++) if (pass == 0 || l[i].Pct.HasValue) slotW[Slot(l, i)] = Math.Max(slotW[Slot(l, i)], MeterW(l[i])); }
+                slotW.Clear();
+                foreach (Machine m in s.Machines) { List<Painter.Meter> l = Meters(m, true); for (int i = 0; i < l.Count; i++) if (pass == 0 || l[i].Pct.HasValue) SetSlot(Slot(l, i), MeterW(l[i])); }
                 if (s.Machines.TrueForAll(m => SlotsW(Meters(m, true)) <= HeadRoom(m))) break;
             }
         }
@@ -6470,8 +6623,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The machine's state in words; what a low card's head has left for the gauges beside its name and state.
         static string StateText(Machine m)
         {
-            if (!Unseen(m)) return char.ToUpperInvariant(m.State[0]) + m.State.Substring(1);
-            return "Not checked yet" + (m.State.EndsWith("not checked yet", StringComparison.Ordinal) ? "" : m.State.Substring(m.State.IndexOf(" · ", StringComparison.Ordinal)));
+            string st = m.State ?? "";
+            if (!Unseen(m)) return st.Length == 0 ? "" : char.ToUpperInvariant(st[0]) + st.Substring(1);
+            if (st.EndsWith("not checked yet", StringComparison.Ordinal)) return "Not checked yet";
+            int sep = st.IndexOf(" · ", StringComparison.Ordinal);
+            return "Not checked yet" + (sep >= 0 ? st.Substring(sep) : "");
         }
         static string Word(string state) { int tail = state.IndexOf(" · ", StringComparison.Ordinal); return tail > 0 ? state.Substring(0, tail) : state; }
         float HeadRoom(Machine m) { return room - 83 * u - Wide(m.Name, name) - Wide(StateText(m), bold); }
@@ -6609,7 +6765,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 {
                     string t = AccountText(m, a); float w = Wide(t, body) + 20 * u;
                     if (ax + w > stop && ax > first) { ay += ChipLine * u; ax = first; stop = right; chipLines++; }
-                    AccountChip(a, t, new RectangleF(ax, ay, Math.Min(w, right - ax), ChipH * u));
+                    AccountChip(a, t, new RectangleF(ax, ay, Math.Max(0, Math.Min(w, right - ax)), ChipH * u));
                     ax += w + 8 * u;
                 }
             }
@@ -6699,8 +6855,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         float MeterW(Painter.Meter t) { return Wide(t.Label, body) + 6 * u + Wide(t.Value, t.Pct.HasValue ? bold : body); }
         // A gauge's slot on a low card, from the right; the first is the limit's, empty on a tablet, so the disks stay in 1 column.
         static int Slot(List<Painter.Meter> l, int i) { return l.Count - 1 - i + (l[l.Count - 1].Limit ? 0 : 1); }
-        float SlotsW(List<Painter.Meter> l) { float w = l[l.Count - 1].Limit ? 0 : slotW[0] + SlotGap * u; for (int i = 0; i < l.Count; i++) w += SlotW(l, i) + (i > 0 ? SlotGap * u : 0); return w; }
-        float SlotW(List<Painter.Meter> l, int i) { return Math.Max(slotW[Slot(l, i)], MeterW(l[i])); }
+        float SlotsW(List<Painter.Meter> l) { if (l.Count == 0) return 0; float w = l[l.Count - 1].Limit ? 0 : SlotAt(0) + SlotGap * u; for (int i = 0; i < l.Count; i++) w += SlotW(l, i) + (i > 0 ? SlotGap * u : 0); return w; }
+        float SlotW(List<Painter.Meter> l, int i) { return Math.Max(SlotAt(Slot(l, i)), MeterW(l[i])); }
 
         // The gauges, each a label and value over a thin bar: equal cells across the card, on a card 2 columns wide 2 over
         // each table; tight (a low card's head): slots that end at right, alike on every card, as many as fit.
@@ -6785,7 +6941,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The last 24 hours as 1 bar in 2 parts.
         void Split(int ok, int bad, RectangleF r)
         {
-            if (r.Width < 40 * u) return;
+            if (r.Width < 40 * u || ok < 0 || bad < 0 || ok + bad <= 0) return;
             float gap = ok > 0 && bad > 0 ? 2 * u : 0, a = (r.Width - gap) * ok / (ok + bad);
             if (ok > 0 && bad > 0) a = Math.Max(r.Height, Math.Min(r.Width - gap - r.Height, a));
             if (ok > 0) Painter.Fill(g, Palette.Dot("green"), new RectangleF(r.X, r.Y, a, r.Height), r.Height / 2);
@@ -7014,7 +7170,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // "offline". os: "", "windows", "linux", "macos" or "android". sort: one of SortKeys, or "" for the configured order.
         public static List<Machine> Apply(List<Machine> ms, string search, string state, string os, string sort)
         {
-            string[] words = (search ?? "").Trim().ToLowerInvariant().Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string[] words = (search ?? "").Trim().ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             string level = state == "working" ? "green" : state == "idle" ? "yellow" : state == "offline" ? "red" : "";
             List<Machine> list = new List<Machine>();
             foreach (Machine m in ms)
@@ -7105,7 +7261,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             settings = s;
             sort = s.ViewSort;
             Text = "Machines widget: all machines";
-            Font = new Font("Segoe UI", 9f);
+            Font uiFont = new Font("Segoe UI", 9f);
+            Font = uiFont;
+            Disposed += delegate { uiFont.Dispose(); };
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(1140, 420);
             MinimumSize = new Size(640, 260);
@@ -7349,7 +7507,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             List<string> p = new List<string>();
             foreach (Machine m in shown.Machines)
-                p.Add(m.Name + " " + Rules.Word(m) + (m.Score == null ? "" : ", score " + (m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : Scores.NoReading(m.Score))));
+                p.Add(m.Name + " " + Rules.Word(m) + (Painter.HasProblem(m) ? ", " + Painter.N(m.Problems.Count, "problem", "problems") : "") + (m.Score == null ? "" : ", score " + (m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : Scores.NoReading(m.Score))));
             return "Machines: " + string.Join(", ", p.ToArray());
         }
 
@@ -7388,7 +7546,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         string Notice()
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            return cfg.Alerts && cfg.SnoozeUntil > now ? "Alerts snoozed until " + OfflineAlerts.SnoozeEnd(cfg.SnoozeUntil, DateTime.Now) : "";
+            if (!cfg.Alerts || cfg.SnoozeUntil <= now) return "";
+            string end = OfflineAlerts.SnoozeEnd(cfg.SnoozeUntil, DateTime.Now);
+            return end.Length > 0 ? "Alerts snoozed until " + end : "";
         }
 
         void ShowCard()
@@ -8037,8 +8197,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             public int AlertAfterMin = 10;
             public long SnoozeUntil;
             public DateTime NowLocal = DateTime.Now;
-            public bool Snoozed { get { return SnoozeUntil > new DateTimeOffset(DateTime.SpecifyKind(NowLocal, DateTimeKind.Local)).ToUnixTimeSeconds(); } }
-            public string SnoozeHeader { get { return Snoozed ? "Snoozed until " + OfflineAlerts.SnoozeEnd(SnoozeUntil, NowLocal) : "Snooze alerts"; } }
+            public bool Snoozed { get { return SnoozeUntil > OfflineAlerts.ToUnix(NowLocal); } }
+            public string SnoozeHeader { get { string end = Snoozed ? OfflineAlerts.SnoozeEnd(SnoozeUntil, NowLocal) : ""; return end.Length > 0 ? "Snoozed until " + end : "Snooze alerts"; } }
             public string AlertsHeader { get { return "Alerts: " + (Alerts ? "on (after " + AlertAfterMin.ToString(CultureInfo.InvariantCulture) + " min offline)" : "off"); } }
         }
 
@@ -8075,7 +8235,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             menu.ShowImageMargin = false; menu.ShowCheckMargin = true;
             menu.Renderer = new MenuRenderer(dark);
             menu.BackColor = Palette.Tile(dark); menu.ForeColor = Palette.Text(dark);
-            menu.Font = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+            Font menuFont = new Font("Segoe UI", 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+            menu.Font = menuFont;
+            menu.Disposed += delegate { menuFont.Dispose(); };
             menu.Padding = new Padding(0, (int)Math.Round(4 * scale), 0, (int)Math.Round(4 * scale));
             Padding pad = new Padding((int)Math.Round(6 * scale), (int)Math.Round(5 * scale), (int)Math.Round(14 * scale), (int)Math.Round(5 * scale));
             Func<string, ToolStripMenuItem> Sub = delegate(string text)
@@ -9811,6 +9973,192 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     && failBad == "FAIL " && failCut == "FAIL " && tabFail.ProbeError == "the debug bridge on Atlas refused the request"
                     && tabCase.ProbeError == "not connected to the debug bridge on Atlas"
                     && Probes.UnixHardware.IndexOf("LC_ALL=C", StringComparison.Ordinal) >= 0;
+            });
+            check("pill marks a reachable machine with a problem by a dot without changing pill size or marking offline machines", delegate
+            {
+                DateTimeOffset tNow = Sample().At;
+                Machine ok = new Machine { Name = "Atlas", Code = "AT", Kind = "local", ProbeOk = true, RunningJobs = 1 };
+                Machine bad = new Machine { Name = "Atlas", Code = "AT", Kind = "local", ProbeOk = true, RunningJobs = 1 };
+                bad.Disks.Add(new double[] { 93, 100 });
+                Machine off = new Machine { Name = "Selene", Code = "SE", Kind = "unix", ProbeOk = false, ProbeError = "ssh failed" };
+                Rules.Classify(ok, tNow); Rules.Classify(bad, tNow); Rules.Classify(off, tNow);
+                if (Painter.HasProblem(ok) || !Painter.HasProblem(bad) || Painter.HasProblem(off)) return false;
+                Painter.PillLayout lay = Painter.LayOut(new List<Machine> { bad, off }, 1.25f, false);
+                RectangleF dr = Painter.ProblemDotRect(lay, 0, 1.25f, false);
+                if (dr.X < lay.NameX[0] + lay.NameWidth[0] || dr.Right > lay.X[0] + lay.Cell[0]) return false;
+                List<Machine> lOk = new List<Machine> { ok, off };
+                List<Machine> lBad = new List<Machine> { bad, off };
+                if (Painter.PillKey(lOk) == Painter.PillKey(lBad)) return false;
+                Func<Bitmap, Bitmap, int> diffs = delegate(Bitmap a, Bitmap b)
+                {
+                    if (a.Width != b.Width || a.Height != b.Height) return -1;
+                    int d = 0;
+                    for (int y = 0; y < a.Height; y++) for (int x = 0; x < a.Width; x++) if (a.GetPixel(x, y) != b.GetPixel(x, y)) d++;
+                    return d;
+                };
+                foreach (bool dk in new bool[] { true, false })
+                    foreach (bool cmp in new bool[] { false, true })
+                        using (Bitmap p0 = Painter.Pill(lOk, dk, 1.25f, false, cmp))
+                        using (Bitmap p1 = Painter.Pill(lBad, dk, 1.25f, false, cmp))
+                        {
+                            if (diffs(p0, p1) <= 0 || Palette.PinkSurfacePixels(p1) > 0) return false;
+                        }
+                return true;
+            });
+            check("DayView handles machines with 6+ disks without slot overflow and unseen machines whose State has no separator", delegate
+            {
+                Snapshot snapMany = Sample();
+                snapMany.Machines[0].Disks.Clear();
+                for (int d = 0; d < 7; d++) snapMany.Machines[0].Disks.Add(new double[] { 20 + d * 5, 100 });
+                snapMany.Machines[1].ProbeOk = null;
+                snapMany.Machines[1].State = "offline";
+                bool ok = false;
+                try
+                {
+                    Bitmap bm;
+                    DayView dv = DayView.Draw(snapMany, true, 1f, 1200, 700, null, null, snapMany.At, out bm);
+                    using (bm) ok = bm.Width > 0 && bm.Height > 0 && dv.Rects.Length == snapMany.Machines.Count;
+                }
+                catch { ok = false; }
+                return ok;
+            });
+            check("snooze uses UsageInfo.ClockZone across DST spring-forward, handles invalid gap times and ignores out-of-range timestamps", delegate
+            {
+                DateTime preDst = new DateTime(2026, 3, 8, 1, 30, 0);
+                long u1h = OfflineAlerts.SnoozeUntil("1h", preDst);
+                string end1h = OfflineAlerts.SnoozeEnd(u1h, preDst);
+                // Invalid spring-forward gap time (02:30 on 2026-03-08 in US Central) must not throw.
+                bool gapOk = false;
+                try { long ug = OfflineAlerts.SnoozeUntil("1h", new DateTime(2026, 3, 8, 2, 30, 0)); gapOk = ug > u1h; } catch { }
+                // Out-of-range Unix timestamp must return "" instead of throwing.
+                string oob = ""; bool oobOk = false;
+                try { oob = OfflineAlerts.SnoozeEnd(long.MaxValue, preDst); oobOk = oob == ""; } catch { }
+                // MenuHandlers.Snoozed must use the same ClockZone as SnoozeUntil (1 second before/after).
+                DateTime eve = new DateTime(2026, 11, 22, 21, 30, 0);
+                long uEve = OfflineAlerts.SnoozeUntil("1h", eve);
+                Widget.MenuHandlers mhOn = new Widget.MenuHandlers { NowLocal = eve, SnoozeUntil = uEve - 3599 };
+                Widget.MenuHandlers mhOff = new Widget.MenuHandlers { NowLocal = eve, SnoozeUntil = uEve - 3601 };
+                return end1h == "today 03:30" && gapOk && oobOk && mhOn.Snoozed && !mhOff.Snoozed;
+            });
+            check("timed-out check kills the whole process tree, leaving no child process running", delegate
+            {
+                string pidFile = Path.Combine(Path.GetTempPath(), "mw-tree-pid-" + Guid.NewGuid().ToString("N") + ".txt");
+                int childPid = 0;
+                try
+                {
+                    ProcResult tr;
+                    if (Environment.OSVersion.Platform == PlatformID.Unix)
+                    {
+                        tr = Proc.Run("/bin/sh", "-c \"sleep 60 & echo $! > '" + pidFile + "'; wait\"", null, 800);
+                    }
+                    else
+                    {
+                        string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell\\v1.0\\powershell.exe");
+                        string ping = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "ping.exe");
+                        string pingB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(ping));
+                        string pidB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(pidFile));
+                        string script = "$ping = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + pingB64 + "')); "
+                            + "$out = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + pidB64 + "')); "
+                            + "$psi = New-Object Diagnostics.ProcessStartInfo $ping, '-n 60 127.0.0.1'; "
+                            + "$psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; "
+                            + "$c = [Diagnostics.Process]::Start($psi); "
+                            + "[IO.File]::WriteAllText($out, [string]$c.Id); Start-Sleep -Seconds 60";
+                        string enc = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+                        tr = Proc.Run(ps, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + enc, null, 5000);
+                    }
+                    if (!tr.TimedOut || !File.Exists(pidFile)) return false;
+                    if (!int.TryParse(File.ReadAllText(pidFile, Encoding.UTF8).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out childPid) || childPid <= 0) return false;
+                    Stopwatch sw = Stopwatch.StartNew();
+                    bool alive = true;
+                    while (sw.ElapsedMilliseconds < 2000)
+                    {
+                        try { using (Process cp = Process.GetProcessById(childPid)) { alive = !cp.HasExited; } }
+                        catch { alive = false; }
+                        if (!alive) break;
+                        Thread.Sleep(50);
+                    }
+                    return !alive;
+                }
+                finally
+                {
+                    if (childPid > 0) try { using (Process cp = Process.GetProcessById(childPid)) if (!cp.HasExited) cp.Kill(); } catch { }
+                    try { if (File.Exists(pidFile)) File.Delete(pidFile); } catch { }
+                }
+            });
+            check("89.6% RAM and disk gauges warn yellow like Rules.Classify, impossible heartbeat values stay null, zero-size disks and empty State never crash", delegate
+            {
+                // 89.6% rounds to "90 %" and triggers a problem; the gauge bar must also warn yellow.
+                Machine m89 = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Cpu = 10, MemUsed = 89.6, MemTotal = 100 };
+                m89.Disks.Add(new double[] { 89.6, 100 });
+                List<Painter.Meter> ms89 = Painter.Meters(m89, true);
+                bool warn89 = ms89.Count == 3 && ms89[1].Value == "90 %" && ms89[1].Level == "yellow" && ms89[2].Value == "90 %" && ms89[2].Level == "yellow";
+                // Impossible heartbeat numbers stay null ("no reading") instead of negative, >100% or overflowing containers.
+                List<Machine> hm = TestFleet();
+                Collector.MergeHeartbeats(hm, J.Parse("{\"machines\":[{\"name\":\"Atlas\",\"lastSeenAt\":\"2026-11-22T11:58:00Z\",\"latest\":{\"cpuPercent\":150,\"memUsedBytes\":200,\"memTotalBytes\":100,\"uptimeSeconds\":-5,\"disks\":[{\"usedBytes\":200,\"totalBytes\":100},{\"usedBytes\":-1,\"totalBytes\":100}],\"power\":{\"batteryPercent\":-10},\"docker\":{\"containersRunning\":1e15}}}]}"));
+                Machine at = Named(hm, "Atlas");
+                bool hbClean = !at.Cpu.HasValue && !at.MemTotal.HasValue && !at.Uptime.HasValue && at.Disks.Count == 0 && !at.Battery.HasValue && !at.Containers.HasValue;
+                // Zero-size disk never produces NaN/Infinity in Meters or aborts status.json Save.
+                Machine badDisk = new Machine { Name = "Iris", Code = "IR", Kind = "win", State = "" };
+                badDisk.Disks.Add(new double[] { 10, 0 });
+                List<Painter.Meter> badMeters = Painter.Meters(badDisk, true);
+                bool metersSafe = badMeters.Count == 3 && !badMeters[2].Pct.HasValue;
+                string tmp = Path.Combine(Path.GetTempPath(), "mw-save-test-" + Guid.NewGuid().ToString("N") + ".json");
+                bool savedOk = false, daySafe = false;
+                try
+                {
+                    Snapshot badSnap = new Snapshot { At = DateTimeOffset.UtcNow };
+                    badSnap.Machines.Add(badDisk);
+                    Collector.Save(badSnap, tmp);
+                    savedOk = File.Exists(tmp) && J.Parse(File.ReadAllText(tmp, Encoding.UTF8)) != null;
+                    Bitmap bmp;
+                    DayView dv = DayView.Draw(badSnap, true, 1f, 1200, 800, null, null, badSnap.At, out bmp);
+                    using (bmp) daySafe = dv.Rects.Length == 1;
+                }
+                catch { }
+                finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+                return warn89 && hbClean && metersSafe && savedOk && daySafe;
+            });
+            check("PlanFeed rejects non-array accounts/jobs and fractional counts, StartupTask blocks DTD XML, and WorkInfo.Minutes avoids int overflow", delegate
+            {
+                PlanFeed bad = PlanFeed.Parse("{\"schema\":1,\"generatedAt\":\"2026-11-22T06:00:00-06:00\",\"machines\":[{\"id\":\"atlas\",\"accounts\":\"none\",\"jobs\":{},\"day\":{\"succeeded\":1.7,\"failed\":2}}]}");
+                bool feedOk = bad != null && bad.Machines.Count == 1 && bad.Machines[0].Accounts == null && bad.Machines[0].Jobs == null
+                    && !bad.Machines[0].Succeeded.HasValue && bad.Machines[0].Failed == 2;
+                StartupTask.State dtd = StartupTask.FromXml("<!DOCTYPE t [<!ENTITY x \"a\">]><Task><Settings><Enabled>false</Enabled></Settings></Task>");
+                StartupTask.State off = StartupTask.FromXml("<Task><Settings><Enabled>false</Enabled></Settings></Task>");
+                StartupTask.State on = StartupTask.FromXml("<Task><Settings><Enabled>true</Enabled></Settings></Task>");
+                double? bigDays = WorkInfo.Minutes("2000000-00:00");
+                Plan pl = new Plan();
+                pl.Apply("mcp__ccd_turn__update_plan", J.Parse("{\"items\":[{\"content\":\"a\",\"status\":\"pending\"}],\"done\":[1.5,1e15]}"));
+                return feedOk && dtd == StartupTask.State.Missing && off == StartupTask.State.Off && on == StartupTask.State.On
+                    && bigDays.HasValue && bigDays.Value > 2e9 && pl.Done == 0;
+            });
+            check("rules, usage, settings and search guard NaN, zero totals, negative percentages, null lines and tab searches", delegate
+            {
+                DateTimeOffset tNow = Sample().At;
+                Machine mac = new Machine { Name = "Selene", Kind = "unix", Os = "macOS", Own = new Hardware { MemUsed = 0, MemTotal = 0 } };
+                Rules.PickHardware(mac, tNow);
+                Machine pc = new Machine { Name = "Atlas", Kind = "local", Os = "Windows 11", Hb = true, LastSeen = tNow.AddMinutes(-1), MemUsed = 0, MemTotal = 0, Own = new Hardware { MemUsed = 8, MemTotal = 32 } };
+                Rules.PickHardware(pc, tNow);
+                bool rulesOk = !mac.MacMemFree.HasValue && pc.MemTotal == 32 && pc.MemUsed == 8
+                    && Rules.Ago(double.NaN) == "never" && Rules.Ago(1e16) == "never" && Rules.HbBadge(double.NaN) == "";
+                UsageInfo uBad = UsageInfo.FromDict(J.Parse("{\"session\":-5,\"week\":2500}"));
+                UsageInfo uRead = UsageInfo.Parse("@@UREAD {\"session\":{\"used\":-1},\"weekly\":{\"used\":10000}}\n@@UEND\n", tNow);
+                bool usageOk = !uBad.Ok && !uRead.Ok;
+                Settings sn = Settings.Parse(new string[] { null, "compact=1" }, 1000);
+                sn.ViewSearch = null;
+                bool setOk = sn.Compact && sn.Serialize().IndexOf("view.search=\r\n", StringComparison.Ordinal) >= 0;
+                List<Machine> found = MachineFilter.Apply(new List<Machine> { pc, mac }, "atlas\twindows", "", "", "");
+                return rulesOk && usageOk && setOk && found.Count == 1 && found[0].Name == "Atlas";
+            });
+            check("collector SSE unwrap keeps JSON past trailing keepalives and error messages mask tokens", delegate
+            {
+                string sse = "event: message\ndata: {\"result\":{\"ok\":true}}\n\ndata: [DONE]\n";
+                string sseEmpty = "data: {\"result\":{\"ok\":true}}\ndata: \n";
+                string secret = "omcp_" + "sample_secret_123456";
+                string masked = Collector.Short(new Exception("auth failed for Bearer " + secret + " and " + secret));
+                return Collector.UnwrapSse("text/event-stream; charset=utf-8", sse) == "{\"result\":{\"ok\":true}}"
+                    && Collector.UnwrapSse("text/event-stream", sseEmpty) == "{\"result\":{\"ok\":true}}"
+                    && masked.IndexOf(secret, StringComparison.Ordinal) < 0 && masked.IndexOf("[hidden]", StringComparison.Ordinal) >= 0;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }

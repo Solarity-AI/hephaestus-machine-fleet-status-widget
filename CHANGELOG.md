@@ -3,6 +3,16 @@
 ## Unreleased
 
 - While this PC's GitHub reads pause (`~/.local/state/gh-calls/reserve.json` says fewer than 1,000 calls are left before the reset), the widget asks GitHub for no runner list. It keeps the last one and shows its time, such as `4/4 runners online at 21:40`.
+- CI now runs `tools/privacy-check.sh` with the `MW_PRIVATE_WORDS` secret on every pull request (including documentation changes), and `tools/privacy-check.sh` safely normalizes trailing newlines or empty `|` separators in the secret word list.
+- Olympus event-stream replies now ignore trailing keepalive lines, probe/Olympus error strings mask any token shape, removing the Olympus token clears its cached link, and closing the right-click menu or Show all machines window releases its font handle.
+- The release zip's README no longer adds `?raw=true` to non-image HTML `href` links, and a timed-out sandboxed installer re-run now stops its hanging process or scheduled task before returning.
+- Cached Claude usage rejects negative or out-of-range numbers, a zero-size memory reading no longer turns a Mac's memory rule invalid or blocks a fallback check, Show all machines search splits tabs and newlines as word breaks, and atomic file saves use unique temporary files.
+- Start with Windows XML parsing now prohibits DTDs, the plan feed rejects non-array `accounts`/`jobs` and fractional counts instead of turning them into bogus numbers, and large `ps` day counts or out-of-range plan step indices no longer overflow.
+- RAM and disk gauges at 89.6% (which round to "90 %" and show a full warning) now also turn yellow to match the warning, impossible heartbeat numbers stay "no reading", and zero-size disks or null local machine states no longer crash Show more details or drop `status.json`.
+- When a check (`ssh`, `claude`, `gh`, `docker`, an offline notification, or the startup scheduled-task command) times out, the widget now terminates its entire process tree instead of only the top-level child so no orphaned background processes remain running.
+- Offline alert snooze times now follow the widget's clock zone across daylight saving changes, avoid crashing on spring-forward gap times, and ignore out-of-range timestamps.
+- A reachable machine with a problem (such as a disk or memory at 90 % or more, low battery, or a signed-out tool) now shows an amber dot on the pill (and on the compact pill) without changing its state colour.
+- Show more details no longer crashes on machines with 6 or more disks or on unseen machines whose state text has no `·` separator.
 - A tablet check cut off mid-line on a power reading no longer marks the tablet online, malformed debug-bridge `FAIL` responses report as refused instead of silent, and Unix hardware checks run in the `C` locale so non-English decimal commas never drop CPU or uptime readings.
 - SSH checks and tablet debug-bridge tunnels now send a keepalive every 5 seconds (`ServerAliveInterval=5`, `ServerAliveCountMax=2`), so a half-open link fails in 10 seconds instead of stalling the 45-second refresh round.
 

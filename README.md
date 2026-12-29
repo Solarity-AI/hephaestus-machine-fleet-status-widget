@@ -49,8 +49,7 @@ mark. Offline has a dashed mark and a dimmed name.
 | red | offline | ssh fails, the check did not answer within the 45 s round, a [tablet](#a-tablet)'s debug bridge does not reach it, or it has not been checked yet |
 
 The `local` machine is this PC, so it is never red. Show more details draws a machine no check has reached yet in grey.
-Problems (gh or Claude Code signed out, a heartbeat more than 6 min old, a disk or memory at 90 % or more, battery under
-30 % off AC) are listed in the card but do not change the colour. Busy GitHub Actions runners are shown in the card and
+Problems (gh or Claude Code signed out, a disk or memory at 90 % or more, battery under 30 % off AC) are listed in the card and marked by an amber dot on the pill without changing the state colour (a heartbeat more than 6 min old shows its own badge in the card). Busy GitHub Actions runners are shown in the card and
 do not count as working. On a Mac the memory rule uses macOS's own free-memory level (`kern.memorystatus_level`),
 because the heartbeat counts the file cache as used memory.
 

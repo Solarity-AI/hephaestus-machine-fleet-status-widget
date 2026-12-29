@@ -360,13 +360,15 @@ exit 0
         finally { $held.Dispose() }
         $code = @($shown | Where-Object { $_ -is [int] })[-1]
         Write-Result ($code -eq 1 -and ($shown -join ' ') -match 'did not finish within 2 s') 'a re-run that never finishes gives up with exit code 1 and the log''s path' "(code $code, shown '$($shown -join ' / ')')"
+        Start-Sleep -Milliseconds 300
+        $leftover = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'hangs-install\.ps1' })
+        Write-Result ($leftover.Count -eq 0) 'a timed-out sandbox re-run stops its hanging process before returning' "($($leftover.Count) left)"
+        foreach ($p in $leftover) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
         # A run that never starts (here: no installer at that path, so no log) returns -1: install.ps1 then installs in
         # the sandbox as before, so the re-run never turns a working install into a failed one.
         $shown = & { Invoke-OutsideSandbox -Installer (Join-Path $ruDir 'missing-install.ps1') -Log $log -NoTask -StartSec 2 -TimeoutSec 60 -PollMs 200 } 6>&1
         $code = @($shown | Where-Object { $_ -is [int] })[-1]
         Write-Result ($code -eq -1 -and ($shown -join ' ') -match 'did not start within 2 s') 'a re-run that never starts returns -1 (install in the sandbox instead)' "(code $code, shown '$($shown -join ' / ')')"
-        Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
-            Where-Object { $_.CommandLine -match 'hangs-install\.ps1' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     } finally { $env:PSModulePath = $savedModulePath }
     # install.ps1 re-runs itself before it builds anything, only outside a -TaskLog run (no loop), and always turns
     # the release check on in the run that does the install (no sandbox skip left).
@@ -420,6 +422,24 @@ if (Test-Section 'package') {
         $noPersist = [regex]::Matches($wfYml, '(?m)^\s*persist-credentials:\s*false\s*$').Count
         Write-Result ($checkouts -ge 1 -and $noPersist -ge $checkouts) "$($wf.Name) (pull requests) checks out without keeping the job token" "($checkouts checkouts, $noPersist with persist-credentials: false)"
     }
+    $ciYml = [IO.File]::ReadAllText((Join-Path $root '.github\workflows\ci.yml'))
+    Write-Result ($ciYml -match 'tools/privacy-check\.sh' -and $ciYml -match 'MW_PRIVATE_WORDS:\s*\$\{\{\s*secrets\.MW_PRIVATE_WORDS\s*\}\}') 'ci.yml runs tools/privacy-check.sh with the MW_PRIVATE_WORDS secret' ''
+    $shExe = @((Get-Command sh -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }), (Join-Path $env:ProgramFiles 'Git\bin\sh.exe'), (Join-Path $env:ProgramFiles 'Git\usr\bin\sh.exe')) |
+        Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    if ($shExe) {
+        $prevWords = $env:MW_PRIVATE_WORDS
+        try {
+            $env:MW_PRIVATE_WORDS = $null
+            $pClean = (& $shExe (Join-Path $root 'tools\privacy-check.sh') 2>&1 | Out-String); $rcClean = $LASTEXITCODE
+            Write-Result ($rcClean -eq 0 -and $pClean -match 'privacy-check: clean') 'tools/privacy-check.sh passes cleanly without MW_PRIVATE_WORDS' "(exit $rcClean)"
+            $env:MW_PRIVATE_WORDS = 'Atlas'
+            $pHit = (& $shExe (Join-Path $root 'tools\privacy-check.sh') 2>&1 | Out-String); $rcHit = $LASTEXITCODE
+            Write-Result ($rcHit -ne 0 -and $pHit -match 'private names found' -and $pHit -notmatch 'Atlas') 'tools/privacy-check.sh catches a private word without echoing it' "(exit $rcHit)"
+            $env:MW_PRIVATE_WORDS = ('zzzz_non' + 'existent_token_xyz' + "`n|")
+            $pNorm = (& $shExe (Join-Path $root 'tools\privacy-check.sh') 2>&1 | Out-String); $rcNorm = $LASTEXITCODE
+            Write-Result ($rcNorm -eq 0 -and $pNorm -match 'privacy-check: clean') 'tools/privacy-check.sh ignores trailing newlines and empty | branches in MW_PRIVATE_WORDS' "(exit $rcNorm)"
+        } finally { $env:MW_PRIVATE_WORDS = $prevWords }
+    } else { Write-Result $false 'sh.exe available to test tools/privacy-check.sh' '' }
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $dist = Join-Path $out 'dist'
     $log = Join-Path $out 'package.txt'
@@ -446,6 +466,10 @@ if (Test-Section 'package') {
         $notesPath = Join-Path $dist 'release-notes.md'
         $notes = $(if (Test-Path -LiteralPath $notesPath) { [IO.File]::ReadAllText($notesPath) } else { '' })
         Write-Result ($notes -match 'Get-FileHash' -and $notes -notmatch '(?m)^## ') 'release-notes.md holds 1 version and the checksum step' ''
+        $pkgFn = [regex]::Match([IO.File]::ReadAllText((Join-Path $root 'tools\package.ps1')), '(?ms)^function ConvertTo-ZipReadme.*?^\}').Value
+        . ([scriptblock]::Create($pkgFn))
+        $zipHtml = ConvertTo-ZipReadme '<a href="docs/what-is-proven.md"><img src="docs/a.png"></a>' '1.11.0'
+        Write-Result ($zipHtml -eq '<a href="https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/what-is-proven.md"><img src="https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/a.png?raw=true"></a>') 'ConvertTo-ZipReadme adds ?raw=true to HTML src/images only, never doc href links' "(got '$zipHtml')"
         # The real updater, on the unzipped release as the hourly run sees it: -Register (as install.ps1 runs it)
         # records the widget's version, which must be Program.Version (the release tag), and -Unregister removes it.
         # No Task Scheduler change and no network: SOLARITY_WIDGET_UPDATE_NO_TASK and a scratch home.
@@ -476,8 +500,8 @@ if (Test-Section 'ux') {
     # Every clock time on screen goes through UsageInfo.Clock (UsageInfo.ClockZone), which the test modes fix to US
     # Central: a ToLocalTime() formatted for display would make the expected output depend on the machine's zone.
     $srcText = [IO.File]::ReadAllText((Join-Path $root 'src\MachinesWidget.cs'))
-    $localShown = @([regex]::Matches($srcText, 'ToLocalTime\(\)\s*\.\s*(DateTime|ToString|Hour)'))
-    Write-Result ($localShown.Count -eq 0) 'clock times on screen use UsageInfo.Clock, never ToLocalTime()' "($($localShown.Count) found)"
+    $localShown = @([regex]::Matches($srcText, 'ToLocalTime\(\)\s*\.\s*(DateTime|ToString|Hour)|\.LocalDateTime\b|DateTimeKind\.Local\b'))
+    Write-Result ($localShown.Count -eq 0) 'clock times on screen use UsageInfo.Clock, never ToLocalTime() or OS-local kind' "($($localShown.Count) found)"
 }
 
 if (Test-Section 'agents') {

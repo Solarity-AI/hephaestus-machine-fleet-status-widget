@@ -50,7 +50,11 @@ function ConvertTo-ZipReadme([string]$Text, [string]$Version) {
     # The zip has no docs\ folder: point the README's relative links and images at this release on GitHub.
     $repo = 'Solarity-AI/hephaestus-machine-fleet-status-widget'
     $isLocal = { param($u) $u -and $u -notmatch '^(?:[a-z][a-z0-9+.-]*:|#|/)' }
-    $Text = [regex]::Replace($Text, '(src|href)="([^"]+)"', { param($m) if (& $isLocal $m.Groups[2].Value) { '{0}="https://github.com/{1}/blob/v{2}/{3}?raw=true"' -f $m.Groups[1].Value, $repo, $Version, $m.Groups[2].Value } else { $m.Value } })
+    $Text = [regex]::Replace($Text, '(src|href)="([^"]+)"', { param($m)
+        $u = $m.Groups[2].Value
+        if (-not (& $isLocal $u)) { return $m.Value }
+        $suffix = $(if ($m.Groups[1].Value -eq 'src' -or $u -match '\.(png|jpe?g|gif|svg|webp)$') { '?raw=true' } else { '' })
+        return '{0}="https://github.com/{1}/blob/v{2}/{3}{4}"' -f $m.Groups[1].Value, $repo, $Version, $u, $suffix })
     $Text = [regex]::Replace($Text, '\]\(([^)\s]+)\)', { param($m)
         $u = $m.Groups[1].Value
         if (-not (& $isLocal $u)) { return $m.Value }

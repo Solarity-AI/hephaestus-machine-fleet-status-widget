@@ -1,13 +1,9 @@
 name: CI
-# Pull requests and manual runs only (org rules: no push, no schedule). Runs the repo's verify command, which builds
-# the widget with Windows' own C# compiler and runs the offline test modes on the synthetic fixtures.
-# Never add the live modes (--render, --render-focus, --render-details): they ssh to real machines.
+# Pull requests and manual runs only (org rules: no push, no schedule). Runs the privacy check on every pull request
+# (with the secret private-word list when set) and runs the repo's Windows verify command whenever more than Markdown,
+# docs/ or LICENSE changed. Never add the live modes (--render, --render-focus, --render-details): they ssh to real machines.
 on:
   pull_request:
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - "LICENSE"
   workflow_dispatch:
 
 permissions:
@@ -18,10 +14,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  privacy:
+    # GitHub-hosted on purpose: this repo is public, so a pull request can carry an outside contributor's code, and it
+    # must never run on an owner machine (security audit A-01). Runs on every PR (including docs and Markdown).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Privacy check
+        run: sh tools/privacy-check.sh
+        env:
+          MW_PRIVATE_WORDS: ${{ secrets.MW_PRIVATE_WORDS }}
+
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      windows: ${{ steps.f.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: f
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "windows=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD") || { echo "windows=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          if echo "$files" | grep -vE '(\.md$|^docs/|^LICENSE$)' | grep -q .; then
+            echo "windows=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "windows=false" >> "$GITHUB_OUTPUT"
+          fi
+
   windows:
     # GitHub-hosted on purpose: this repo is public, so a pull request can carry an outside contributor's code, and it
     # must never run on an owner machine (security audit A-01). Hosted minutes are free for public repos. Only
     # release.yml (pushes to main and tags) uses the repo's self-hosted runner. tests/run-tests.ps1 checks both.
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
