@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Unknown command-line flags now exit with an error instead of starting the widget in sample mode, `--save-score-token` with a custom test file no longer writes to the live `widget.log`, toast notifications only emit `http`/`https` launch URLs, startup task XML rejects non-`<Task>` documents, starter config/session marker files are written atomically, and release zip README rewriting strips `./` and keeps `?raw=true` before `#fragment` anchors.
 - The hang guard now uses a monotonic clock so system time jumps cannot falsely restart the widget, score token saves are written atomically, `widget.log` collapses embedded newlines, health classification and usage/prompt helpers ignore null or non-finite values, and Unix/Windows compute-pool checks strip carriage returns and isolate locked files.
 - `install.ps1` now terminates the widget's full process tree when stopping an existing instance and automatically rolls back to the previous version if registering or starting the scheduled task fails after swapping the executable.
 - Renaming a machine in `config.json` now redraws the pill immediately even when state and score stay the same, machine names containing `&` display literally in the right-click menu instead of becoming mnemonics, Show more details scales to its own monitor's DPI, and widget shutdown disposes its timers and process handles cleanly.

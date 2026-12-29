@@ -482,6 +482,9 @@ if (Test-Section 'package') {
         . ([scriptblock]::Create($pkgFn))
         $zipHtml = ConvertTo-ZipReadme '<a href="docs/what-is-proven.md"><img src="docs/a.png"></a>' '1.11.0'
         Write-Result ($zipHtml -eq '<a href="https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/what-is-proven.md"><img src="https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/a.png?raw=true"></a>') 'ConvertTo-ZipReadme adds ?raw=true to HTML src/images only, never doc href links' "(got '$zipHtml')"
+        $zipFrag = ConvertTo-ZipReadme '[Guide](./docs/PRODUCT.md#top) ![](docs/shot.png#gh-dark-mode-only) <img src="./docs/b.png#gh-light-mode-only">' '1.11.0'
+        $wantFrag = '[Guide](https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/PRODUCT.md#top) ![](https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/shot.png?raw=true#gh-dark-mode-only) <img src="https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/b.png?raw=true#gh-light-mode-only">'
+        Write-Result ($zipFrag -eq $wantFrag) 'ConvertTo-ZipReadme strips ./ and puts ?raw=true before #fragments on images' "(got '$zipFrag')"
         # The real updater, on the unzipped release as the hourly run sees it: -Register (as install.ps1 runs it)
         # records the widget's version, which must be Program.Version (the release tag), and -Unregister removes it.
         # No Task Scheduler change and no network: SOLARITY_WIDGET_UPDATE_NO_TASK and a scratch home.
