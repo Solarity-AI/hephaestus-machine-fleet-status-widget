@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Tablet debug-bridge timeouts no longer race with socket disposal or send mismatched UTF-8 packet lengths, late-probe checks track each machine individually instead of by short code, empty runner prefixes no longer match every runner, and clicking Show more details or Show all machines restores a minimized window.
+- A transiently locked local plan feed file now keeps the last good plan instead of wiping it to "No plan data", live-renaming a machine in `config.json` keeps its cached Claude usage and sign-in state without waiting for a new check, local `.claude.json` reads tolerate concurrent writes, and card/extended-view text helpers guard out-of-range indices and nulls.
 - Authenticated Olympus requests no longer follow HTTP redirects, layered window drawing and dialog icons clean up their Windows GDI/icon handles safely, invalid machines-register responses are logged, and `J.StringAt`, `ApplyTablet` and `status.json` saving guard null or malformed entries.
 - A remote check that exits 0 without its end marker now reports `"the probe's answer was cut off"` instead of `"exit code 0"`, a transiently locked compute-pool lane file no longer skips remaining local pool files, `.claude.json` account names decode JSON escapes cleanly, and probe/extras parsers guard nulls and negative pace values.
 - Looking up helper tools in `PATH` now skips empty entries instead of probing the working folder, saving `history.json` prunes old rows in place without dropping concurrent updates or accepting negative/fractional timestamps, `Hardware.Part` rejects infinite values, and `Text.Cut` respects short limits.
