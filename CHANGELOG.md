@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A heartbeat, plan feed or score time written without a zone counts as UTC, so a heartbeat that stopped no longer looks fresh for hours; of a machine listed under its old and new name, the newest heartbeat now always wins.
+
 ## 1.11.0 (2026-12-28)
 
 - Every computer in the list shows its CPU, memory, disk and power, also one that sends no heartbeat: the widget reads them itself over ssh, and an account without administrator rights is enough. A fresh heartbeat still comes first.

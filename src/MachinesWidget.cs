@@ -143,6 +143,14 @@ namespace MachinesWidget
             try { return Convert.ToDouble(o, CultureInfo.InvariantCulture); } catch { return null; }
         }
         public static bool? Bool(object o) { return o is bool ? (bool?)(bool)o : null; }
+        // Every ISO time read from JSON (heartbeats, the plan feed, scores) goes through here: one without a zone is
+        // UTC, as machine data is; read as this PC's zone it moved by the PC's offset, so a dead heartbeat looked
+        // fresh for hours. null when the text is no time.
+        public static DateTimeOffset? Time(string s)
+        {
+            DateTimeOffset t;
+            return DateTimeOffset.TryParse(s ?? "", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out t) ? (DateTimeOffset?)t : null;
+        }
         public static object[] Arr(object o)
         {
             object[] a = o as object[]; if (a != null) return a;
@@ -749,11 +757,7 @@ namespace MachinesWidget
 
         static string Str(object o, string key) { return Regex.Replace(J.Str(J.Get(o, key)) ?? "", "\\s+", " ").Trim(); }
         static int? Int(object o, string key) { double? v = J.Num(J.Get(o, key)); return v >= 0 && v < 1000000 ? (int?)(int)v.Value : null; }
-        static DateTimeOffset? Time(object o, string key)
-        {
-            DateTimeOffset t;
-            return DateTimeOffset.TryParse(Str(o, key), CultureInfo.InvariantCulture, DateTimeStyles.None, out t) ? (DateTimeOffset?)t : null;
-        }
+        static DateTimeOffset? Time(object o, string key) { return J.Time(Str(o, key)); }
 
         // "" while the feed is at most FreshMinutes old.
         public string Warning(DateTimeOffset now)
@@ -987,8 +991,7 @@ namespace MachinesWidget
                 double? v = J.Num(J.Get(o, "score"));
                 if (v.HasValue && !double.IsNaN(v.Value)) s.Value = (int)Math.Round(Math.Max(0, Math.Min(100, v.Value)), MidpointRounding.AwayFromZero);
                 if (!s.Value.HasValue) s.Note = "no score yet today";
-                DateTimeOffset t;
-                if (DateTimeOffset.TryParse(J.Str(J.Get(o, "computedAt")) ?? "", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)) s.ComputedAt = t;
+                s.ComputedAt = J.Time(J.Str(J.Get(o, "computedAt")));
                 double measured = 0;
                 foreach (object p in J.Arr(J.Get(o, "parts")))
                 {
@@ -2625,14 +2628,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Machine m = ms.Find(delegate(Machine x) { return x.Is(name); });
                 if (m == null || m.IsAndroid) continue;
                 object had;
-                if (pick.TryGetValue(m, out had) && string.CompareOrdinal(J.Str(J.Get(had, "lastSeenAt")) ?? "", J.Str(J.Get(o, "lastSeenAt")) ?? "") >= 0) continue;
+                // By the instant, not the text: "13:00+03:00" is older than "11:58Z" though it sorts after it.
+                if (pick.TryGetValue(m, out had) && (J.Time(J.Str(J.Get(had, "lastSeenAt"))) ?? DateTimeOffset.MinValue) >= (J.Time(J.Str(J.Get(o, "lastSeenAt"))) ?? DateTimeOffset.MinValue)) continue;
                 pick[m] = o;
             }
             foreach (KeyValuePair<Machine, object> kv0 in pick)
             {
                 Machine m = kv0.Key; object o = kv0.Value;
-                DateTimeOffset t;
-                if (DateTimeOffset.TryParse(J.Str(J.Get(o, "lastSeenAt")) ?? "", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)) m.LastSeen = t;
+                DateTimeOffset? seen = J.Time(J.Str(J.Get(o, "lastSeenAt")));
+                if (seen.HasValue) m.LastSeen = seen;
                 object l = J.Get(o, "latest");
                 if (l == null) continue;
                 m.Hb = true;
@@ -8690,6 +8694,19 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 return s.Machines.Count == 4 && s.Machines[0].Level == "green" && s.Machines[1].Level == "yellow" && s.Machines[2].Level == "red" && s.Machines[3].Level == "red";
             });
             check("this PC is never offline", delegate { Machine m = Machine.All()[0]; Rules.Classify(m, now); return m.Level != "red"; });
+            check("heartbeat times: one without a zone is UTC, and of 2 names the newest instant wins, not the text that sorts last", delegate
+            {
+                // Atlas (once Kronos) under both names: Atlas 11:58 UTC, Kronos 13:00+03:00 = 10:00 UTC, older though its text sorts later.
+                List<Machine> hm = TestFleet();
+                Collector.MergeHeartbeats(hm, J.Parse("{\"machines\":[{\"name\":\"Atlas\",\"lastSeenAt\":\"2026-11-22T11:58:00Z\",\"latest\":{\"cpuPercent\":12}},"
+                    + "{\"name\":\"Kronos\",\"lastSeenAt\":\"2026-11-22T13:00:00+03:00\",\"latest\":{\"cpuPercent\":99}},"
+                    + "{\"name\":\"Iris\",\"lastSeenAt\":\"2026-11-22T11:48:00\",\"latest\":{\"cpuPercent\":5}}]}"));
+                Machine atlas = Named(hm, "Atlas"), iris = Named(hm, "Iris");
+                DateTimeOffset? zoneless = J.Time("2026-11-22T11:48:00");
+                return atlas.Cpu == 12 && atlas.LastSeen == new DateTimeOffset(2026, 11, 22, 11, 58, 0, TimeSpan.Zero)
+                    && iris.LastSeen.HasValue && iris.LastSeen.Value.UtcDateTime == new DateTime(2026, 11, 22, 11, 48, 0) && iris.LastSeen.Value.Offset == TimeSpan.Zero
+                    && zoneless.HasValue && zoneless.Value.Offset == TimeSpan.Zero && J.Time("not a time") == null && J.Time(null) == null;
+            });
             check("settings: defaults and a round trip", delegate
             {
                 Settings d = Settings.Parse(new string[0]);
