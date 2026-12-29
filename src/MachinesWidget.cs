@@ -974,6 +974,11 @@ namespace MachinesWidget
         // 80 and up green, 50 to 79 amber, under 50 red; no score is muted ("–").
         public static string Level(int? v) { return !v.HasValue ? "muted" : v.Value >= 80 ? "green" : v.Value >= 50 ? "yellow" : "red"; }
         public static string Text(int? v) { return v.HasValue ? v.Value.ToString(CultureInfo.InvariantCulture) : "–"; }
+        public static string NoReading(DayScore s)
+        {
+            string why = s != null && !string.IsNullOrEmpty(s.Note) ? " (" + s.Note + ")" : "";
+            return Painter.NoReading + why;
+        }
 
         public static readonly string[] DetailLabels = { "Value", "Method", "Sample", "Period", "Confidence", "Proof" };
         const int DetailMax = 400;   // the longest text the dashboard may send, in characters
@@ -1003,8 +1008,10 @@ namespace MachinesWidget
                 if (id.Length == 0) continue;
                 DayScore s = new DayScore();
                 double? v = J.Num(J.Get(o, "score"));
-                if (v.HasValue && !double.IsNaN(v.Value)) s.Value = (int)Math.Round(Math.Max(0, Math.Min(100, v.Value)), MidpointRounding.AwayFromZero);
-                if (!s.Value.HasValue) s.Note = "no score yet today";
+                if (v.HasValue && !double.IsNaN(v.Value) && !double.IsInfinity(v.Value) && v.Value >= 0 && v.Value <= 100)
+                    s.Value = (int)Math.Round(v.Value, MidpointRounding.AwayFromZero);
+                string reason = Proc.FirstLine(J.Str(J.Get(o, "reason")) ?? "");
+                if (!s.Value.HasValue) s.Note = reason.Length > 0 ? reason : (v.HasValue ? "invalid score" : "no score yet today");
                 s.ComputedAt = J.Time(J.Str(J.Get(o, "computedAt")));
                 double measured = 0;
                 foreach (object p in J.Arr(J.Get(o, "parts")))
@@ -1046,11 +1053,12 @@ namespace MachinesWidget
             return d;
         }
 
-        // The score for one machine: its dashboard id is its pool seat (config.json "seat"), else its name or a former one.
+        // The score for one machine: its dashboard id is its pool seat (config.json "seat"), its id, else its name or a former one.
         public static DayScore Find(Dictionary<string, DayScore> got, Machine m)
         {
             DayScore s;
             if (m.Seat.Length > 0 && got.TryGetValue(m.Seat, out s)) return s;
+            if (m.Id.Length > 0 && got.TryGetValue(m.Id, out s)) return s;
             foreach (KeyValuePair<string, DayScore> kv in got) if (m.Is(kv.Key)) return kv.Value;
             return null;
         }
@@ -6702,7 +6710,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             List<string> l = new List<string>();
             if (m.Usage != null && m.Usage.Ok && m.Usage.SessionReset.Length > 0) l.Add("5-hour limit resets " + ResetClock(m.Usage.SessionReset));
-            if (m.Score != null && m.Score.Value.HasValue) l.Add("score " + m.Score.Value.Value);
+            if (m.Score != null)
+            {
+                string sc = m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : Scores.NoReading(m.Score);
+                if (!m.Score.Value.HasValue && Wide("score " + sc, body) > stop - x) sc = Painter.NoReading;
+                l.Add("score " + sc);
+            }
             foreach (string[] c in Painter.Facts(m, off).Cells) if (c[0] != "5-hour") l.Add(c[0] + " " + c[1]);
             if (m.PoolJobs.Count > 0) l.Add("pool " + Painter.PoolText(m));
             if (m.Headless > 0) l.Add(Painter.N(m.Headless.Value, "claude -p run", "claude -p runs"));
@@ -7291,7 +7304,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             List<string> p = new List<string>();
             foreach (Machine m in shown.Machines)
-                p.Add(m.Name + " " + Rules.Word(m) + (m.Score == null ? "" : ", score " + (m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "not available")));
+                p.Add(m.Name + " " + Rules.Word(m) + (m.Score == null ? "" : ", score " + (m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : Scores.NoReading(m.Score))));
             return "Machines: " + string.Join(", ", p.ToArray());
         }
 
@@ -9671,6 +9684,35 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     }
                 }
                 return true;
+            });
+            check("missing score keeps dashboard reason, matches by id, never clamps invalid score to 0/100 and shows no reading with reason in Show more details", delegate
+            {
+                string body = "{\"machines\":["
+                    + "{\"id\":\"echo-id\",\"label\":\"Tablet 1\",\"score\":null,\"reason\":\"Not enough data yet\",\"parts\":[]},"
+                    + "{\"id\":\"rhea\",\"label\":\"Rhea\",\"score\":-5,\"parts\":[]},"
+                    + "{\"id\":\"forge\",\"label\":\"Forge\",\"score\":150,\"parts\":[]}"
+                    + "]}";
+                Dictionary<string, DayScore> got = Scores.Parse(body);
+                Machine echo = new Machine { Name = "Echo", Code = "EC", Id = "echo-id", Kind = "android", Via = "Atlas", Os = "Android 16", ProbeOk = true };
+                Machine rhea = new Machine { Name = "Rhea", Code = "RH", Kind = "win", Os = "Windows 11 Pro", ProbeOk = true };
+                Machine forge = new Machine { Name = "Forge", Code = "FG", Kind = "unix", Os = "Ubuntu 22.04", ProbeOk = true };
+                List<Machine> ms = new List<Machine> { echo, rhea, forge };
+                DateTimeOffset tNow = Sample().At;
+                Scores.Apply(ms, true, got, tNow.AddMinutes(-2), "", tNow);
+                foreach (Machine m in ms) Rules.Classify(m, tNow);
+                Snapshot sn = new Snapshot { Machines = ms, At = tNow, OlympusOk = true };
+                Bitmap bmp, narrowBmp;
+                DayView dv = DayView.Draw(sn, true, 1f, 2560, 1387, null, null, tNow, out bmp);
+                DayView nv = DayView.Draw(Sample(), true, 1f, 700, 700, null, null, tNow, out narrowBmp);
+                using (bmp) using (narrowBmp)
+                {
+                    bool echoLine = dv.Said.Count == 3 && dv.Said[0].Exists(delegate(string t) { return t.IndexOf("score no reading (Not enough data yet)", StringComparison.Ordinal) >= 0; });
+                    bool rheaNull = rhea.Score != null && !rhea.Score.Value.HasValue && rhea.Score.Note == "invalid score";
+                    bool forgeNull = forge.Score != null && !forge.Score.Value.HasValue && forge.Score.Note == "invalid score";
+                    return got != null && echo.Score != null && !echo.Score.Value.HasValue && echo.Score.Note == "Not enough data yet"
+                        && Scores.NoReading(new DayScore()) == "no reading" && Scores.NoReading(echo.Score) == "no reading (Not enough data yet)"
+                        && rheaNull && forgeNull && echoLine && dv.Cuts.Count == 0 && nv.Cuts.Count == 0;
+                }
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
