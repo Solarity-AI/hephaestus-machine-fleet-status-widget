@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- SSH checks and tablet debug-bridge tunnels now send a keepalive every 5 seconds (`ServerAliveInterval=5`, `ServerAliveCountMax=2`), so a half-open link fails in 10 seconds instead of stalling the 45-second refresh round.
+
 ## 1.12.0 (2026-12-28)
 
 - A machine with no score today now shows `no reading` with the dashboard's reason in Show more details and screen-reader text, matches dashboard scores by machine `id` as well as seat or name, and rejects out-of-range score numbers instead of clamping them to 0 or 100.
