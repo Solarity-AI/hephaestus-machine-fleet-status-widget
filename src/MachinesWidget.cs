@@ -882,7 +882,7 @@ namespace MachinesWidget
             return string.Equals(MachineConfig.Canonical(name), Name, StringComparison.OrdinalIgnoreCase);
         }
 
-        public bool IsMac { get { return Os.StartsWith("macOS", StringComparison.Ordinal); } }
+        public bool IsMac { get { return Os.StartsWith("macOS", StringComparison.OrdinalIgnoreCase); } }
         // A tablet, read through another machine's debug bridge: no heartbeat, Claude Code, Docker, CI runner or terminal.
         public bool IsAndroid { get { return Kind == "android"; } }
     }
@@ -6009,13 +6009,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // As many of the parts as fit, joined by " · "; count: with how many are left out ("+2 more").
         string Fit(List<string> parts, float room, bool count)
         {
-            for (int n = parts.Count; n > 0; n--)
+            List<string> clean = parts.FindAll(delegate(string p) { return !string.IsNullOrEmpty(p); });
+            for (int n = clean.Count; n > 0; n--)
             {
-                string t = string.Join(" · ", parts.GetRange(0, n).ToArray()) + (count && n < parts.Count ? " · +" + (parts.Count - n) + " more" : "");
-                if (Wide(t, body) <= room) { dropped += parts.Count - n; return t; }
+                string t = string.Join(" · ", clean.GetRange(0, n).ToArray()) + (count && n < clean.Count ? " · +" + (clean.Count - n) + " more" : "");
+                if (Wide(t, body) <= room) { dropped += clean.Count - n; return t; }
             }
-            dropped += parts.Count;
-            return count && parts.Count > 0 ? parts[0] : "";
+            dropped += clean.Count;
+            return count && clean.Count > 0 ? clean[0] : "";
         }
 
         // A text in lines at most width wide, broken at spaces; the last of max lines keeps the rest, which Say cuts.
@@ -6081,7 +6082,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (tight) Gauges(m, hx, right, y, off, true);
             else
             {
-                List<string> what = new List<string>(); what.Add(m.Os); if (m.Kind == "local") what.Add("this PC");
+                List<string> what = new List<string>(); if (m.Os.Length > 0) what.Add(m.Os); if (m.Kind == "local") what.Add("this PC");
                 what.Add(Painter.PowerAndUptime(m));
                 string sub = Fit(what, right - hx, false);
                 if (sub.Length > 0) SayRight(sub, body, muted, hx, right, y, HeadH * u);
@@ -6500,7 +6501,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             if (m.IsMac) return "macOS";
             if (m.IsAndroid) return "Android";
-            if (m.Os.IndexOf("Windows", StringComparison.OrdinalIgnoreCase) >= 0 || m.Kind == "win") return "Windows";
+            if (m.Os.IndexOf("Windows", StringComparison.OrdinalIgnoreCase) >= 0 || m.Kind == "win" || m.Kind == "local") return "Windows";
             return "Linux";
         }
 
@@ -8756,6 +8757,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 List<Machine> f = MachineFilter.Apply(s.Machines, "macos", "", "", "");
                 List<Machine> o = MachineFilter.Apply(s.Machines, "", "offline", "", "name");
                 return f.Count == 1 && f[0].Name == "Selene" && o.Count == 2 && o[0].Name == "Nyx" && o[1].Name == "Selene";
+            });
+            check("omitted os: starter local PC is Windows (not Linux), MacOS matches macOS, and DayView draws no leading separator", delegate
+            {
+                Snapshot c = new Snapshot(); c.At = now; c.OlympusOk = true;
+                c.Machines = MachineConfig.FromText(MachineConfig.Starter("DEMO-PC"), null).Fresh();
+                Machine mac = new Machine { Name = "Mini", Kind = "unix", Os = "MacOS 15", ProbeOk = true };
+                c.Machines.Add(mac);
+                foreach (Machine m in c.Machines) Rules.Classify(m, now);
+                bool osOk = MachineFilter.OsFamily(c.Machines[0]) == "Windows" && MachineFilter.Apply(c.Machines, "", "", "windows", "").Count == 1
+                    && MachineFilter.Apply(c.Machines, "", "", "linux", "").Count == 0 && MachineFilter.OsFamily(mac) == "macOS" && mac.IsMac;
+                Bitmap bmp; DayView v = DayView.Draw(c, true, 1f, 1200, 800, null, null, now, out bmp);
+                using (bmp)
+                {
+                    bool noStray = v.Said.Count == 2;
+                    foreach (List<string> card in v.Said) foreach (string t in card) if (t.StartsWith(" · ", StringComparison.Ordinal) || t.EndsWith(" · ", StringComparison.Ordinal) || t.IndexOf(" ·  · ", StringComparison.Ordinal) >= 0) noStray = false;
+                    return osOk && noStray;
+                }
             });
             check("a machine from config.json draws in the card", delegate
             {
