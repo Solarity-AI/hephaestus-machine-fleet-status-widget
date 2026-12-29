@@ -239,17 +239,14 @@ namespace MachinesWidget
             foreach (object d in J.Arr(J.Get(input, "done")))
             {
                 double? n = J.Num(d);
-                if (n.HasValue) Set((int)n.Value - 1, "completed");
+                if (n.HasValue && n.Value >= 1 && n.Value <= Status.Count && n.Value == Math.Floor(n.Value)) Set((int)n.Value - 1, "completed");
             }
             double? start = J.Num(J.Get(input, "start"));
-            if (start.HasValue)
+            if (start.HasValue && start.Value >= 1 && start.Value <= Status.Count && start.Value == Math.Floor(start.Value))
             {
                 int s = (int)start.Value - 1;
-                if (s >= 0 && s < Status.Count)
-                {
-                    for (int i = 0; i < Status.Count; i++) if (i != s && Status[i] == "in_progress") Status[i] = "pending";
-                    Status[s] = "in_progress";
-                }
+                for (int i = 0; i < Status.Count; i++) if (i != s && Status[i] == "in_progress") Status[i] = "pending";
+                Status[s] = "in_progress";
             }
             if (J.Bool(J.Get(input, "advance")) == true) Advance();
             Seen = true;
@@ -507,7 +504,7 @@ namespace MachinesWidget
             if (p.Length < 2 || p.Length > 3) return null;
             double sec = 0;
             foreach (string part in p) { int n; if (!int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out n)) return null; sec = sec * 60 + n; }
-            return days * 1440 + sec / 60;
+            return (double)days * 1440 + sec / 60;
         }
 
         // The work lines of a probe's answer: @@WRUN <status line 1>, @@WNEXT <its "Next:" line>, @@WHEAD <elapsed>,
@@ -751,15 +748,17 @@ namespace MachinesWidget
             foreach (object o in J.Arr(J.Get(root, "machines")))
             {
                 FeedMachine m = new FeedMachine(); m.Id = Str(o, "id");
-                if (J.Get(o, "accounts") != null)
+                object accs = J.Get(o, "accounts");
+                if (accs is object[] || accs is System.Collections.ArrayList)
                 {
                     m.Accounts = new List<FeedAccount>();
-                    foreach (object a in J.Arr(J.Get(o, "accounts"))) m.Accounts.Add(new FeedAccount { Name = Known(Str(a, "name")), Ready = J.Bool(J.Get(a, "ready")), Active = J.Bool(J.Get(a, "active")) });
+                    foreach (object a in J.Arr(accs)) m.Accounts.Add(new FeedAccount { Name = Known(Str(a, "name")), Ready = J.Bool(J.Get(a, "ready")), Active = J.Bool(J.Get(a, "active")) });
                 }
-                if (J.Get(o, "jobs") != null)
+                object jobs = J.Get(o, "jobs");
+                if (jobs is object[] || jobs is System.Collections.ArrayList)
                 {
                     m.Jobs = new List<FeedJob>();
-                    foreach (object x in J.Arr(J.Get(o, "jobs")))
+                    foreach (object x in J.Arr(jobs))
                         m.Jobs.Add(new FeedJob { Title = Str(x, "title"), Repo = Str(x, "repo"), Account = Str(x, "account"), Model = Str(x, "model"), Effort = Str(x, "effort"),
                             State = Str(x, "state").ToLowerInvariant(), Note = Str(x, "note"), Start = Time(x, "start"), Eta = Time(x, "eta"), End = Time(x, "end"), Passed = Int(x, "checksPassed"), Total = Int(x, "checksTotal") });
                     m.Jobs.Sort(FeedJob.Compare);
@@ -773,7 +772,7 @@ namespace MachinesWidget
         }
 
         static string Str(object o, string key) { return Regex.Replace(J.Str(J.Get(o, key)) ?? "", "\\s+", " ").Trim(); }
-        static int? Int(object o, string key) { double? v = J.Num(J.Get(o, key)); return v >= 0 && v < 1000000 ? (int?)(int)v.Value : null; }
+        static int? Int(object o, string key) { double? v = J.Num(J.Get(o, key)); return v >= 0 && v < 1000000 && v == Math.Floor(v.Value) ? (int?)(int)v.Value : null; }
         static DateTimeOffset? Time(object o, string key) { return J.Time(Str(o, key)); }
 
         // "" while the feed is at most FreshMinutes old.
@@ -6205,7 +6204,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (string.IsNullOrEmpty(xml)) return State.Missing;
             try
             {
-                System.Xml.XmlDocument d = new System.Xml.XmlDocument(); d.LoadXml(xml.Trim().TrimStart('﻿'));
+                System.Xml.XmlDocument d = new System.Xml.XmlDocument(); d.XmlResolver = null;
+                System.Xml.XmlReaderSettings xs = new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null };
+                using (StringReader sr = new StringReader(xml.Trim().TrimStart('\uFEFF')))
+                using (System.Xml.XmlReader xr = System.Xml.XmlReader.Create(sr, xs)) d.Load(xr);
                 System.Xml.XmlNode n = d.SelectSingleNode("/*[local-name()='Task']/*[local-name()='Settings']/*[local-name()='Enabled']");
                 return n != null && n.InnerText.Trim().Equals("false", StringComparison.OrdinalIgnoreCase) ? State.Off : State.On;
             }
@@ -10024,6 +10026,20 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 catch { }
                 finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
                 return warn89 && hbClean && metersSafe && savedOk && daySafe;
+            });
+            check("PlanFeed rejects non-array accounts/jobs and fractional counts, StartupTask blocks DTD XML, and WorkInfo.Minutes avoids int overflow", delegate
+            {
+                PlanFeed bad = PlanFeed.Parse("{\"schema\":1,\"generatedAt\":\"2026-11-22T06:00:00-06:00\",\"machines\":[{\"id\":\"atlas\",\"accounts\":\"none\",\"jobs\":{},\"day\":{\"succeeded\":1.7,\"failed\":2}}]}");
+                bool feedOk = bad != null && bad.Machines.Count == 1 && bad.Machines[0].Accounts == null && bad.Machines[0].Jobs == null
+                    && !bad.Machines[0].Succeeded.HasValue && bad.Machines[0].Failed == 2;
+                StartupTask.State dtd = StartupTask.FromXml("<!DOCTYPE t [<!ENTITY x \"a\">]><Task><Settings><Enabled>false</Enabled></Settings></Task>");
+                StartupTask.State off = StartupTask.FromXml("<Task><Settings><Enabled>false</Enabled></Settings></Task>");
+                StartupTask.State on = StartupTask.FromXml("<Task><Settings><Enabled>true</Enabled></Settings></Task>");
+                double? bigDays = WorkInfo.Minutes("2000000-00:00");
+                Plan pl = new Plan();
+                pl.Apply("mcp__ccd_turn__update_plan", J.Parse("{\"items\":[{\"content\":\"a\",\"status\":\"pending\"}],\"done\":[1.5,1e15]}"));
+                return feedOk && dtd == StartupTask.State.Missing && off == StartupTask.State.Off && on == StartupTask.State.On
+                    && bigDays.HasValue && bigDays.Value > 2e9 && pl.Done == 0;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
