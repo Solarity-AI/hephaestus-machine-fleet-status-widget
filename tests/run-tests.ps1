@@ -422,6 +422,24 @@ if (Test-Section 'package') {
         $noPersist = [regex]::Matches($wfYml, '(?m)^\s*persist-credentials:\s*false\s*$').Count
         Write-Result ($checkouts -ge 1 -and $noPersist -ge $checkouts) "$($wf.Name) (pull requests) checks out without keeping the job token" "($checkouts checkouts, $noPersist with persist-credentials: false)"
     }
+    $ciYml = [IO.File]::ReadAllText((Join-Path $root '.github\workflows\ci.yml'))
+    Write-Result ($ciYml -match 'tools/privacy-check\.sh' -and $ciYml -match 'MW_PRIVATE_WORDS:\s*\$\{\{\s*secrets\.MW_PRIVATE_WORDS\s*\}\}') 'ci.yml runs tools/privacy-check.sh with the MW_PRIVATE_WORDS secret' ''
+    $shExe = @((Get-Command sh -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }), (Join-Path $env:ProgramFiles 'Git\bin\sh.exe'), (Join-Path $env:ProgramFiles 'Git\usr\bin\sh.exe')) |
+        Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    if ($shExe) {
+        $prevWords = $env:MW_PRIVATE_WORDS
+        try {
+            $env:MW_PRIVATE_WORDS = $null
+            $pClean = (& $shExe (Join-Path $root 'tools\privacy-check.sh') 2>&1 | Out-String); $rcClean = $LASTEXITCODE
+            Write-Result ($rcClean -eq 0 -and $pClean -match 'privacy-check: clean') 'tools/privacy-check.sh passes cleanly without MW_PRIVATE_WORDS' "(exit $rcClean)"
+            $env:MW_PRIVATE_WORDS = 'Atlas'
+            $pHit = (& $shExe (Join-Path $root 'tools\privacy-check.sh') 2>&1 | Out-String); $rcHit = $LASTEXITCODE
+            Write-Result ($rcHit -ne 0 -and $pHit -match 'private names found' -and $pHit -notmatch 'Atlas') 'tools/privacy-check.sh catches a private word without echoing it' "(exit $rcHit)"
+            $env:MW_PRIVATE_WORDS = ('zzzz_non' + 'existent_token_xyz' + "`n|")
+            $pNorm = (& $shExe (Join-Path $root 'tools\privacy-check.sh') 2>&1 | Out-String); $rcNorm = $LASTEXITCODE
+            Write-Result ($rcNorm -eq 0 -and $pNorm -match 'privacy-check: clean') 'tools/privacy-check.sh ignores trailing newlines and empty | branches in MW_PRIVATE_WORDS' "(exit $rcNorm)"
+        } finally { $env:MW_PRIVATE_WORDS = $prevWords }
+    } else { Write-Result $false 'sh.exe available to test tools/privacy-check.sh' '' }
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $dist = Join-Path $out 'dist'
     $log = Join-Path $out 'package.txt'

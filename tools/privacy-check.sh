@@ -7,8 +7,9 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 fail=0
-if [ -n "${MW_PRIVATE_WORDS:-}" ]; then
-  hits=$(git ls-files -z | xargs -0 grep -I -n -i -E "$MW_PRIVATE_WORDS" -- 2>/dev/null | grep -v '^tools/privacy-check.sh:')
+words=$(printf '%s' "${MW_PRIVATE_WORDS:-}" | tr '\r\n' '||' | sed 's/||*/|/g; s/^|//; s/|$//')
+if [ -n "$words" ]; then
+  hits=$(git ls-files -z | xargs -0 grep -I -n -i -E "$words" -- 2>/dev/null | grep -v '^tools/privacy-check.sh:')
   if [ -n "$hits" ]; then echo "$hits" | cut -d: -f1,2 | head -20; echo "privacy-check: private names found (file:line above)"; fail=1; fi
 else
   echo "privacy-check: MW_PRIVATE_WORDS not set, private-name scan skipped"
