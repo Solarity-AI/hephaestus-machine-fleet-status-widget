@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- While this PC's GitHub reads pause (`~/.local/state/gh-calls/reserve.json` says fewer than 1,000 calls are left before the reset), the widget asks GitHub for no runner list. It keeps the last one and shows its time, such as `4/4 runners online at 21:40`.
 - A tablet check cut off mid-line on a power reading no longer marks the tablet online, malformed debug-bridge `FAIL` responses report as refused instead of silent, and Unix hardware checks run in the `C` locale so non-English decimal commas never drop CPU or uptime readings.
 - SSH checks and tablet debug-bridge tunnels now send a keepalive every 5 seconds (`ServerAliveInterval=5`, `ServerAliveCountMax=2`), so a half-open link fails in 10 seconds instead of stalling the 45-second refresh round.
 

@@ -73,7 +73,8 @@ in its state colour (an offline tile's stale numbers are dimmed):
 - each running job of the plan feed: title, repo, ETA ("late" once it has passed), account, model and thinking mode, and
   its passed checks with a progress bar ("3 of 5 checks")
 - gh signed in or out, Docker containers and runners (from the ssh probe's `docker ps` when Olympus has no Docker
-  line), GitHub runners online and busy
+  line), GitHub runners online and busy. While `~/.local/state/gh-calls/reserve.json` says that fewer than 1,000 GitHub
+  calls are left before the reset, the last runner list stays, with its time ("4/4 up · 1 busy at 21:40")
 - compute pool: the job it runs (repo#issue or idle), its pace against the target and its seat
 - a stale or missing heartbeat as 1 small badge in the head
 
