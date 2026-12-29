@@ -1122,11 +1122,12 @@ namespace MachinesWidget
                 return 0;
             }
             if (t.Length < 16 || Regex.IsMatch(t, "\\s")) { Console.WriteLine("❌ that does not look like a token (one word, 16 or more characters); nothing saved"); return 1; }
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            Directory.CreateDirectory(TokenDir(path));
             File.WriteAllBytes(path, Protect(t));
             Console.WriteLine("✅ score token saved for this Windows user; the widget reads the scores within 5 min");
             return 0;
         }
+        internal static string TokenDir(string path) { return Path.GetDirectoryName(Path.GetFullPath(path)); }
 
         // One read of the dashboard (no redirects: a sign-in page is a failure, not an answer).
         public static Dictionary<string, DayScore> Fetch(string token)
@@ -1146,9 +1147,11 @@ namespace MachinesWidget
             }
             catch (WebException we)
             {
-                HttpWebResponse er = we.Response as HttpWebResponse;
-                if (er == null) throw new Exception(we.Status.ToString());
-                status = (int)er.StatusCode; text = "";
+                using (HttpWebResponse er = we.Response as HttpWebResponse)
+                {
+                    if (er == null) throw new Exception(we.Status.ToString());
+                    status = (int)er.StatusCode; text = "";
+                }
             }
             return Read(status, text);
         }
@@ -2282,6 +2285,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         bool usageLoaded;
         static string UsageCache { get { return Path.Combine(Log.Dir, "usage.json"); } }
 
+        // Parses usage.json; when a renamed machine appears under both its old and current name, the newest reading wins.
+        internal static Dictionary<string, UsageInfo> ParseUsageCache(string text)
+        {
+            Dictionary<string, UsageInfo> r = new Dictionary<string, UsageInfo>();
+            Dictionary<string, object> d = J.Parse(text ?? "") as Dictionary<string, object>;
+            if (d == null) return r;
+            foreach (KeyValuePair<string, object> kv in d)
+            {
+                UsageInfo u = UsageInfo.FromDict(kv.Value);
+                if (!u.Ok) continue;
+                string key = MachineConfig.Canonical(kv.Key);
+                UsageInfo had;
+                if (r.TryGetValue(key, out had) && (had.ReadAt ?? DateTimeOffset.MinValue) >= (u.ReadAt ?? DateTimeOffset.MinValue)) continue;
+                r[key] = u;
+            }
+            return r;
+        }
+
         // The last numbers from the previous run, shown until the first new read lands.
         void LoadUsage()
         {
@@ -2289,10 +2310,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             try
             {
                 if (!File.Exists(UsageCache)) return;
-                object j = J.Parse(Log.ReadShared(UsageCache));
-                Dictionary<string, object> d = j as Dictionary<string, object>;
-                if (d == null) return;
-                lock (usage) foreach (KeyValuePair<string, object> kv in d) { UsageInfo u = UsageInfo.FromDict(kv.Value); if (u.Ok) usage[MachineConfig.Canonical(kv.Key)] = u; }
+                Dictionary<string, UsageInfo> got = ParseUsageCache(Log.ReadShared(UsageCache));
+                lock (usage) foreach (KeyValuePair<string, UsageInfo> kv in got) usage[kv.Key] = kv.Value;
             }
             catch (Exception e) { Log.Write("usage cache not read: " + Short(e)); }
         }
@@ -2637,8 +2656,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             }
             catch (WebException we)
             {
-                HttpWebResponse er = we.Response as HttpWebResponse;
-                throw new Exception(er != null ? "HTTP " + (int)er.StatusCode : we.Status.ToString());
+                using (HttpWebResponse er = we.Response as HttpWebResponse)
+                    throw new Exception(er != null ? "HTTP " + (int)er.StatusCode : we.Status.ToString());
             }
             if (type.IndexOf("event-stream", StringComparison.OrdinalIgnoreCase) >= 0)
             {
@@ -5584,7 +5603,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             OfflineAlerts a = new OfflineAlerts();
             object o = J.Parse(text ?? "");
             IDictionary<string, object> since = J.Get(o, "offline_since") as IDictionary<string, object>;
-            if (since != null) foreach (KeyValuePair<string, object> kv in since) { double? v = J.Num(kv.Value); if (v.HasValue && v.Value > 0) a.OfflineSince[MachineConfig.Canonical(kv.Key)] = (long)v.Value; }
+            if (since != null) foreach (KeyValuePair<string, object> kv in since)
+            {
+                double? v = J.Num(kv.Value);
+                if (!v.HasValue || v.Value <= 0) continue;
+                string key = MachineConfig.Canonical(kv.Key);
+                long prev, t = (long)v.Value;
+                if (!a.OfflineSince.TryGetValue(key, out prev) || t < prev) a.OfflineSince[key] = t;
+            }
             foreach (object x in J.Arr(J.Get(o, "sent"))) { string n = MachineConfig.Canonical(x as string); if (!string.IsNullOrEmpty(n) && !a.Sent.Contains(n)) a.Sent.Add(n); }
             double? seen = J.Num(J.Get(o, "seen_at")); if (seen.HasValue && seen.Value > 0) a.SeenAt = (long)seen.Value;
             return a;
@@ -8857,6 +8883,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     && u2.Ok && u2.Session == 15 && !u2.ReadAt.HasValue
                     && w.Ok && w.Runs.Count == 0 && w.HeadlessMinutes.Count == 1 && Math.Abs(w.HeadlessMinutes[0] - 2.5) < 1e-9
                     && pm.ProbeOk == true && !pm.ClaudeProcs.HasValue && !pm.Headless.HasValue && !pm.MacMemFree.HasValue;
+            });
+            check("renamed machine caches and relative score token path: newest usage and earliest outage win; bare filename resolves", delegate
+            {
+                long tNew = now.ToUnixTimeSeconds(), tOld = tNew - 3600;
+                Dictionary<string, UsageInfo> uc = Collector.ParseUsageCache("{\"Atlas\":{\"session\":20,\"readAt\":" + tNew + "},\"Kronos\":{\"session\":90,\"readAt\":" + tOld + "}}");
+                OfflineAlerts a1 = OfflineAlerts.Parse("{\"offline_since\":{\"Atlas\":" + tNew + ",\"Kronos\":" + tOld + "}}");
+                OfflineAlerts a2 = OfflineAlerts.Parse("{\"offline_since\":{\"Kronos\":" + tOld + ",\"Atlas\":" + tNew + "}}");
+                return uc.ContainsKey("Atlas") && uc["Atlas"].Session == 20
+                    && a1.Since("Atlas") == tOld && a2.Since("Atlas") == tOld
+                    && Scores.TokenDir("score-token.dat").Length > 0;
             });
             check("settings: defaults and a round trip", delegate
             {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Renaming a machine in `config.json` now always keeps its newest cached Claude usage and earliest offline start regardless of key order, `--save-score-token` accepts bare filenames, and HTTP error responses from Olympus or the dashboard are closed cleanly.
 - Unlocking `alerts.json` right at the offline threshold no longer sends a duplicate notification, and offline alerts for Android tablets now say "from the debug bridge" instead of "over ssh".
 - Out-of-range Unix timestamps in `reading.json` or `usage.json` no longer crash the usage reader or drop cached limits, and non-finite, negative or overflowing probe numbers no longer break `status.json`.
 - A starter `config.json` that omits `"os"` on this PC now shows under Windows (not Linux) in Show all machines, `macOS` matches regardless of letter case, and the extended view no longer draws a stray leading `·` when `"os"` is empty.
