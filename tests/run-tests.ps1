@@ -360,13 +360,15 @@ exit 0
         finally { $held.Dispose() }
         $code = @($shown | Where-Object { $_ -is [int] })[-1]
         Write-Result ($code -eq 1 -and ($shown -join ' ') -match 'did not finish within 2 s') 'a re-run that never finishes gives up with exit code 1 and the log''s path' "(code $code, shown '$($shown -join ' / ')')"
+        Start-Sleep -Milliseconds 300
+        $leftover = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'hangs-install\.ps1' })
+        Write-Result ($leftover.Count -eq 0) 'a timed-out sandbox re-run stops its hanging process before returning' "($($leftover.Count) left)"
+        foreach ($p in $leftover) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
         # A run that never starts (here: no installer at that path, so no log) returns -1: install.ps1 then installs in
         # the sandbox as before, so the re-run never turns a working install into a failed one.
         $shown = & { Invoke-OutsideSandbox -Installer (Join-Path $ruDir 'missing-install.ps1') -Log $log -NoTask -StartSec 2 -TimeoutSec 60 -PollMs 200 } 6>&1
         $code = @($shown | Where-Object { $_ -is [int] })[-1]
         Write-Result ($code -eq -1 -and ($shown -join ' ') -match 'did not start within 2 s') 'a re-run that never starts returns -1 (install in the sandbox instead)' "(code $code, shown '$($shown -join ' / ')')"
-        Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
-            Where-Object { $_.CommandLine -match 'hangs-install\.ps1' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     } finally { $env:PSModulePath = $savedModulePath }
     # install.ps1 re-runs itself before it builds anything, only outside a -TaskLog run (no loop), and always turns
     # the release check on in the run that does the install (no sandbox skip left).
@@ -446,6 +448,10 @@ if (Test-Section 'package') {
         $notesPath = Join-Path $dist 'release-notes.md'
         $notes = $(if (Test-Path -LiteralPath $notesPath) { [IO.File]::ReadAllText($notesPath) } else { '' })
         Write-Result ($notes -match 'Get-FileHash' -and $notes -notmatch '(?m)^## ') 'release-notes.md holds 1 version and the checksum step' ''
+        $pkgFn = [regex]::Match([IO.File]::ReadAllText((Join-Path $root 'tools\package.ps1')), '(?ms)^function ConvertTo-ZipReadme.*?^\}').Value
+        . ([scriptblock]::Create($pkgFn))
+        $zipHtml = ConvertTo-ZipReadme '<a href="docs/what-is-proven.md"><img src="docs/a.png"></a>' '1.11.0'
+        Write-Result ($zipHtml -eq '<a href="https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/what-is-proven.md"><img src="https://github.com/Solarity-AI/hephaestus-machine-fleet-status-widget/blob/v1.11.0/docs/a.png?raw=true"></a>') 'ConvertTo-ZipReadme adds ?raw=true to HTML src/images only, never doc href links' "(got '$zipHtml')"
         # The real updater, on the unzipped release as the hourly run sees it: -Register (as install.ps1 runs it)
         # records the widget's version, which must be Program.Version (the release tag), and -Unregister removes it.
         # No Task Scheduler change and no network: SOLARITY_WIDGET_UPDATE_NO_TASK and a scratch home.

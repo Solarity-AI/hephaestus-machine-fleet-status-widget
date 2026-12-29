@@ -92,9 +92,10 @@ function Invoke-OutsideSandbox {
     $workDir = Split-Path -Parent $Installer
     $task = 'Machines Widget installer ' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
     $code = $null
+    $proc = $null
     try {
         if ($NoTask) {
-            $null = Start-Process -FilePath $PsExe -ArgumentList $argLine -WorkingDirectory $workDir -WindowStyle Hidden -PassThru
+            $proc = Start-Process -FilePath $PsExe -ArgumentList $argLine -WorkingDirectory $workDir -WindowStyle Hidden -PassThru
         } else {
             $action = New-ScheduledTaskAction -Execute $PsExe -Argument $argLine -WorkingDirectory $workDir
             $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
@@ -111,14 +112,19 @@ function Invoke-OutsideSandbox {
                 Write-Host "! The installer run through Task Scheduler did not start within $StartSec s." -ForegroundColor Yellow
                 return -1
             }
-            $m = [regex]::Match((Read-SharedText $Log), 'INSTALLER-EXIT:(\d+)')
+            $m = [regex]::Match((Read-SharedText $Log), '(?m)^INSTALLER-EXIT:(\d+)\r?$')
             if ($m.Success) { $code = [int]$m.Groups[1].Value }
         }
     } catch {
         Write-Host "! Could not run the installer through Task Scheduler: $($_.Exception.Message)" -ForegroundColor Yellow
         return -1
     } finally {
-        if (-not $NoTask) { try { Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction Stop } catch { } }
+        if ($NoTask) {
+            if ($null -eq $code -and $proc -and -not $proc.HasExited) { try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        } else {
+            if ($null -eq $code) { try { Stop-ScheduledTask -TaskName $task -ErrorAction Stop } catch { } }
+            try { Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction Stop } catch { }
+        }
     }
     # The transcript: header between star lines 1 and 2, the run's own output after line 2, the footer after line 3.
     $stars = 0
