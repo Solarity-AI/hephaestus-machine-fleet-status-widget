@@ -151,6 +151,13 @@ namespace MachinesWidget
             DateTimeOffset t;
             return DateTimeOffset.TryParse(s ?? "", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out t) ? (DateTimeOffset?)t : null;
         }
+        // Unix seconds (whole or fractional) to UTC DateTimeOffset; null when missing, non-finite or outside DateTimeOffset's range.
+        public static DateTimeOffset? Unix(double? seconds)
+        {
+            if (!seconds.HasValue || double.IsNaN(seconds.Value) || double.IsInfinity(seconds.Value)) return null;
+            if (seconds.Value < -62135596800.0 || seconds.Value > 253402300799.0) return null;
+            return DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Floor(seconds.Value * 1000.0));
+        }
         public static object[] Arr(object o)
         {
             object[] a = o as object[]; if (a != null) return a;
@@ -478,7 +485,10 @@ namespace MachinesWidget
             WorkRun r = new WorkRun();
             r.Id = x.Groups[1].Value; r.Status = x.Groups[2].Value; r.Worked = x.Groups[3].Value; r.Hours = x.Groups[4].Value;
             r.Left = x.Groups[5].Success ? x.Groups[5].Value : "";
-            r.Done = int.Parse(x.Groups[6].Value, CultureInfo.InvariantCulture); r.Total = int.Parse(x.Groups[7].Value, CultureInfo.InvariantCulture);
+            int done, total;
+            if (!int.TryParse(x.Groups[6].Value, NumberStyles.None, CultureInfo.InvariantCulture, out done)
+                || !int.TryParse(x.Groups[7].Value, NumberStyles.None, CultureInfo.InvariantCulture, out total)) return null;
+            r.Done = done; r.Total = total;
             return r;
         }
 
@@ -486,11 +496,14 @@ namespace MachinesWidget
         public static double? Minutes(string s)
         {
             s = (s ?? "").Trim(); double v;
-            if (s.IndexOf(':') < 0) return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v / 60 : (double?)null;
+            if (s.IndexOf(':') < 0)
+                return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !double.IsNaN(v) && !double.IsInfinity(v) && v >= 0 ? v / 60 : (double?)null;
             int days = 0, dash = s.IndexOf('-');
-            if (dash > 0) { if (!int.TryParse(s.Substring(0, dash), out days)) return null; s = s.Substring(dash + 1); }
-            string[] p = s.Split(':'); double sec = 0;
-            foreach (string part in p) { int n; if (!int.TryParse(part, out n)) return null; sec = sec * 60 + n; }
+            if (dash > 0) { if (!int.TryParse(s.Substring(0, dash), NumberStyles.None, CultureInfo.InvariantCulture, out days)) return null; s = s.Substring(dash + 1); }
+            string[] p = s.Split(':');
+            if (p.Length < 2 || p.Length > 3) return null;
+            double sec = 0;
+            foreach (string part in p) { int n; if (!int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out n)) return null; sec = sec * 60 + n; }
             return days * 1440 + sec / 60;
         }
 
@@ -581,7 +594,7 @@ namespace MachinesWidget
                 }
                 Match x = Line.Match(l);
                 double v;
-                if (!x.Success || !double.TryParse(x.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) continue;
+                if (!x.Success || !double.TryParse(x.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v) || double.IsInfinity(v)) continue;
                 Regex home = HomeZone;
                 string reset = x.Groups[3].Success ? (home != null ? home.Replace(x.Groups[3].Value.Trim(), "") : x.Groups[3].Value.Trim()) : "";
                 if (x.Groups[1].Value == "session") { u.Session = v; u.SessionReset = reset; } else { u.Week = v; u.WeekReset = reset; }
@@ -626,8 +639,8 @@ namespace MachinesWidget
             u.Session = J.Num(J.Get(o, "session")); u.Week = J.Num(J.Get(o, "week"));
             u.SessionReset = J.Str(J.Get(o, "sessionReset")) ?? ""; u.WeekReset = J.Str(J.Get(o, "weekReset")) ?? "";
             u.NoSession = J.Bool(J.Get(o, "noSession")) ?? false;
-            double? at = J.Num(J.Get(o, "readAt"));
-            if (at.HasValue) u.ReadAt = DateTimeOffset.FromUnixTimeSeconds((long)at.Value).ToLocalTime();
+            DateTimeOffset? at = J.Unix(J.Num(J.Get(o, "readAt")));
+            if (at.HasValue) u.ReadAt = at.Value.ToLocalTime();
             u.Source = J.Str(J.Get(o, "source")) ?? ""; u.Error = J.Str(J.Get(o, "error")) ?? "";
             u.Account = J.Str(J.Get(o, "account")) ?? ""; u.Org = J.Str(J.Get(o, "org")) ?? "";
             return u;
@@ -653,20 +666,21 @@ namespace MachinesWidget
         {
             object j;
             try { j = J.Parse(json); } catch { return; }
-            double? at = J.Num(J.Get(j, "fetchedAt"));
+            DateTimeOffset? at = J.Unix(J.Num(J.Get(j, "fetchedAt")));
             object wk = J.Get(j, "weekly"), se = J.Get(j, "session");
             u.Week = J.Num(J.Get(wk, "used")); u.WeekReset = Reset(J.Num(J.Get(wk, "resetsAt")));
             u.Session = J.Num(J.Get(se, "used")); u.SessionReset = Reset(J.Num(J.Get(se, "resetsAt")));
             if (!u.Ok) return;
             u.NoSession = se == null; u.Source = "widget";
-            if (at.HasValue) u.ReadAt = DateTimeOffset.FromUnixTimeMilliseconds((long)(at.Value * 1000)).ToLocalTime();
+            if (at.HasValue) u.ReadAt = at.Value.ToLocalTime();
         }
 
         // A Unix time as the CLI writes a reset: "Nov 26, 7:59pm", in this PC's time zone.
         static string Reset(double? unix)
         {
-            if (!unix.HasValue) return "";
-            DateTime t = Clock(DateTimeOffset.FromUnixTimeMilliseconds((long)(unix.Value * 1000)));
+            DateTimeOffset? at = J.Unix(unix);
+            if (!at.HasValue) return "";
+            DateTime t = Clock(at.Value);
             return t.ToString("MMM d, h:mm", CultureInfo.InvariantCulture) + (t.Hour < 12 ? "am" : "pm");
         }
 
@@ -2835,12 +2849,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 int n; double v;
                 switch (f[0])
                 {
-                    case "@@PROCS": if (f.Length > 1 && int.TryParse(f[1], out n)) m.ClaudeProcs = n; break;
-                    case "@@HEADLESS": if (f.Length > 1 && int.TryParse(f[1], out n)) m.Headless = n; break;
-                    case "@@MEMFREE": if (f.Length > 1 && double.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out v)) m.MacMemFree = v; break;
+                    case "@@PROCS": if (f.Length > 1 && int.TryParse(f[1], NumberStyles.None, CultureInfo.InvariantCulture, out n)) m.ClaudeProcs = n; break;
+                    case "@@HEADLESS": if (f.Length > 1 && int.TryParse(f[1], NumberStyles.None, CultureInfo.InvariantCulture, out n)) m.Headless = n; break;
+                    case "@@MEMFREE": if (f.Length > 1 && double.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !double.IsNaN(v) && !double.IsInfinity(v) && v >= 0 && v <= 100) m.MacMemFree = v; break;
                     case "@@AUTH":
                         Match g = Regex.Match(line, "gh=(\\S+)"), c = Regex.Match(line, "claude=(\\S+)");
-                        if (g.Success) m.GhExit = g.Groups[1].Value == "missing" ? -1 : (int.TryParse(g.Groups[1].Value, out n) ? (int?)n : null);
+                        if (g.Success) m.GhExit = g.Groups[1].Value == "missing" ? -1 : (int.TryParse(g.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out n) ? (int?)n : null);
                         if (c.Success) m.ClaudeIn = c.Groups[1].Value == "true" ? true : c.Groups[1].Value == "false" ? (bool?)false : null;
                         m.AuthAt = now;
                         break;
@@ -2888,7 +2902,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             Match x = Regex.Match(json, "\"" + key + "\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
             double v;
-            return x.Success && double.TryParse(x.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : (double?)null;
+            return x.Success && double.TryParse(x.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !double.IsNaN(v) && !double.IsInfinity(v) ? v : (double?)null;
         }
 
         // A worker's "current" object out of its worker.json (the whole file can be long: it keeps the run history).
@@ -8822,6 +8836,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 return atlas.Cpu == 12 && atlas.LastSeen == new DateTimeOffset(2026, 11, 22, 11, 58, 0, TimeSpan.Zero)
                     && iris.LastSeen.HasValue && iris.LastSeen.Value.UtcDateTime == new DateTime(2026, 11, 22, 11, 48, 0) && iris.LastSeen.Value.Offset == TimeSpan.Zero
                     && zoneless.HasValue && zoneless.Value.Offset == TimeSpan.Zero && J.Time("not a time") == null && J.Time(null) == null;
+            });
+            check("usage, work and probe numbers: out-of-range Unix times, NaN, Infinity, negatives and overflows are ignored without crashing", delegate
+            {
+                UsageInfo u1 = UsageInfo.Parse("@@UREAD {\"weekly\":{\"used\":40,\"resetsAt\":1764000000000},\"fetchedAt\":1764000000000}\n@@UEND\n", now);
+                UsageInfo u2 = UsageInfo.FromDict(J.Parse("{\"session\":15,\"readAt\":999999999999999}"));
+                WorkInfo w = WorkInfo.Parse("@@WRUN Run r1 · running · 1 h of 2 h worked · 999999999999/10 tasks done\n@@WHEAD NaN\n@@WHEAD Infinity\n@@WHEAD -10\n@@WHEAD -5:00\n@@WHEAD 1:2:3:4\n@@WHEAD 02:30\n@@WEND\n");
+                Machine pm = new Machine { Name = "Mini", Kind = "unix", Os = "macOS 15" };
+                Collector.ParseProbe(pm, "@@PROCS -1\n@@HEADLESS -2\n@@MEMFREE NaN\n@@MEMFREE Infinity\n@@MEMFREE 150\n@@END\n", now);
+                return u1.Ok && u1.Week == 40 && !u1.ReadAt.HasValue && u1.WeekReset.Length == 0
+                    && u2.Ok && u2.Session == 15 && !u2.ReadAt.HasValue
+                    && w.Ok && w.Runs.Count == 0 && w.HeadlessMinutes.Count == 1 && Math.Abs(w.HeadlessMinutes[0] - 2.5) < 1e-9
+                    && pm.ProbeOk == true && !pm.ClaudeProcs.HasValue && !pm.Headless.HasValue && !pm.MacMemFree.HasValue;
             });
             check("settings: defaults and a round trip", delegate
             {
