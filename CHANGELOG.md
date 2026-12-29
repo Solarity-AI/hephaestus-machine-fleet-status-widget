@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Cached Claude usage rejects negative or out-of-range numbers, a zero-size memory reading no longer turns a Mac's memory rule invalid or blocks a fallback check, Show all machines search splits tabs and newlines as word breaks, and atomic file saves use unique temporary files.
 - Start with Windows XML parsing now prohibits DTDs, the plan feed rejects non-array `accounts`/`jobs` and fractional counts instead of turning them into bogus numbers, and large `ps` day counts or out-of-range plan step indices no longer overflow.
 - RAM and disk gauges at 89.6% (which round to "90 %" and show a full warning) now also turn yellow to match the warning, impossible heartbeat numbers stay "no reading", and zero-size disks or null local machine states no longer crash Show more details or drop `status.json`.
 - When a check (`ssh`, `claude`, `gh`, `docker`, an offline notification, or the startup scheduled-task command) times out, the widget now terminates its entire process tree instead of only the top-level child so no orphaned background processes remain running.
