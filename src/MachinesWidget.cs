@@ -6277,7 +6277,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The day plan's table: its width, its job column's, the 5 after it and the gap between them, alike on every card.
         float room, jobW, colGap; readonly float[] colW = new float[5];
         // Alike on every card too: the accounts title's width and, from the right, the gauge slots of a low card's head.
-        float titleW; readonly float[] slotW = new float[8];
+        float titleW; readonly List<float> slotW = new List<float>();
+        float SlotAt(int idx) { return idx >= 0 && idx < slotW.Count ? slotW[idx] : 0; }
+        void SetSlot(int idx, float v) { if (idx < 0) return; while (slotW.Count <= idx) slotW.Add(0); if (v > slotW[idx]) slotW[idx] = v; }
 
         // Grouped card rectangles (issue 232): each group gets a heading band and its own rows of equal cards; on 2-column
         // screens consecutive single-device groups (such as Tablet 1 and Phone 1) sit side by side. The returned array stays
@@ -6445,8 +6447,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             // The slots hold every value; where a head is too narrow for that, "no reading" widens only its own card's.
             for (int pass = 0; pass < 2; pass++)
             {
-                Array.Clear(slotW, 0, slotW.Length);
-                foreach (Machine m in s.Machines) { List<Painter.Meter> l = Meters(m, true); for (int i = 0; i < l.Count; i++) if (pass == 0 || l[i].Pct.HasValue) slotW[Slot(l, i)] = Math.Max(slotW[Slot(l, i)], MeterW(l[i])); }
+                slotW.Clear();
+                foreach (Machine m in s.Machines) { List<Painter.Meter> l = Meters(m, true); for (int i = 0; i < l.Count; i++) if (pass == 0 || l[i].Pct.HasValue) SetSlot(Slot(l, i), MeterW(l[i])); }
                 if (s.Machines.TrueForAll(m => SlotsW(Meters(m, true)) <= HeadRoom(m))) break;
             }
         }
@@ -6454,8 +6456,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The machine's state in words; what a low card's head has left for the gauges beside its name and state.
         static string StateText(Machine m)
         {
-            if (!Unseen(m)) return char.ToUpperInvariant(m.State[0]) + m.State.Substring(1);
-            return "Not checked yet" + (m.State.EndsWith("not checked yet", StringComparison.Ordinal) ? "" : m.State.Substring(m.State.IndexOf(" · ", StringComparison.Ordinal)));
+            string st = m.State ?? "";
+            if (!Unseen(m)) return st.Length == 0 ? "" : char.ToUpperInvariant(st[0]) + st.Substring(1);
+            if (st.EndsWith("not checked yet", StringComparison.Ordinal)) return "Not checked yet";
+            int sep = st.IndexOf(" · ", StringComparison.Ordinal);
+            return "Not checked yet" + (sep >= 0 ? st.Substring(sep) : "");
         }
         static string Word(string state) { int tail = state.IndexOf(" · ", StringComparison.Ordinal); return tail > 0 ? state.Substring(0, tail) : state; }
         float HeadRoom(Machine m) { return room - 83 * u - Wide(m.Name, name) - Wide(StateText(m), bold); }
@@ -6593,7 +6598,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 {
                     string t = AccountText(m, a); float w = Wide(t, body) + 20 * u;
                     if (ax + w > stop && ax > first) { ay += ChipLine * u; ax = first; stop = right; chipLines++; }
-                    AccountChip(a, t, new RectangleF(ax, ay, Math.Min(w, right - ax), ChipH * u));
+                    AccountChip(a, t, new RectangleF(ax, ay, Math.Max(0, Math.Min(w, right - ax)), ChipH * u));
                     ax += w + 8 * u;
                 }
             }
@@ -6683,8 +6688,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         float MeterW(Painter.Meter t) { return Wide(t.Label, body) + 6 * u + Wide(t.Value, t.Pct.HasValue ? bold : body); }
         // A gauge's slot on a low card, from the right; the first is the limit's, empty on a tablet, so the disks stay in 1 column.
         static int Slot(List<Painter.Meter> l, int i) { return l.Count - 1 - i + (l[l.Count - 1].Limit ? 0 : 1); }
-        float SlotsW(List<Painter.Meter> l) { float w = l[l.Count - 1].Limit ? 0 : slotW[0] + SlotGap * u; for (int i = 0; i < l.Count; i++) w += SlotW(l, i) + (i > 0 ? SlotGap * u : 0); return w; }
-        float SlotW(List<Painter.Meter> l, int i) { return Math.Max(slotW[Slot(l, i)], MeterW(l[i])); }
+        float SlotsW(List<Painter.Meter> l) { if (l.Count == 0) return 0; float w = l[l.Count - 1].Limit ? 0 : SlotAt(0) + SlotGap * u; for (int i = 0; i < l.Count; i++) w += SlotW(l, i) + (i > 0 ? SlotGap * u : 0); return w; }
+        float SlotW(List<Painter.Meter> l, int i) { return Math.Max(SlotAt(Slot(l, i)), MeterW(l[i])); }
 
         // The gauges, each a label and value over a thin bar: equal cells across the card, on a card 2 columns wide 2 over
         // each table; tight (a low card's head): slots that end at right, alike on every card, as many as fit.
@@ -6769,7 +6774,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The last 24 hours as 1 bar in 2 parts.
         void Split(int ok, int bad, RectangleF r)
         {
-            if (r.Width < 40 * u) return;
+            if (r.Width < 40 * u || ok < 0 || bad < 0 || ok + bad <= 0) return;
             float gap = ok > 0 && bad > 0 ? 2 * u : 0, a = (r.Width - gap) * ok / (ok + bad);
             if (ok > 0 && bad > 0) a = Math.Max(r.Height, Math.Min(r.Width - gap - r.Height, a));
             if (ok > 0) Painter.Fill(g, Palette.Dot("green"), new RectangleF(r.X, r.Y, a, r.Height), r.Height / 2);
@@ -9805,6 +9810,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             if (diffs(p0, p1) <= 0 || Palette.PinkSurfacePixels(p1) > 0) return false;
                         }
                 return true;
+            });
+            check("DayView handles machines with 6+ disks without slot overflow and unseen machines whose State has no separator", delegate
+            {
+                Snapshot snapMany = Sample();
+                snapMany.Machines[0].Disks.Clear();
+                for (int d = 0; d < 7; d++) snapMany.Machines[0].Disks.Add(new double[] { 20 + d * 5, 100 });
+                snapMany.Machines[1].ProbeOk = null;
+                snapMany.Machines[1].State = "offline";
+                bool ok = false;
+                try
+                {
+                    Bitmap bm;
+                    DayView dv = DayView.Draw(snapMany, true, 1f, 1200, 700, null, null, snapMany.At, out bm);
+                    using (bm) ok = bm.Width > 0 && bm.Height > 0 && dv.Rects.Length == snapMany.Machines.Count;
+                }
+                catch { ok = false; }
+                return ok;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
