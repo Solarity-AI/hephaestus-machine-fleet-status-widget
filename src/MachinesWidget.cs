@@ -754,7 +754,7 @@ namespace MachinesWidget
         public DateTimeOffset? At;                             // when it was written; null = the feed does not say
         public readonly List<FeedMachine> Machines = new List<FeedMachine>();
 
-        public static string Known(string s) { return s.Length > 0 ? s : "unknown"; }
+        public static string Known(string s) { return !string.IsNullOrEmpty(s) ? s : "unknown"; }
 
         // Null when the text is not a version 1 plan feed: then nothing of it is shown.
         public static PlanFeed Parse(string text)
@@ -914,11 +914,11 @@ namespace MachinesWidget
         {
             if (string.IsNullOrEmpty(name)) return false;
             if (string.Equals(name, Name, StringComparison.OrdinalIgnoreCase)) return true;
-            foreach (string f in Former) if (string.Equals(name, f, StringComparison.OrdinalIgnoreCase)) return true;
+            if (Former != null) foreach (string f in Former) if (string.Equals(name, f, StringComparison.OrdinalIgnoreCase)) return true;
             return string.Equals(MachineConfig.Canonical(name), Name, StringComparison.OrdinalIgnoreCase);
         }
 
-        public bool IsMac { get { return Os.StartsWith("macOS", StringComparison.OrdinalIgnoreCase); } }
+        public bool IsMac { get { return !string.IsNullOrEmpty(Os) && Os.StartsWith("macOS", StringComparison.OrdinalIgnoreCase); } }
         // A tablet, read through another machine's debug bridge: no heartbeat, Claude Code, Docker, CI runner or terminal.
         public bool IsAndroid { get { return Kind == "android"; } }
     }
@@ -2486,7 +2486,7 @@ cd ""$HOME"" || exit 1
 o=$(claude -p /usage --no-session-persistence --strict-mcp-config </dev/null 2>/dev/null | grep -E '^Current (session|week)')
 [ -n ""$o"" ] && printf '%s\n' ""$o""
 f=""$HOME/Library/Application Support/ClaudeUsageWidget/reading.json""
-[ -z ""$o"" ] && [ -f ""$f"" ] && echo ""@@UREAD $(head -c 20000 ""$f"" | tr -d '\n')""
+[ -z ""$o"" ] && [ -f ""$f"" ] && echo ""@@UREAD $(head -c 20000 ""$f"" | tr -d '\r\n')""
 j=""$HOME/.claude.json""
 [ -f ""$j"" ] && echo ""@@UACCT $(grep -o '""emailAddress"": *""[^""]*""' ""$j"" | head -1 | cut -d'""' -f4)|$(grep -o '""organizationName"": *""[^""]*""' ""$j"" | head -1 | cut -d'""' -f4)""
 echo ""@@UEND""
@@ -2495,8 +2495,11 @@ echo ""@@UEND""
         public const string WinUsage = @"$ErrorActionPreference = 'SilentlyContinue'
 Set-Location $env:USERPROFILE
 & claude -p '/usage' --no-session-persistence --strict-mcp-config 2>$null | Where-Object { $_ -match '^Current (session|week)' }
-$j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
-'@@UACCT ' + [regex]::Match($j, '""emailAddress""\s*:\s*""([^""]*)""').Groups[1].Value + '|' + [regex]::Match($j, '""organizationName""\s*:\s*""([^""]*)""').Groups[1].Value
+$p = Join-Path $env:USERPROFILE '.claude.json'
+if (Test-Path -LiteralPath $p) {
+  $j = [IO.File]::ReadAllText($p)
+  '@@UACCT ' + [regex]::Match($j, '""emailAddress""\s*:\s*""([^""]*)""').Groups[1].Value + '|' + [regex]::Match($j, '""organizationName""\s*:\s*""([^""]*)""').Groups[1].Value
+}
 '@@UEND'
 ";
 
@@ -4345,11 +4348,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             for (float x = r.X; x < r.Right - 0.5f; x += dash + gap) Fill(g, c, new RectangleF(x, r.Y, Math.Min(dash, r.Right - x), r.Height), r.Height / 2);
         }
 
-        // What the pill draws from the machines: each level, problem indicator and today's score, so a pill is redrawn when any changes.
+        // What the pill draws from the machines: each name, level, problem indicator and today's score, so a pill is redrawn when any changes.
         internal static string PillKey(List<Machine> ms)
         {
             StringBuilder sb = new StringBuilder();
-            foreach (Machine m in ms) sb.Append(m.Level[0]).Append(HasProblem(m) ? "!" : "").Append(m.Score == null ? "" : m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "-").Append(',');
+            foreach (Machine m in ms)
+            {
+                char lv = !string.IsNullOrEmpty(m.Level) ? m.Level[0] : '?';
+                sb.Append(m.Name ?? "").Append(':').Append(lv).Append(HasProblem(m) ? "!" : "").Append(m.Score == null ? "" : m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "-").Append(',');
+            }
             return sb.ToString();
         }
 
@@ -4535,7 +4542,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             string gh = !m.GhExit.HasValue ? "not checked yet" : m.GhExit.Value == 0 ? "signed in" : m.GhExit.Value < 0 ? "not installed" : "signed out";
             List<string> p = new List<string>();
             p.Add("gh: " + gh);
-            if (m.Hb && m.DockerState.Length > 0)
+            if (m.Hb && !string.IsNullOrEmpty(m.DockerState))
             {
                 if (m.DockerState == "not_installed") p.Add("no Docker");
                 else if (m.DockerState != "running") p.Add("Docker " + m.DockerState.Replace('_', ' '));
@@ -4640,11 +4647,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static Row SubLine(Machine m, string seen, bool full)
         {
             List<string> sub = new List<string>();
-            if (m.Os.Length > 0) sub.Add(m.Os);
+            if (!string.IsNullOrEmpty(m.Os)) sub.Add(m.Os);
             sub.AddRange(full ? new List<string>(PowerAndUptime(m).Split(new string[] { " · " }, StringSplitOptions.RemoveEmptyEntries)) : ShortHardware(m));
             int keep = sub.Count;   // a narrow tile cuts only what follows, from the line's end
-            if (m.Seat.Length > 0) sub.Add(m.Seat + "@ seat");
-            if (seen.Length > 0 && m.HbBadge.Length == 0) sub.Add(seen);
+            if (!string.IsNullOrEmpty(m.Seat)) sub.Add(m.Seat + "@ seat");
+            if (seen.Length > 0 && string.IsNullOrEmpty(m.HbBadge)) sub.Add(seen);
             if (m.Kind == "local") sub.Add("this PC");
             return PartsRow(sub, keep, 0);
         }
@@ -4673,9 +4680,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 int cap = mi < caps.Length ? caps[mi] : 99;
                 Row ts = new Row("tstart", "", ""); ts.Level = m.Level; ts.M = m; ts.Muted = mi == focus; rows.Add(ts);
                 // The verdict first: name and state chip; then what it is and when it was seen.
-                string word = m.State, seen = "";
-                int dot = m.State.IndexOf(" · ", StringComparison.Ordinal);
-                if (dot > 0) { word = m.State.Substring(0, dot); seen = m.State.Substring(dot + 3); }
+                string word = m.State ?? "", seen = "";
+                int dot = word.IndexOf(" · ", StringComparison.Ordinal);
+                if (dot > 0) { seen = word.Substring(dot + 3); word = word.Substring(0, dot); }
                 if (open != null && (mi >= open.Length || !open[mi])) { ClosedRows(rows, m, word, seen, bare != null && mi < bare.Length && bare[mi]); rows.Add(new Row("tend", "", "")); continue; }
                 Row head = new Row("head", m.Name, word); head.Level = m.Level; head.M = m; rows.Add(head);
                 bool full = bare == null || mi >= bare.Length || !bare[mi];
@@ -4689,7 +4696,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 foreach (string[] c in facts.Cells) if (c[2] != "muted" || c[1] == "not installed" || c[1] == "none") anyFact = true;
                 if (full && facts.Cells.Count > 0 && (!off || anyFact && m.Hb)) rows.Add(facts);
                 // The running containers by name, and the compute pool's job and pace.
-                if (full && !lean && m.DockNames.Count > 0 && (!m.Hb || m.DockerState.Length == 0 || m.DockerState == "running"))
+                if (full && !lean && m.DockNames.Count > 0 && (!m.Hb || string.IsNullOrEmpty(m.DockerState) || m.DockerState == "running"))
                 { Row dn = new Row("text", "Containers: " + string.Join(", ", m.DockNames.ToArray()), ""); dn.Muted = true; dn.Icon = IcDocker; dn.Wrap = 2; rows.Add(dn); }
                 Row pool = full ? PoolRow(m, off) : null;
                 if (pool != null) rows.Add(pool);
@@ -4708,8 +4715,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 if (isRich) RichRows(rows, m, off);
                 rows.Add(new Row("tend", "", ""));
             }
-            if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (s.OlympusError.Length > 0 ? s.OlympusError : "no answer") + "): readings come from the widget's own check", ""); a.Level = "yellow"; rows.Add(a); }
-            if (s.ConfigError.Length > 0) { Row a = new Row("alert", s.ConfigError, ""); a.Level = "yellow"; rows.Add(a); }
+            if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (!string.IsNullOrEmpty(s.OlympusError) ? s.OlympusError : "no answer") + "): readings come from the widget's own check", ""); a.Level = "yellow"; rows.Add(a); }
+            if (!string.IsNullOrEmpty(s.ConfigError)) { Row a = new Row("alert", s.ConfigError, ""); a.Level = "yellow"; rows.Add(a); }
             if (!string.IsNullOrEmpty(notice)) { Row nr = new Row("text", notice, ""); nr.Muted = true; rows.Add(nr); }
             rows.Add(new Row("button", DetailsLabel, "all work on every machine"));
             double age = (now - s.At).TotalMinutes;
@@ -4729,7 +4736,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             for (int i = 0; i < jobs.Count && i < cap; i++)
             {
                 FeedJob x = jobs[i];
-                Row jr = new Row("sess", PlanFeed.Known(x.Title) + (x.Repo.Length > 0 ? " · " + x.Repo : ""), (x.State == "running" ? "" : "late · ") + "ETA " + FeedJob.Clock(x.Eta));
+                Row jr = new Row("sess", PlanFeed.Known(x.Title) + (!string.IsNullOrEmpty(x.Repo) ? " · " + x.Repo : ""), (x.State == "running" ? "" : "late · ") + "ETA " + FeedJob.Clock(x.Eta));
                 jr.Level = x.State == "running" ? "green" : "yellow"; rows.Add(jr);
                 Row st = new Row("step", x.Who, x.Checks); st.Muted = true; st.Done = x.Passed ?? 0; st.Total = x.Total ?? 0; rows.Add(st);
             }
@@ -4799,7 +4806,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Row r = new Row("kv", "", ""); r.Muted = off; r.M = m;
             if (m.IsAndroid) return r;
             string dv, dl = "muted";
-            if (!m.Hb || m.DockerState.Length == 0) ProbeDockerValue(m, out dv, out dl);
+            if (!m.Hb || string.IsNullOrEmpty(m.DockerState)) ProbeDockerValue(m, out dv, out dl);
             else if (m.DockerState == "not_installed") dv = "not installed";
             else if (m.DockerState != "running") { dv = m.DockerState.Replace('_', ' '); dl = "yellow"; }
             else
@@ -4869,10 +4876,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             UsageInfo u = m.Usage;
             if (u != null && u.Ok) r.Cells.Add(Idle5(m) ? new string[] { "5-hour", "0%", "muted" } : new string[] { "5-hour", Pct(u.Session ?? 0), UsageInfo.Level(u.Session ?? 0) });
             string[] pc = PaceCell(m); if (pc != null) r.Cells.Add(pc);
-            if (m.RunningJobs > 0)
+            List<FeedJob> jobs = m.JobsNow;
+            if (jobs.Count > 0)
             {
-                FeedJob x = m.JobsNow[0];
-                r.Cells.Add(new string[] { "Task", Text.Cut(PlanFeed.Known(x.Title), 60, "…") + (m.JobsNow.Count > 1 ? " +" + (m.JobsNow.Count - 1).ToString(CultureInfo.InvariantCulture) : ""), x.State == "running" ? "green" : "yellow" });
+                FeedJob x = jobs[0];
+                r.Cells.Add(new string[] { "Task", Text.Cut(PlanFeed.Known(x.Title), 60, "…") + (jobs.Count > 1 ? " +" + (jobs.Count - 1).ToString(CultureInfo.InvariantCulture) : ""), x.State == "running" ? "green" : "yellow" });
             }
             else if (m.PoolJobs.Count > 0) r.Cells.Add(new string[] { "Pool", PoolText(m), "green" });
             else r.Cells.Add(new string[] { "Jobs", m.RunningJobs.HasValue ? "none" : "unknown", "muted" });
@@ -5268,7 +5276,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // word wider than w keeps its own line, where GDI+ breaks it as before.
         internal static string WrapText(Graphics g, string text, Font f, float w)
         {
-            text = text.Replace(NoReading, NoReading.Replace(' ', '\u00A0'));   // stays in 1 piece
+            text = (text ?? "").Replace(NoReading, NoReading.Replace(' ', '\u00A0'));   // stays in 1 piece
             if (text.IndexOf('-') < 0 || w <= 0) return text;
             StringBuilder sb = new StringBuilder(); string line = "";
             using (StringFormat nf = new StringFormat(StringFormatFlags.NoWrap))
@@ -6558,10 +6566,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // counts it as failed), ready, or what it needs.
         internal static string AccountText(Machine m, FeedAccount a)
         {
+            if (a == null) return "";
             if (a.Active == true)
             {
                 int run = 0, late = 0;
-                foreach (FeedJob j in m.Day.Now) if (string.Equals(j.Account, a.Name, StringComparison.OrdinalIgnoreCase)) { if (j.State == "running") run++; else late++; }
+                if (m != null && m.Day != null)
+                    foreach (FeedJob j in m.Day.Now) if (string.Equals(j.Account, a.Name, StringComparison.OrdinalIgnoreCase)) { if (j.State == "running") run++; else late++; }
                 return a.Name + " · " + (run + late == 0 ? "active" : (run > 0 ? run + (late > 0 ? " + " : "") : "") + (late > 0 ? late + " late" : ""));
             }
             return a.Name + (a.Ready == false ? " · sign-in needed" : a.Ready.HasValue ? "" : " · unknown");
@@ -6577,24 +6587,26 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The last 24 hours in 2 parts, succeeded and failed ("" = no such part): no rate without a finished job or a count.
         internal static string[] LastDay(FeedMachine d)
         {
-            if (!d.DaySucceeded.HasValue || !d.DayFailed.HasValue) return new string[] { "unknown", "" };
-            int ok = d.DaySucceeded.Value, bad = d.DayFailed.Value, all = ok + bad;
+            if (d == null || !d.DaySucceeded.HasValue || !d.DayFailed.HasValue || d.DaySucceeded.Value < 0 || d.DayFailed.Value < 0) return new string[] { "unknown", "" };
+            int ok = d.DaySucceeded.Value, bad = d.DayFailed.Value;
+            long all = (long)ok + bad;
             if (all == 0) return new string[] { "no finished job yet", "" };
             int pct = (int)Math.Round(100.0 * ok / all, MidpointRounding.AwayFromZero);
             // 1 failure in 300 is not "100%": a rate only rounds to 0 or 100 when it is.
             if (ok > 0 && bad > 0) pct = Math.Max(1, Math.Min(99, pct));
-            return new string[] { ok + " of " + all + " succeeded (" + pct + "%)", bad + " failed (" + (100 - pct) + "%)" };
+            return new string[] { ok + " of " + all.ToString(CultureInfo.InvariantCulture) + " succeeded (" + pct + "%)", bad + " failed (" + (100 - pct) + "%)" };
         }
 
         // A job's last column.
         internal static string Result(FeedJob j)
         {
+            if (j == null) return "unknown";
             switch (j.State)
             {
-                case "running": return j.Checks;
+                case "running": return j.Checks ?? "";
                 case "waiting": return "not started";
                 case "succeeded": return "passed" + (j.End.HasValue ? " " + FeedJob.Clock(j.End) : ", time unknown");
-                case "failed": return "failed: " + (j.Note.Length > 0 ? j.Note : "reason unknown");
+                case "failed": return "failed: " + (!string.IsNullOrEmpty(j.Note) ? j.Note : "reason unknown");
                 default: return "unknown";
             }
         }
@@ -6602,6 +6614,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The 5-hour limit's reset, "Nov 22, 4:20pm", as 16:20 (it is never a day away). Another form stays as it is.
         internal static string ResetClock(string reset)
         {
+            if (string.IsNullOrEmpty(reset)) return "";
             DateTime t;
             return DateTime.TryParseExact(reset, new string[] { "MMM d, h:mmtt", "MMM d, htt" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out t) ? t.ToString("HH:mm", CultureInfo.InvariantCulture) : reset;
         }
@@ -6805,7 +6818,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 string[] t = Cells(j);
                 for (int c = 0; c < 5; c++) colW[c] = Math.Max(colW[c], Wide(t[c], c == 4 ? bold : body));
-                job = Math.Max(job, Wide(PlanFeed.Known(j.Title) + (j.Repo.Length > 0 ? " · " + j.Repo : ""), body));
+                job = Math.Max(job, Wide(PlanFeed.Known(j.Title) + (!string.IsNullOrEmpty(j.Repo) ? " · " + j.Repo : ""), body));
             }
             for (int c = 0; c < 5; c++) { colW[c] = Math.Min(colW[c] + 1 * u, room * (c == 4 ? 0.2f : c == 3 ? 0.12f : 0.16f)); jobW -= colW[c] + colGap; }
             float spare = Math.Max(0, jobW - job - 1 * u); jobW -= spare; colGap += spare / 5;
@@ -6912,7 +6925,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             bool off = m.Level == "red", unseen = Unseen(m), tight = !open && box.Height < LowH * u;
             Color mark = unseen ? muted : Palette.DayMark(m.Level, dark);
             if (tight) low = true;
-            old = m.DayWarning.Length > 0;
+            old = !string.IsNullOrEmpty(m.DayWarning);
             lh = (tight ? 22 : LineH) * u;
             RectangleF r = box; float edge = (tight ? 6 : 10) * u, x = r.X + Pad * u, right = r.Right - Pad * u, y = r.Y + edge;
             if (paint) Surface(r, mark, off || unseen ? "" : m.Level);
@@ -6930,7 +6943,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (tight) Gauges(m, hx, right, y, off, true);
             else
             {
-                List<string> what = new List<string>(); if (m.Os.Length > 0) what.Add(m.Os); if (m.Kind == "local") what.Add("this PC");
+                List<string> what = new List<string>(); if (!string.IsNullOrEmpty(m.Os)) what.Add(m.Os); if (m.Kind == "local") what.Add("this PC");
                 what.Add(Painter.PowerAndUptime(m));
                 string sub = Fit(what, right - hx, false);
                 if (sub.Length > 0) SayRight(sub, body, muted, hx, right, y, HeadH * u);
@@ -6960,7 +6973,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             else
             {
                 Say(AccountsTitle(m), bold, text, x, right, ay, ChipH * u); float first = x + titleW + 12 * u, ax = first;
-                float stop = m.DayWarning.Length > 0 ? SayRight(m.DayWarning, body, Palette.DayInk("yellow", dark), ax, right, ay, ChipH * u) - 12 * u : right;
+                float stop = !string.IsNullOrEmpty(m.DayWarning) ? SayRight(m.DayWarning, body, Palette.DayInk("yellow", dark), ax, right, ay, ChipH * u) - 12 * u : right;
                 foreach (FeedAccount a in d.Accounts)
                 {
                     string t = AccountText(m, a); float w = Wide(t, body) + 20 * u;
@@ -7141,8 +7154,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The last 24 hours as 1 bar in 2 parts.
         void Split(int ok, int bad, RectangleF r)
         {
-            if (r.Width < 40 * u || ok < 0 || bad < 0 || ok + bad <= 0) return;
-            float gap = ok > 0 && bad > 0 ? 2 * u : 0, a = (r.Width - gap) * ok / (ok + bad);
+            long total = (long)ok + bad;
+            if (r.Width < 40 * u || ok < 0 || bad < 0 || total <= 0) return;
+            float gap = ok > 0 && bad > 0 ? 2 * u : 0, a = (float)((r.Width - gap) * (double)ok / total);
             if (ok > 0 && bad > 0) a = Math.Max(r.Height, Math.Min(r.Width - gap - r.Height, a));
             if (ok > 0) Painter.Fill(g, Palette.Dot("green"), new RectangleF(r.X, r.Y, a, r.Height), r.Height / 2);
             if (bad > 0) Painter.Fill(g, Palette.DayMark("red", dark), new RectangleF(r.X + a + gap, r.Y, r.Width - a - gap, r.Height), r.Height / 2);
@@ -7181,7 +7195,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             for (int i = 0; i < n; i++)
             {
                 title[i] = Wrap(PlanFeed.Known(jobs[i].Title), body, jobW, 3); result[i] = Wrap(Result(jobs[i]), bold, colW[4], 3);
-                own[i] = jobs[i].Repo.Length > 0 && Wide(title[i][title[i].Count - 1], body) + Wide(" · " + jobs[i].Repo, body) > jobW;
+                own[i] = !string.IsNullOrEmpty(jobs[i].Repo) && Wide(title[i][title[i].Count - 1], body) + Wide(" · " + jobs[i].Repo, body) > jobW;
                 h[i] = rh + (Math.Max(title[i].Count + (own[i] ? 1 : 0), result[i].Count) - 1) * step;
             }
             // As many jobs as fit; the rest stand behind 1 row, at the end of the last table.
@@ -7210,7 +7224,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     if (paint) StateMark(j.State, new RectangleF(tx + 1 * u, ty + (rh - s) / 2, s, s));
                     foreach (string t in title[i]) { end = Say(t, body, text, jx, jr, ly, rh); ly += step; }
                     if (own[i]) Say(j.Repo, body, muted, jx, jr, ly, rh);
-                    else if (j.Repo.Length > 0) Say(" · " + j.Repo, body, muted, end, jr, ly - step, rh);
+                    else if (!string.IsNullOrEmpty(j.Repo)) Say(" · " + j.Repo, body, muted, end, jr, ly - step, rh);
                     string[] cells = Cells(j); cx = jr + colGap;
                     for (int c = 0; c < 4; c++) { Say(cells[c], body, text, cx, cx + colW[c], ty, rh); cx += colW[c] + colGap; }
                     ly = ty;
@@ -7384,15 +7398,19 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // "offline". os: "", "windows", "linux", "macos" or "android". sort: one of SortKeys, or "" for the configured order.
         public static List<Machine> Apply(List<Machine> ms, string search, string state, string os, string sort)
         {
+            List<Machine> list = new List<Machine>();
+            if (ms == null) return list;
             string[] words = (search ?? "").Trim().ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             string level = state == "working" ? "green" : state == "idle" ? "yellow" : state == "offline" ? "red" : "";
-            List<Machine> list = new List<Machine>();
             foreach (Machine m in ms)
             {
+                if (m == null) continue;
                 if (level.Length > 0 && m.Level != level) continue;
                 if (!string.IsNullOrEmpty(os) && !string.Equals(OsFamily(m), os, StringComparison.OrdinalIgnoreCase)) continue;
                 StringBuilder hay = new StringBuilder();
-                hay.Append(m.Name + " " + m.Code + " " + m.Os + " " + OsFamily(m) + " " + m.State + " " + Rules.Word(m) + " " + m.ProbeError + " " + string.Join(" ", m.Problems.ToArray()) + " " + string.Join(" ", m.CiBusyNames.ToArray()));
+                hay.Append(m.Name + " " + m.Code + " " + m.Os + " " + OsFamily(m) + " " + m.State + " " + Rules.Word(m) + " " + m.ProbeError
+                    + " " + (m.Problems != null ? string.Join(" ", m.Problems.ToArray()) : "")
+                    + " " + (m.CiBusyNames != null ? string.Join(" ", m.CiBusyNames.ToArray()) : ""));
                 foreach (FeedJob x in m.JobsNow) hay.Append(" " + x.Title + " " + x.Repo + " " + x.Who);
                 string h = hay.ToString().ToLowerInvariant();
                 bool all = true;
@@ -7400,7 +7418,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 if (all) list.Add(m);
             }
             Dictionary<Machine, int> order = new Dictionary<Machine, int>();
-            for (int i = 0; i < ms.Count; i++) order[ms[i]] = i;
+            for (int i = 0; i < ms.Count; i++) if (ms[i] != null && !order.ContainsKey(ms[i])) order[ms[i]] = i;
             Func<Machine, int> rank = delegate(Machine m) { return m.Level == "green" ? 0 : m.Level == "yellow" ? 1 : 2; };
             // Numbers sort largest first (the busiest, the fullest, the oldest heartbeat); a missing number sorts last.
             Func<double?, double?, int> desc = delegate(double? a, double? b) { return a.HasValue && b.HasValue ? b.Value.CompareTo(a.Value) : a.HasValue ? -1 : b.HasValue ? 1 : 0; };
@@ -7446,8 +7464,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static List<string> Notes(Machine m)
         {
             List<string> l = new List<string>();
-            if (m.HbBadge.Length > 0) l.Add(char.ToUpperInvariant(m.HbBadge[0]) + m.HbBadge.Substring(1));
-            l.AddRange(m.Problems);
+            if (!string.IsNullOrEmpty(m.HbBadge)) l.Add(char.ToUpperInvariant(m.HbBadge[0]) + m.HbBadge.Substring(1));
+            if (m.Problems != null) l.AddRange(m.Problems);
             return l;
         }
     }
@@ -7814,6 +7832,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return Math.Max(work.Top + gap, Math.Min(work.Bottom - cardH - gap, y));
         }
 
+        float DetailsScale()
+        {
+            if (details != null && !details.IsDisposed && details.IsHandleCreated)
+            {
+                uint dpi = 0; try { dpi = Native.GetDpiForWindow(details.Handle); } catch { }
+                if (dpi > 0) return dpi / 96f;
+            }
+            return AScale;
+        }
+
         // ------------------------------------------------ the extended view
         void ShowDetails()
         {
@@ -7834,7 +7862,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             collector.WantWork = true;
             if (!have) collector.Wake();
             detailsBusy = collector.Busy;
-            details.Display(shown, dark, scale, detailsBusy);
+            details.Display(shown, dark, DetailsScale(), detailsBusy);
             if (details.WindowState == FormWindowState.Minimized) details.WindowState = FormWindowState.Maximized;
             if (!details.Visible) details.Show();
             details.Activate();
@@ -7877,11 +7905,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Snapshot s = collector.Latest;
             // A config.json change can make the list shorter: a pointed-at cell past its end means none.
             if (s != null && s != shown && focus >= s.Machines.Count) focus = -1;
-            if (s != null && s != shown) { shown = s; if (allView != null) allView.SetData(shown); Redraw(); RedrawExtras(); if (card.Shown2) ShowCard(); if (details != null) { detailsBusy = collector.Busy; details.Display(shown, dark, scale, detailsBusy); } }
+            if (s != null && s != shown) { shown = s; if (allView != null) allView.SetData(shown); Redraw(); RedrawExtras(); if (card.Shown2) ShowCard(); if (details != null) { detailsBusy = collector.Busy; details.Display(shown, dark, DetailsScale(), detailsBusy); } }
             else
             {
                 if (card.Shown2 && (collector.Busy != cardBusy || ticks % 60 == 0)) ShowCard();   // "Checking now", and the age of old data
-                if (details != null && (collector.Busy != detailsBusy || ticks % 60 == 0)) { detailsBusy = collector.Busy; details.Display(shown, dark, scale, detailsBusy); }
+                if (details != null && (collector.Busy != detailsBusy || ticks % 60 == 0)) { detailsBusy = collector.Busy; details.Display(shown, dark, DetailsScale(), detailsBusy); }
             }
             if (ticks % 4 == 0) Housekeep(); else { KeepAboveTaskbar(pill); foreach (Bar b in extras) if (b.Want) KeepAboveTaskbar(b.Win); }
             HoverLogic();
@@ -7899,7 +7927,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
 
         void Housekeep()
         {
-            if (ticks % 16 == 0) { bool d = ReadDark(); if (d != dark) { dark = d; drawn = ""; foreach (Bar b in extras) b.Drawn = ""; if (card.Shown2) ShowCard(); if (details != null) details.Display(shown, dark, scale, collector.Busy); } }
+            if (ticks % 16 == 0) { bool d = ReadDark(); if (d != dark) { dark = d; drawn = ""; foreach (Bar b in extras) b.Drawn = ""; if (card.Shown2) ShowCard(); if (details != null) details.Display(shown, dark, DetailsScale(), collector.Busy); } }
             IntPtr tray = Native.FindWindowW("Shell_TrayWnd", null);
             // The shared widget strip at the top of the primary monitor (WidgetStrip.cs): Quick Settings lifts the
             // taskbar above every always-on-top window, so the pill sits in the strip and falls back to the taskbar
@@ -8309,6 +8337,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         bool menuOpen;
         DateTime menuClosed = DateTime.MinValue;
 
+        internal static string EscapeMenuText(string text) { return (text ?? "").Replace("&", "&&"); }
+
         // The menu for a right-click on a machine's cell (or on the card while it shows that machine).
         public static List<string> MenuLabels(Machine m)
         {
@@ -8369,7 +8399,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (m != null && !string.IsNullOrEmpty(m.Alias))
             {
                 string alias = m.Alias;
-                ToolStripItem t = new ToolStripMenuItem(MenuLabels(m)[0], null, delegate { OpenTerminal(alias); });
+                ToolStripItem t = new ToolStripMenuItem(EscapeMenuText(MenuLabels(m)[0]), null, delegate { OpenTerminal(alias); });
                 t.Padding = menu.Items[0].Padding;
                 menu.Items.Insert(0, t);
                 menu.Items.Insert(1, new ToolStripSeparator());
@@ -8550,7 +8580,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(Path.Combine(Log.Dir, "closed.txt"), Program.SessionKey()); } catch { }
             Log.Write("closed until the next sign-in");
             if (collector.History != null) collector.History.Save(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-            timer.Stop(); pill.HideQuiet(); card.HideQuiet();
+            timer.Stop(); outside.Stop(); timer.Dispose(); outside.Dispose(); pill.HideQuiet(); card.HideQuiet();
             foreach (Bar b in extras) b.Win.HideQuiet();
             SolarityWidgets.Strip.Leave(pill.Handle);   // out of the strip's layout before the strip may close
             SolarityWidgets.Strip.Close();   // gives the strip's space back when this widget hosted it
@@ -8570,7 +8600,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             uint pid = 0; IntPtr tray = Native.FindWindowW("Shell_TrayWnd", null);
             if (tray != IntPtr.Zero) Native.GetWindowThreadProcessId(tray, out pid);
             string explorerStart = "";
-            try { if (pid != 0) explorerStart = Process.GetProcessById((int)pid).StartTime.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture); } catch { }
+            try { if (pid != 0) using (Process p = Process.GetProcessById((int)pid)) explorerStart = p.StartTime.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture); } catch { }
             return Process.GetCurrentProcess().SessionId.ToString(CultureInfo.InvariantCulture) + "|" + explorerStart;
         }
 
@@ -10678,6 +10708,49 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 }
                 catch { sessOk = false; }
                 return scoreOk && applyOk && promptOk && sessOk;
+            });
+            check("DayView avoids 24h int overflow and null crashes, MachineFilter handles nulls, and WinUsage guards missing .claude.json", delegate
+            {
+                FeedMachine big = new FeedMachine { DaySucceeded = int.MaxValue, DayFailed = 1 };
+                string[] ld = DayView.LastDay(big);
+                FeedMachine neg = new FeedMachine { DaySucceeded = -1, DayFailed = 5 };
+                string[] lNeg = DayView.LastDay(neg);
+                string acct = DayView.AccountText(new Machine { Name = "Atlas", Day = null }, new FeedAccount { Name = "A", Active = true });
+                string resNull = DayView.Result(new FeedJob { State = "failed", Note = null });
+                string rcNull = DayView.ResetClock(null);
+                List<Machine> fNull = MachineFilter.Apply(null, "atlas", "", "", "");
+                Machine mBad = new Machine { Name = "Atlas", HbBadge = null, Problems = null, CiBusyNames = null };
+                List<Machine> fOne = MachineFilter.Apply(new List<Machine> { null, mBad }, "atlas", "", "", "");
+                string[] cells = MachineFilter.Cells(mBad, Sample().At);
+                return ld[0].IndexOf("2147483648", StringComparison.Ordinal) >= 0 && ld[0].IndexOf("99%", StringComparison.Ordinal) >= 0
+                    && lNeg[0] == "unknown" && acct == "A · active" && resNull == "failed: reason unknown" && rcNull == ""
+                    && fNull.Count == 0 && fOne.Count == 1 && cells.Length == 9
+                    && Probes.WinUsage.IndexOf("Test-Path -LiteralPath", StringComparison.Ordinal) >= 0
+                    && Probes.UnixUsage.IndexOf("tr -d '\\r\\n'", StringComparison.Ordinal) >= 0;
+            });
+            check("Painter.Summary handles RunningJobs > 0 with empty JobsNow and CardRows/WrapText guard null strings", delegate
+            {
+                Machine m = new Machine { Name = "Atlas", State = null, Os = null, Seat = null, HbBadge = null, DockerState = null, Hb = true, RunningJobs = 2, Day = new FeedMachine(), Level = "green" };
+                Row sum = Painter.Summary(m);
+                Snapshot sn = new Snapshot { At = Sample().At, OlympusOk = false, OlympusError = null, ConfigError = null };
+                sn.Machines.Add(m);
+                List<Row> rows = Painter.CardRows(sn, 5, false, -1, false, sn.At);
+                string gh = Painter.GhLine(m);
+                string wrapped;
+                using (Bitmap b = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(b)) using (Font f = new Font("Segoe UI", 12f, FontStyle.Regular, GraphicsUnit.Pixel))
+                    wrapped = Painter.WrapText(g, null, f, 100);
+                return sum != null && rows.Count > 0 && gh.IndexOf("gh:", StringComparison.Ordinal) == 0 && wrapped == "";
+            });
+            check("PillKey changes when a machine is renamed, guards empty Level, and menu text escapes ampersands", delegate
+            {
+                List<Machine> a = new List<Machine> { new Machine { Name = "Atlas", Level = "green" } };
+                List<Machine> b = new List<Machine> { new Machine { Name = "Nova", Level = "green" } };
+                bool renamed = Painter.PillKey(a) != Painter.PillKey(b);
+                bool emptyOk = false;
+                try { string k = Painter.PillKey(new List<Machine> { new Machine { Name = "Atlas", Level = "" } }); emptyOk = k.Length > 0; } catch { emptyOk = false; }
+                return renamed && emptyOk
+                    && Widget.EscapeMenuText("Open a terminal on R&D") == "Open a terminal on R&&D"
+                    && Widget.EscapeMenuText(null) == "";
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
