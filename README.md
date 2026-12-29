@@ -46,7 +46,7 @@ mark. Offline has a dashed mark and a dimmed name.
 | --- | --- | --- |
 | green | working | reachable, and at least 1 job runs there now in a [plan feed](#plan-feed) at most 15 min old |
 | yellow | idle | reachable, with no running job, or no fresh plan feed to know it from |
-| red | offline | ssh fails, the check did not answer within the 45 s round, or it has not been checked yet |
+| red | offline | ssh fails, the check did not answer within the 45 s round, a [tablet](#a-tablet)'s debug bridge does not reach it, or it has not been checked yet |
 
 The `local` machine is this PC, so it is never red. Show more details draws a machine no check has reached yet in grey.
 Problems (gh or Claude Code signed out, a heartbeat more than 6 min old, a disk or memory at 90 % or more, battery under
@@ -57,7 +57,7 @@ because the heartbeat counts the file cache as used memory.
 ## The card
 
 The card opens when you click the pill (never on hover) on the machine you clicked; while it is open it follows the
-machine under the pointer: that machine is shown in full, with every running job, and the other 4 show only their name line, any problems and
+machine under the pointer: that machine is shown in full, with every running job, and the others show only their name line, any problems and
 their first running job ("+2 more" when there are others).
 Click the pill again, or anywhere outside the card, to close it.
 
@@ -67,7 +67,8 @@ in its state colour (an offline tile's stale numbers are dimmed):
 - a badge with the mark `config.json` names (`icon`: `bolt`, `visor`, `prongs`, `sun` or `sword`; else the name's
   first letter) tinted by the state, name, OS, battery or AC, uptime, when Olympus last heard from it ("seen 2 min ago") and the state as a chip
 - any problem in plain words, as a tinted callout (shown for every machine, in focus or not)
-- CPU, RAM and disk as small meters (a meter turns yellow at the 90 % problem level for RAM and disks)
+- CPU, RAM and disk as small meters (a meter turns yellow at the 90 % problem level for RAM and disks); a tablet has battery,
+  RAM and disk. A value that was not read says "no reading" over an empty bar, never 0
 - Claude Code: signed in or out, the number of running `claude -p` runs and of `claude` processes
 - each running job of the plan feed: title, repo, ETA ("late" once it has passed), account, model and thinking mode, and
   its passed checks with a progress bar ("3 of 5 checks")
@@ -80,10 +81,10 @@ A machine renamed in `config.json` keeps its past: list the old name under `form
 alerts under either name count for the same machine. A machine taken out of `config.json` is no longer shown; its old
 uptime rows are ignored until they age out.
 
-Each tile is closed (its verdict and 2 to 4 numbers) or open (everything); click a tile to switch it. The card opens as
+Each tile is closed (its verdict, its hardware in 1 line and 2 to 4 numbers) or open (everything); click a tile to switch it. The card opens as
 many as fit, working machines first, and an offline machine takes 1 line.
 
-When Olympus does not answer, a callout above the footer says so. The
+When Olympus does not answer, a callout above the footer says so, and the hardware comes from the widget's own check. The
 footer says "Checking now…" while a round runs (also right after Refresh now) and adds the result's age, as in
 "Updated 14:02 (7 min ago)", once it is 3 min old. The card and the right-click menu follow the Windows light or dark
 theme, and the card shrinks the list of running jobs to fit the screen.
@@ -95,7 +96,8 @@ extended view: a window, maximized on the pill's monitor, with 1 card per machin
 fill the window; with an odd number of machines the last card takes its whole row. A card shows, from top to bottom:
 
 - **Head:** name, state, operating system, power and uptime; its problems in 1 line; then CPU, RAM, disks and the
-  5-hour limit of its Claude account as bars (the limit green under 70 %, yellow from 70 %, red from 90 %)
+  5-hour limit of its Claude account as bars (the limit green under 70 %, yellow from 70 %, red from 90 %); a tablet has
+  battery, RAM and disk
 - **1 line of facts:** when the 5-hour limit resets, today's score, Docker, CI runners, pool jobs, `claude -p` and
   work-hours runs, and the uptime of the last 15 days
 - **AI accounts:** 1 chip per account, filled with the number of its running jobs while it is active ("1 late" for a job
@@ -135,9 +137,9 @@ unknown, not offline, and a day with less than 15 min on record shows grey.
 
 **Show all machines** (right-click menu) opens a resizable list window with one row per machine: name, state, OS,
 last seen, running jobs, CPU, disk, 15-day uptime and problems. Search matches the name, code, OS, state,
-problems, running jobs and busy runners; the State filter keeps working, idle or offline machines, the OS filter Windows, Linux or macOS; a column
+problems, running jobs and busy runners; the State filter keeps working, idle or offline machines, the OS filter Windows, Linux, macOS or Android; a column
 title sorts by it (names A to Z; numbers largest first, missing ones last). It says how many match ("3 of 5
-machines"), updates with every round, and keeps the search, filters and sort in settings.txt. Double-click a machine to open a terminal on it.
+machines"), updates with every round, and keeps the search, filters and sort in settings.txt. Double-click a computer to open a terminal on it.
 
 ## config.json: which machines to show
 
@@ -150,7 +152,8 @@ PC alone, under its Windows name. **Edit config** (right-click menu) creates it 
 {
   "machines": [
     { "name": "Atlas", "code": "AT", "kind": "local", "os": "Windows 11 Home", "seat": "kronos", "former": ["Kronos"], "icon": "bolt", "runners": ["atlas-", "build-pc-"] },
-    { "name": "Build box", "ssh": "build-box", "kind": "unix", "os": "Ubuntu 24.04" }
+    { "name": "Build box", "ssh": "build-box", "kind": "unix", "os": "Ubuntu 24.04" },
+    { "name": "Echo", "kind": "android", "via": "Build box", "device": "echo-tablet:5555", "os": "Android 16" }
   ],
   "runnerSources": ["orgs/example-org", "repos/example-org/demo-app"],
   "scoresUrl": "https://dashboard.example.com/api/scores/today",
@@ -158,17 +161,51 @@ PC alone, under its Windows name. **Edit config** (right-click menu) creates it 
 }
 ```
 
-Each machine needs a `name` (up to 20 characters, shown in full on the pill) and, unless `kind` is `local` (this PC,
-at most 1), an `ssh` host alias. `code` (1 to 3 letters or digits, used in the log) defaults to the first 2 letters,
-`kind` (`local`, `win` or `unix`) to `unix`. `seat` is the compute-pool seat (the dashboard's id for its score),
+Each machine needs a `name` (up to 20 characters, shown in full on the pill) and an `ssh` host alias, unless `kind` is
+`local` (this PC, at most 1) or `android` ([a tablet](#a-tablet)). `code` (1 to 3 letters or digits, used in the log) defaults to the first 2 letters,
+`kind` (`local`, `win`, `unix` or `android`) to `unix`. `seat` is the compute-pool seat (the dashboard's id for its score),
 `former` the names it had before, `icon` its badge mark and `runners` the name prefixes of its GitHub and Docker
 runners. `id` and `host` (both optional) are other names the plan feed may use for it. `runnerSources` lists the GitHub runner lists to read (`orgs/<org>` or `repos/<owner>/<repo>`) and
 `scoresUrl` the dashboard's day-score address, `planFeed` the [plan feed](#plan-feed)'s file; leave any out to skip it. 1 to 8 machines fit the pill. The widget
 checks the file every 5 s and before each round and uses a saved change at once. A file it cannot read or parse keeps
 the last good list and shows the reason in the card, for example "config.json: … (still using the last good config)".
 
+### A tablet
+
+A tablet has no ssh server, so the widget reads it through the Android debug bridge (adb) of a computer in the list. Its
+entry in `config.json` has:
+
+- `kind`: `android`
+- `via`: the `name` of the computer that holds the debug bridge (this PC, or a Windows, Linux or macOS machine of the list)
+- `device`: the tablet's name there, as `adb devices` prints it on that computer (letters, digits, spaces and `. _ : - ( )`)
+- `bridgePort` (optional): the port of the debug bridge on that computer, when it is not 5037
+
+Its `os` defaults to `Android`, it needs no `ssh`, and the plan feed's file cannot be on it.
+
+Connect the tablet to that computer 1 time yourself: `adb devices` must list it as `device`. In every round the widget asks
+the running debug bridge for 4 readings: battery (`dumpsys battery`), memory (`/proc/meminfo`), storage (`df -k /data`) and
+uptime (`/proc/uptime`). It reaches the bridge through ssh (`ssh -W 127.0.0.1:5037 <alias>`, so the ssh server there must
+allow TCP forwarding, as OpenSSH does by default) and never runs the adb program: it does not start, stop or restart the
+bridge and does not pair. It does not read files, apps, messages or accounts of the tablet.
+
+A tablet shows battery, RAM, disk, whether it charges, its uptime and its jobs from the plan feed. It has no CPU load,
+heartbeat, Claude Code sign-in, 5-hour limit, Docker or CI runners, and no terminal in the menu. When it does not answer it
+is offline, every value says "no reading" and the card says why:
+
+| The card says | What to check |
+| --- | --- |
+| not connected to the debug bridge on Build box | the tablet is off or outside the network, or `adb devices` lists it under another name |
+| it has not approved the debug bridge on Build box | the question "Allow USB debugging?" waits on the tablet |
+| the debug bridge on Build box lists it as offline | the connection hangs: unlock the tablet or connect it again |
+| the debug bridge on Build box did not answer | the bridge does not run there (`adb start-server` on that computer starts it), or it uses another port (`bridgePort`) |
+| ssh to Build box failed (…) | that computer, or its ssh access |
+
+The tablet counts as offline in the uptime bars and the alerts also while that computer or its debug bridge is off.
+
+## The menu and the alerts
+
 Right-click the pill or the card for: Open a terminal on <machine> (on that machine's cell, or the card showing it;
-Windows Terminal running `ssh <alias>`, not on this PC), Show more details, Show all machines, Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log, Edit config, Open the data folder,
+Windows Terminal running `ssh <alias>`, not on this PC or a tablet), Show more details, Show all machines, Refresh now (also re-checks sign-in), Open Olympus Machines, Open the log, Edit config, Open the data folder,
 Reset position, Start with Windows (on or off: the scheduled task that starts the widget at sign-in and every 5 minutes), About (shows the version), Uninstall (asks first, then runs the installed uninstall.ps1), Close until the next sign-in. Refresh every sets how often the machines are checked: 1, 2, 5 or 10 minutes (1 minute by default; saved in settings.txt). Drag the pill to move it; Reset position puts it back to the left of
 the other taskbar pills.
 
@@ -234,18 +271,23 @@ ever appears. The widget runs at normal priority (Task Scheduler's default is be
 held each probe's start up):
 
 1. **Olympus heartbeats** (hardware, Docker): the `olympus_machines` MCP tool at the address and with the Bearer
-   header Claude Code already keeps in `~/.claude.json` (`mcpServers.olympus`).
-2. **Process counts and the plan feed**: a probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on
+   header Claude Code already keeps in `~/.claude.json` (`mcpServers.olympus`). This PC's hardware comes only from here.
+2. **Hardware over ssh** on every other machine: CPU load over 1 s, memory, disks, power and uptime, so a machine that
+   sends no heartbeat shows them too. A heartbeat at most 6 min old wins; the check fills what it does not have. An
+   account without administrator rights is enough: Windows is read with .NET and `GetSystemTimes` (no WMI, no performance
+   counters), Linux with `/proc`, `/sys/class/power_supply` and `df`, macOS with `top`, `sysctl`, `pmset` and `df`.
+3. **Tablets**: battery, memory, storage and uptime through the debug bridge of another computer ([a tablet](#a-tablet)).
+4. **Process counts and the plan feed**: a probe over ssh (Windows OpenSSH, `BatchMode`, 10 s timeout) on
    every other machine, and a local check on this PC: the number of `claude` processes and of those whose arguments
    include `-p` or `--print`, and on the `planFeed` machine the feed's file. No transcript is read.
    Windows machines get the whole probe inside `powershell -EncodedCommand` (never on stdin: Windows OpenSSH
    sometimes never passed on the end of stdin, and PowerShell then waited for it forever); Unix machines get it on
    stdin through `sh -s`.
-3. **Sign-in state** every 10 minutes per machine (and on Refresh now): `gh auth status -h github.com` (exit 0 = signed
+5. **Sign-in state** every 10 minutes per machine (and on Refresh now): `gh auth status -h github.com` (exit 0 = signed
    in) and `claude auth status` (`loggedIn`).
-4. **GitHub runners**: `gh api` on this PC for the runner lists `config.json` names (`runnerSources`), mapped to
+6. **GitHub runners**: `gh api` on this PC for the runner lists `config.json` names (`runnerSources`), mapped to
    machines by name prefix. Skipped silently when it fails or none are listed.
-5. **Today's score** (optional) every 5 minutes: `GET` the `scoresUrl` from `config.json` (the company dashboard),
+7. **Today's score** (optional) every 5 minutes: `GET` the `scoresUrl` from `config.json` (the company dashboard),
    matched to each machine by its `seat`, else its name. See
    [Today's score](#todays-score).
 

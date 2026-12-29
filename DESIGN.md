@@ -2,7 +2,7 @@
 
 ## Brief
 
-- **Who:** the owner, watching a small fleet of their own computers (4 built in, more from `config.json`).
+- **Who:** the owner, watching a small fleet of their own computers and tablets (up to 8, from `config.json`).
 - **When:** at a glance, many times a day, from the taskbar pill; the details card (a click on the pill) when something looks off.
 - **Decision it helps make:** which machine is working, idle or offline, and is any of them near a limit (disk, RAM,
   Claude Code 5-hour limit), and is its day plan on track (jobs that succeeded, failed or run late)?
@@ -10,7 +10,8 @@
 - **Evidence they need:** the state verdict per machine, its hardware, every disk, Docker, CI runners, its Claude Code
   5-hour limit, its AI accounts and every job with its ETA and result.
 
-Hardest screen: the details card on the 14" laptop (1536 x 960 DIP screen, 1536 x 872 DIP work area under the top strip) with 5 machines and several jobs each.
+Hardest screens: the details card on the 14" laptop (1536 x 960 DIP screen, 1536 x 872 DIP work area under the top strip) with 5 machines and several jobs each,
+and on a 1920 x 1080 px screen at 150 % (1280 x 632 DIP work area) with 7 machines, all closed.
 
 ## Direction: "Solarity widget family"
 
@@ -53,8 +54,9 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   columns so the tallest column is as short as possible, keeping the machines' order down each column; each column's
   free room sits only at its bottom and is never taller than 1 tile row (a self-test checks both screens; `--test-ux`
   prints the extended view's card rectangles).
-- **Closed and open tiles:** a closed tile shows its head (name, heartbeat badge, state chip), the verdict line and 2 to
-  4 numbers (CPU, RAM, disk, the 5-hour limit as "5-hour 0%"); a click on the tile opens or closes it. An
+- **Closed and open tiles:** a closed tile shows its head (name, heartbeat badge, state chip), 1 quiet line with its system
+  and its hardware in words ("Windows 11 Home · CPU 12% · RAM 41% · Disk 63%") and 2 to 4 numbers (the 5-hour limit as
+  "5-hour 0%", the pool's pace, the running job); a click on the tile opens or closes it. An
   offline machine is 1 line (name, "offline · seen …"), wrapping to a 2nd line only when its error does not fit.
   Long text never ends in "…" when it fits in 2 or 3 lines: problems, the
   offline line and the Containers line to 2 (issue 162). The card opens tiles to fill its room in this order: the
@@ -63,11 +65,20 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   work-hours runs, containers, 15-day uptime, Claude usage and gh sign-in), and after that the content is drawn up to
   1.5x larger (`FillZoom`, in 5% steps) while the columns, the rich tiles and every job still fit; the gaps stay
   16 px.
+- **No reading:** a value nobody could read is the words "no reading" in the sub text colour over an outline without a track (an
+  empty track would look like 0 %): never 0, never a dash, never a gauge left out, so every tile keeps its 3 columns and a gap is
+  seen at once. A closed tile, and a low card of the extended view without room for it 3 times, say it once ("CPU, RAM and disk:
+  no reading"). Where the value came from (a heartbeat or the widget's own check) is not shown: it changes nothing the owner
+  would do.
+- **The line under a name:** system, readings, seat, "seen …", "this PC". A tile too narrow for it drops whole parts from its end,
+  never a reading and never half a word.
+- **Tablet:** its gauges are battery, RAM and disk; charging and uptime stand in the line under its name. It has no CPU, limit,
+  Docker, CI or sign-in rows, not even empty ones. Its state names the computer it is reached through ("idle · via Atlas").
 - **Heartbeat badge:** a stale or missing Olympus heartbeat is 1 small chip in the tile's head ("heartbeat 9 min old",
   "no heartbeat"), not a problem line.
 - **Names:** every shown name, ssh alias, seat, former name and runner prefix comes from the owner's `config.json`;
   the repo is public and names no real machine. Samples, tests and screenshots use a made-up fleet (Atlas, Iris,
-  Selene, Nyx, with Forge in the tests).
+  Selene, Nyx, with Forge, Rhea and the tablet Echo in the tests).
 - **Pool row:** a machine that runs compute-pool jobs shows its job (repo#issue, or "idle"), its weekly pace against the
   target and its seat ("Iris · okeanos@ seat").
 - **Header:** the title and 1 hero verdict line beside it, 18 px on a soft chip of its state's surface (a warning icon
@@ -86,8 +97,8 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   small panels; the Claude Code 5-hour limit with 70% and 90% marks; every running job with its
   ETA and passed checks, the claude -p run count on the Running jobs line.
 - **Shrinking for short screens:** spacing tightens first, then the busy-runner names go, then tiles drop their meters,
-  panels and limits one at a time (offline first, then idle; never the machine in focus), keeping their verdict,
-  problems and jobs; only then are jobs cut per tile as "+N more" (machines out of focus first), and any room
+  panels and limits one at a time, a closed tile its row of numbers (offline first, then idle; never the machine in focus),
+  keeping their verdict, problems and jobs; only then are jobs cut per tile as "+N more" (machines out of focus first), and any room
   left is given back 1 job at a time. Lists are cut only after everything else.
 - **Focus:** pointing at a pill cell outlines that machine's tile in the link colour and protects its jobs from cuts.
 - The heartbeat has no GPU or temperature reading, so the card shows neither.
@@ -106,7 +117,7 @@ Colours are roles in `src/MachinesWidget.cs` (`Palette`); components never use r
 | Offline, over a limit (mark / text) | #F87171 / #FF9494 | #F87171 / #B91C1C |
 | Extended view: amber text; red mark / text | #FBBF24; #F87171 / #F87171 | #C2410C; #B91C1C / #B91C1C |
 | Link, focus outline | #93C5FD | #1D4ED8 |
-| CPU / RAM / disk meters | #60A5FA / #2DD4BF / #818CF8 | #2563EB / #0D9488 / #4F46E5 |
+| CPU and battery / RAM / disk meters | #60A5FA / #2DD4BF / #818CF8 | #2563EB / #0D9488 / #4F46E5 |
 
 - Text sits on state tints of at most 24 (dark) or 30 (light) alpha, limits panels at most 30 / 40, tile washes at most
   20 / 30, so every text colour is at least 4.5:1 on the card, both tile gradient ends and every tint in both themes

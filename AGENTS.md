@@ -15,13 +15,16 @@ What it shows and why is in [README.md](README.md).
 
 ## Build and layout
 
-- `src/MachinesWidget.cs`: the whole app, 1 C# file of about 6,700 lines, built with Windows' own `csc.exe`
+- `src/MachinesWidget.cs`: the whole app, 1 C# file of about 9,700 lines, built with Windows' own `csc.exe`
   (`%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`), no .NET SDK, so C# 5 only. Its header comment lists
   every command-line mode. Jump to a class with `git grep -n "class <Name>" src/MachinesWidget.cs` and read that
   range, not the whole file. Where things live, by class name:
   - `Rules`: the 3 states and the problem rules (working = a job running there in a fresh plan feed, stale heartbeat, full disk, low battery).
   - `Probes`: the read-only ssh probe scripts sent to each machine; `Collector`: one collection round, parsing the
     probe output and the Olympus heartbeats; `Proc`: child processes with timeouts, never with a console window.
+  - `Hardware`: the values the widget's own check read (null = not read, shown as "no reading"; `Rules.PickHardware` puts a
+    fresh heartbeat before them); `Bridge`: a tablet's values from the running debug bridge of the computer in `via`. It
+    talks to the bridge's port and never runs adb; `--test-probe` talks to a made-up bridge.
   - `PlanFeed`, `FeedMachine`, `FeedJob`, `FeedAccount`: each machine's AI accounts, jobs and results from the plan feed,
     the JSON file README.md "Plan feed" defines (`SampleFeedJson` is the made-up one); the widget never decides a result.
   - `SessionParser`, `Plan`, `Prompts`: reading a Claude Code transcript (task step, last prompt); `WorkInfo`,
@@ -110,6 +113,6 @@ What it shows and why is in [README.md](README.md).
 Every piece of this repo's work is a GitHub issue in this repo, and every issue lives in exactly 1 of its 2 projects; no other repo's work goes there.
 
 - **[Machine Fleet Status Widget · Product](https://github.com/orgs/Solarity-AI/projects/126)**: Epic → Feature → User Story → Task or Bug. **[Machine Fleet Status Widget · Testing](https://github.com/orgs/Solarity-AI/projects/127)**: Test Plan → Test Suite → Test Case, and Test Plan → Test Run → Test Execution. Each project's README explains its fields and views.
-- Type is the org issue type, and every title starts with it ("Bug - Login fails"; a job on Chariot adds it within 15 min). Priority, Severity, Effort, Start date and Target date are org issue fields; Status, Area, Worked by, Hours and Week are project fields.
+- Type is the org issue type, and every title starts with it ("Bug - Login fails"; a scheduled job adds it within 15 min). Priority, Severity, Effort, Start date and Target date are org issue fields; Status, Area, Worked by, Hours and Week are project fields.
 - Code: `node ~/.local/bin/ai-ship.mjs` files the issue, branch and PR. Work outside the repo for this product (servers, cloud, configs) is still filed here as an issue and closed with what was done.
 - Set Priority (Urgent, High, Medium, Low, Later) and a parent on every new issue; an issue with neither lands in the 📥 Inbox view.
