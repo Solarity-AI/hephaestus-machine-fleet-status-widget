@@ -294,6 +294,10 @@ if (Test-Section 'install') {
     $uErrs = $null; $uText = [IO.File]::ReadAllText((Join-Path $root 'uninstall.ps1'))
     [void][System.Management.Automation.Language.Parser]::ParseInput($uText, [ref]$null, [ref]$uErrs)
     Write-Result ($uErrs.Count -eq 0 -and $uText.IndexOf('Set-Location') -gt 0 -and $uText.IndexOf('Set-Location') -lt $uText.IndexOf('Remove-Item -LiteralPath $dir')) 'uninstall.ps1 parses and leaves the widget folder before deleting it' (($uErrs | ForEach-Object { $_.Message }) -join ' | ')
+    # Stop-Widget terminates the whole process tree (not only direct children), and a task registration/start error rolls back.
+    $stopFn = [regex]::Match($text, '(?s)function Stop-Widget.*?\n\}').Value
+    Write-Result ($stopFn -match 'taskkill\.exe.*\/T \/F') 'install.ps1 Stop-Widget terminates the full widget process tree' ''
+    Write-Result ($text -match '(?s)Register-ScheduledTask.*?Start-ScheduledTask.*?catch\s*\{\s*Undo-Install') 'install.ps1 rolls back via Undo-Install if scheduled task registration or start fails' ''
     # The hourly release check is turned on last, after the new version runs, and a failure there never stops it.
     $iOld = $text.IndexOf('Remove-OldExe $exe'); $iRu = $text.IndexOf('Register-ReleaseUpdate -Updater')
     Write-Result ($iOld -gt 0 -and $iRu -gt $iOld -and $text.Substring($iRu) -notmatch 'throw|Undo-Install') 'install.ps1 turns on the release check only after a good install, and never fails on it' "(reported in $iOld, release check $iRu)"

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `install.ps1` now terminates the widget's full process tree when stopping an existing instance and automatically rolls back to the previous version if registering or starting the scheduled task fails after swapping the executable.
 - Renaming a machine in `config.json` now redraws the pill immediately even when state and score stay the same, machine names containing `&` display literally in the right-click menu instead of becoming mnemonics, Show more details scales to its own monitor's DPI, and widget shutdown disposes its timers and process handles cleanly.
 - Windows Claude usage checks no longer emit stderr noise when `.claude.json` is absent, Show more details prevents integer overflow in 24-hour job totals and guards null plan/account/note fields, and Show all machines guards null lists and heartbeat badges.
 - Hover-card summaries no longer crash when a machine reports running jobs without a matching job list, and card row/text helpers guard null state, OS, Docker, and error strings.
