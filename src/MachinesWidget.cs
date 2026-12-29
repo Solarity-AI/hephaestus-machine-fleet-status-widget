@@ -6125,6 +6125,7 @@ if (Test-Path -LiteralPath $p) {
         public static Settings Parse(string[] lines, long nowUnix)
         {
             Settings s = new Settings();
+            if (lines == null) return s;
             foreach (string l in lines)
             {
                 if (l == null) continue;
@@ -6436,10 +6437,18 @@ if (Test-Path -LiteralPath $p) {
             return sb.ToString();
         }
 
+        internal static string SafeLaunch(string launch)
+        {
+            string s = (launch ?? "").Trim();
+            if (s.Length == 0 || Regex.IsMatch(s, "\\s")) return "";
+            return s.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? s : "";
+        }
+
         // Clicking the notification opens launch; the attribution line names the widget (the app shown is PowerShell).
         public static string Xml(string title, string text, string launch)
         {
-            return "<toast" + (string.IsNullOrEmpty(launch) ? "" : " activationType=\"protocol\" launch=\"" + Esc(launch) + "\"") + "><visual><binding template=\"ToastGeneric\"><text>" + Esc(title)
+            string safe = SafeLaunch(launch);
+            return "<toast" + (safe.Length == 0 ? "" : " activationType=\"protocol\" launch=\"" + Esc(safe) + "\"") + "><visual><binding template=\"ToastGeneric\"><text>" + Esc(title)
                 + "</text><text>" + Esc(text) + "</text><text placement=\"attribution\">" + Esc(Attribution) + "</text></binding></visual></toast>";
         }
 
@@ -6466,6 +6475,7 @@ if (Test-Path -LiteralPath $p) {
                 psi.CreateNoWindow = true; psi.UseShellExecute = false; psi.WindowStyle = ProcessWindowStyle.Hidden;
                 using (Process p = Process.Start(psi))
                 {
+                    if (p == null) return false;
                     IntPtr job = Proc.TrackTree(p);
                     try
                     {
@@ -6498,6 +6508,7 @@ if (Test-Path -LiteralPath $p) {
                 System.Xml.XmlReaderSettings xs = new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null };
                 using (StringReader sr = new StringReader(xml.Trim().TrimStart('\uFEFF')))
                 using (System.Xml.XmlReader xr = System.Xml.XmlReader.Create(sr, xs)) d.Load(xr);
+                if (d.DocumentElement == null || d.DocumentElement.LocalName != "Task") return State.Missing;
                 System.Xml.XmlNode n = d.SelectSingleNode("/*[local-name()='Task']/*[local-name()='Settings']/*[local-name()='Enabled']");
                 return n != null && n.InnerText.Trim().Equals("false", StringComparison.OrdinalIgnoreCase) ? State.Off : State.On;
             }
@@ -7904,7 +7915,7 @@ if (Test-Path -LiteralPath $p) {
             string path = MachineConfig.FilePath;
             try
             {
-                if (!File.Exists(path)) { Directory.CreateDirectory(Log.Dir); File.WriteAllText(path, MachineConfig.Starter(MachineConfig.HostName), new UTF8Encoding(false)); Log.Write("config.json created for this PC (config.example.json shows every key)"); }
+                if (!File.Exists(path)) { Log.WriteAtomic(path, MachineConfig.Starter(MachineConfig.HostName)); Log.Write("config.json created for this PC (config.example.json shows every key)"); }
             }
             catch (Exception e) { Log.Write("config.json not created: " + e.Message); }
             try { Process.Start(path); }
@@ -8593,7 +8604,7 @@ if (Test-Path -LiteralPath $p) {
         void Quit()
         {
             // The scheduled task restarts the widget every 5 minutes; a marker for this sign-in keeps it closed.
-            try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(Path.Combine(Log.Dir, "closed.txt"), Program.SessionKey()); } catch { }
+            try { Log.WriteAtomic(Path.Combine(Log.Dir, "closed.txt"), Program.SessionKey()); } catch { }
             Log.Write("closed until the next sign-in");
             if (collector.History != null) collector.History.Save(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             timer.Stop(); outside.Stop(); timer.Dispose(); outside.Dispose(); pill.HideQuiet(); card.HideQuiet();
@@ -10814,6 +10825,20 @@ if (Test-Path -LiteralPath $p) {
                 finally { try { if (File.Exists(binPath)) File.Delete(binPath); } catch { } }
                 return rulesSafe && nullSafe && probesSafe && hangMono && logClean && binOk;
             });
+            check("Toast allows only http/https launch URLs, StartupTask rejects non-Task XML, Settings.Parse handles null, and unknown CLI args are refused", delegate
+            {
+                string badToast = Toast.Xml("A", "B", "file:///C:/Windows/System32/cmd.exe");
+                string msdtToast = Toast.Xml("A", "B", "ms-msdt:foo");
+                string goodToast = Toast.Xml("A", "B", "https://example.com/a");
+                bool toastOk = !badToast.Contains("launch=") && !msdtToast.Contains("launch=") && goodToast.Contains("launch=\"https://example.com/a\"");
+                bool taskOk = StartupTask.FromXml("<Error><Settings><Enabled>true</Enabled></Settings></Error>") == StartupTask.State.Missing
+                    && StartupTask.FromXml("<Task><Settings><Enabled>true</Enabled></Settings></Task>") == StartupTask.State.On;
+                bool setOk = false;
+                try { setOk = Settings.Parse(null).IntervalSec == 60; } catch { }
+                bool cliOk = Program.IsWidgetStartArgs(new string[0]) && Program.IsWidgetStartArgs(new string[] { "--replace" })
+                    && !Program.IsWidgetStartArgs(new string[] { "--unknown" }) && !Program.IsWidgetStartArgs(new string[] { "--replace", "extra" });
+                return toastOk && taskOk && setOk && cliOk;
+            });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
             return fail == 0 ? 0 : 1;
@@ -11614,7 +11639,12 @@ if (Test-Path -LiteralPath $p) {
             {
                 // The day scores' read token from standard input, saved with DPAPI; the widget picks it up within 5 min.
                 // A second argument saves to that file instead (the tests, so they never touch the real token).
-                try { int rc = Scores.SaveToken(Console.In.ReadToEnd(), args.Length == 2 ? args[1] : Scores.TokenPath); Log.Write(rc == 0 ? "score token saved or removed" : "score token refused (bad shape)"); return rc; }
+                try
+                {
+                    int rc = Scores.SaveToken(Console.In.ReadToEnd(), args.Length == 2 ? args[1] : Scores.TokenPath);
+                    if (args.Length == 1) Log.Write(rc == 0 ? "score token saved or removed" : "score token refused (bad shape)");
+                    return rc;
+                }
                 catch (Exception e) { Console.WriteLine("\u274C could not save the token: " + e.Message); return 1; }
             }
             if (args.Length == 2 && args[0] == "--selftest")
@@ -11638,6 +11668,11 @@ if (Test-Path -LiteralPath $p) {
                 File.AppendAllText(args[1], "reachability " + result + "\nplan feed " + plan + "\nhardware " + hardware + "\nbridge " + bridge + "\n");
                 return result == "passed" && plan == "passed" && hardware == "passed" && bridge == "passed" ? 0 : 1;
             }
+            if (!IsWidgetStartArgs(args))
+            {
+                try { Console.Error.WriteLine("Unknown arguments: " + string.Join(" ", args)); } catch { }
+                return 2;
+            }
 
             try
             {
@@ -11656,12 +11691,14 @@ if (Test-Path -LiteralPath $p) {
                 try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { try { Native.SetProcessDPIAware(); } catch { } }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                try { Directory.CreateDirectory(Log.Dir); File.WriteAllText(Path.Combine(Log.Dir, "running.txt"), "running " + DateTime.Now.ToString("o") + "\n"); } catch { }
+                try { Log.WriteAtomic(Path.Combine(Log.Dir, "running.txt"), "running " + DateTime.Now.ToString("o", CultureInfo.InvariantCulture) + "\n"); } catch { }
                 Log.Write("started (pid " + Process.GetCurrentProcess().Id + (args.Length == 1 && args[0] == "--replace" ? ", replacing a hung copy" : "") + ")");
                 HangGuard.Start(Log.Write);
                 Application.Run(new Widget());
             }
             return 0;
         }
+
+        internal static bool IsWidgetStartArgs(string[] args) { return args == null || args.Length == 0 || (args.Length == 1 && args[0] == "--replace"); }
     }
 }
