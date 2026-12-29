@@ -3004,18 +3004,21 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 object l = J.Get(o, "latest");
                 if (l == null) continue;
                 m.Hb = true;
-                m.Cpu = J.Num(J.Get(l, "cpuPercent")); m.CpuCount = J.Num(J.Get(l, "cpuCount"));
-                m.MemUsed = J.Num(J.Get(l, "memUsedBytes")); m.MemTotal = J.Num(J.Get(l, "memTotalBytes"));
-                m.Uptime = J.Num(J.Get(l, "uptimeSeconds"));
+                double? cpu = J.Num(J.Get(l, "cpuPercent")); m.Cpu = cpu >= 0 && cpu <= 100 ? cpu : null;
+                double? cpus = J.Num(J.Get(l, "cpuCount")); m.CpuCount = cpus > 0 ? cpus : null;
+                double[] mem = Hardware.Part(J.Num(J.Get(l, "memUsedBytes")), J.Num(J.Get(l, "memTotalBytes")));
+                if (mem != null) { m.MemUsed = mem[0]; m.MemTotal = mem[1]; }
+                double? up = J.Num(J.Get(l, "uptimeSeconds")); m.Uptime = up > 0 ? up : null;
                 foreach (object d in J.Arr(J.Get(l, "disks")))
                 {
-                    double? u = J.Num(J.Get(d, "usedBytes")), tt = J.Num(J.Get(d, "totalBytes"));
-                    if (u.HasValue && tt.HasValue && tt.Value > 0) m.Disks.Add(new double[] { u.Value, tt.Value });
+                    double[] dp = Hardware.Part(J.Num(J.Get(d, "usedBytes")), J.Num(J.Get(d, "totalBytes")));
+                    if (dp != null) m.Disks.Add(dp);
                 }
-                m.OnAc = J.Bool(J.At(l, "power", "onAc")); m.Battery = J.Num(J.At(l, "power", "batteryPercent"));
+                m.OnAc = J.Bool(J.At(l, "power", "onAc"));
+                double? bat = J.Num(J.At(l, "power", "batteryPercent")); m.Battery = bat >= 0 && bat <= 100 ? bat : null;
                 object dk = J.Get(l, "docker");
                 m.DockerState = J.Str(J.Get(dk, "state")) ?? "";
-                double? c = J.Num(J.Get(dk, "containersRunning")); m.Containers = c.HasValue ? (int?)(int)c.Value : null;
+                double? c = J.Num(J.Get(dk, "containersRunning")); m.Containers = c >= 0 && c <= int.MaxValue ? (int?)(int)Math.Round(c.Value) : null;
                 foreach (object r in J.Arr(J.Get(dk, "runners"))) { m.DockerRunners++; if (J.Str(J.Get(r, "state")) == "running") m.DockerRunnersUp++; }
             }
         }
@@ -3413,6 +3416,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static string[] SafeDirs(string dir) { try { return Directory.GetDirectories(dir); } catch { return new string[0]; } }
         static string[] SafeFiles(string dir, string pattern) { try { return Directory.GetFiles(dir, pattern, SearchOption.TopDirectoryOnly); } catch { return new string[0]; } }
 
+        static double? Finite(double? v) { return v.HasValue && !double.IsNaN(v.Value) && !double.IsInfinity(v.Value) ? v : null; }
+
         // ------------------------------------------------ status.json (no token, no secrets: what the card shows)
         public static void Save(Snapshot s, string path)
         {
@@ -3444,9 +3449,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     if (s.Register != null) { string dk = s.Register.KindOf(m); o["deviceKind"] = dk.Length > 0 ? (object)dk : null; }
                     o["problems"] = m.Problems;
                     o["lastSeenAt"] = m.LastSeen.HasValue ? m.LastSeen.Value.ToString("o") : null;
-                    o["cpuPercent"] = m.Cpu; o["memPercent"] = Rules.MemPercent(m);
-                    List<object> disks = new List<object>(); foreach (double[] d in m.Disks) disks.Add(Math.Round(d[0] / d[1] * 100, 1));
-                    o["diskPercent"] = disks; o["onAc"] = m.OnAc; o["batteryPercent"] = m.Battery;
+                    o["cpuPercent"] = Finite(m.Cpu); o["memPercent"] = Finite(Rules.MemPercent(m));
+                    List<object> disks = new List<object>();
+                    foreach (double[] d in m.Disks)
+                        if (d != null && d.Length >= 2 && d[1] > 0 && !double.IsNaN(d[0]) && !double.IsInfinity(d[0]) && !double.IsNaN(d[1]) && !double.IsInfinity(d[1]))
+                            disks.Add(Math.Round(d[0] / d[1] * 100, 1));
+                    o["diskPercent"] = disks; o["onAc"] = m.OnAc; o["batteryPercent"] = Finite(m.Battery);
                     o["probeOk"] = m.ProbeOk; o["probeError"] = m.ProbeError; o["claudeProcesses"] = m.ClaudeProcs; o["headlessRuns"] = m.Headless;
                     o["runningJobs"] = m.RunningJobs; o["planWarning"] = m.Day == null ? "no plan data" : m.DayWarning;   // null: unknown
                     o["ghSignedIn"] = m.GhExit.HasValue ? (object)(m.GhExit.Value == 0) : null; o["claudeSignedIn"] = m.ClaudeIn;
@@ -4217,7 +4225,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             if (pct.HasValue && (double.IsNaN(pct.Value) || double.IsInfinity(pct.Value))) pct = null;
             if (!pct.HasValue) return new Meter { Label = label, Value = NoReading };
             // Yellow: a full RAM or disk, a low battery; CPU load is never a problem.
-            bool warn = label == "Battery" ? Math.Round(pct.Value) < Rules.LowBattery : label != "CPU" && pct.Value >= Rules.FullPercent;
+            bool warn = label == "Battery" ? Math.Round(pct.Value) < Rules.LowBattery : label != "CPU" && Math.Round(pct.Value) >= Rules.FullPercent;
             return new Meter { Label = label, Pct = pct, Value = Rules.Pct(pct.Value), Suffix = suffix, Level = warn ? "yellow" : "" };
         }
 
@@ -4228,11 +4236,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             List<Meter> l = new List<Meter> { m.IsAndroid ? Gauge("Battery", m.Battery, "") : Gauge("CPU", m.Cpu, ""), Gauge("RAM", Rules.MemPercent(m), m.MemTotal.HasValue ? " of " + Gb(m.MemTotal.Value) : "") };
             if (m.Disks.Count == 0) l.Add(Gauge("Disk", null, ""));
             else if (m.Disks.Count == 1 || each)
-                for (int i = 0; i < m.Disks.Count; i++) l.Add(Gauge(m.Disks.Count == 1 ? "Disk" : "Disk " + (i + 1).ToString(CultureInfo.InvariantCulture), m.Disks[i][0] / m.Disks[i][1] * 100, " of " + Gb(m.Disks[i][1])));
+                for (int i = 0; i < m.Disks.Count; i++)
+                {
+                    double[] d = m.Disks[i];
+                    bool ok = d != null && d.Length >= 2 && d[1] > 0;
+                    l.Add(Gauge(m.Disks.Count == 1 ? "Disk" : "Disk " + (i + 1).ToString(CultureInfo.InvariantCulture), ok ? (double?)(d[0] / d[1] * 100) : null, ok ? " of " + Gb(d[1]) : ""));
+                }
             else
             {
                 Meter t = Gauge("Disks", MachineFilter.Disk(m), "");
-                if (t.Pct.HasValue) t.Value = string.Join(", ", m.Disks.ConvertAll(d => Rules.Pct(d[0] / d[1] * 100)).ToArray());
+                List<double[]> valid = m.Disks.FindAll(delegate(double[] d) { return d != null && d.Length >= 2 && d[1] > 0; });
+                if (t.Pct.HasValue && valid.Count > 0) t.Value = string.Join(", ", valid.ConvertAll(d => Rules.Pct(d[0] / d[1] * 100)).ToArray());
                 l.Add(t);
             }
             return l;
@@ -6343,7 +6357,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // No check has reached this machine yet, so its card claims no state.
-        static bool Unseen(Machine m) { return m.Kind == "local" ? m.State.EndsWith("not checked yet", StringComparison.Ordinal) : !m.ProbeOk.HasValue; }
+        static bool Unseen(Machine m) { return m.Kind == "local" ? (m.State ?? "").EndsWith("not checked yet", StringComparison.Ordinal) : !m.ProbeOk.HasValue; }
 
         // ---------------------------------------------------------------- what a drawing leaves behind
         public Rectangle[] Rects = new Rectangle[0];
@@ -9977,6 +9991,39 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     if (childPid > 0) try { using (Process cp = Process.GetProcessById(childPid)) if (!cp.HasExited) cp.Kill(); } catch { }
                     try { if (File.Exists(pidFile)) File.Delete(pidFile); } catch { }
                 }
+            });
+            check("89.6% RAM and disk gauges warn yellow like Rules.Classify, impossible heartbeat values stay null, zero-size disks and empty State never crash", delegate
+            {
+                // 89.6% rounds to "90 %" and triggers a problem; the gauge bar must also warn yellow.
+                Machine m89 = new Machine { Name = "Atlas", Code = "AT", Kind = "local", Cpu = 10, MemUsed = 89.6, MemTotal = 100 };
+                m89.Disks.Add(new double[] { 89.6, 100 });
+                List<Painter.Meter> ms89 = Painter.Meters(m89, true);
+                bool warn89 = ms89.Count == 3 && ms89[1].Value == "90 %" && ms89[1].Level == "yellow" && ms89[2].Value == "90 %" && ms89[2].Level == "yellow";
+                // Impossible heartbeat numbers stay null ("no reading") instead of negative, >100% or overflowing containers.
+                List<Machine> hm = TestFleet();
+                Collector.MergeHeartbeats(hm, J.Parse("{\"machines\":[{\"name\":\"Atlas\",\"lastSeenAt\":\"2026-11-22T11:58:00Z\",\"latest\":{\"cpuPercent\":150,\"memUsedBytes\":200,\"memTotalBytes\":100,\"uptimeSeconds\":-5,\"disks\":[{\"usedBytes\":200,\"totalBytes\":100},{\"usedBytes\":-1,\"totalBytes\":100}],\"power\":{\"batteryPercent\":-10},\"docker\":{\"containersRunning\":1e15}}}]}"));
+                Machine at = Named(hm, "Atlas");
+                bool hbClean = !at.Cpu.HasValue && !at.MemTotal.HasValue && !at.Uptime.HasValue && at.Disks.Count == 0 && !at.Battery.HasValue && !at.Containers.HasValue;
+                // Zero-size disk never produces NaN/Infinity in Meters or aborts status.json Save.
+                Machine badDisk = new Machine { Name = "Iris", Code = "IR", Kind = "win", State = "" };
+                badDisk.Disks.Add(new double[] { 10, 0 });
+                List<Painter.Meter> badMeters = Painter.Meters(badDisk, true);
+                bool metersSafe = badMeters.Count == 3 && !badMeters[2].Pct.HasValue;
+                string tmp = Path.Combine(Path.GetTempPath(), "mw-save-test-" + Guid.NewGuid().ToString("N") + ".json");
+                bool savedOk = false, daySafe = false;
+                try
+                {
+                    Snapshot badSnap = new Snapshot { At = DateTimeOffset.UtcNow };
+                    badSnap.Machines.Add(badDisk);
+                    Collector.Save(badSnap, tmp);
+                    savedOk = File.Exists(tmp) && J.Parse(File.ReadAllText(tmp, Encoding.UTF8)) != null;
+                    Bitmap bmp;
+                    DayView dv = DayView.Draw(badSnap, true, 1f, 1200, 800, null, null, badSnap.At, out bmp);
+                    using (bmp) daySafe = dv.Rects.Length == 1;
+                }
+                catch { }
+                finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+                return warn89 && hbClean && metersSafe && savedOk && daySafe;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
