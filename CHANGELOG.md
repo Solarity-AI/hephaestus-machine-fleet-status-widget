@@ -36,6 +36,7 @@
 - The pill is the System Stats widget's size: 34 DIP tall (38 px at 110 %, was 44 px), its fonts, padding and 2.6 DIP bar. Each cell shows the machine's full name instead of its 2-letter code, today's score under it in the score's colour, and the state bar; cells are only as wide as their name or score. Offline is now a dashed bar.
 - No machine is built in any more: names, ssh aliases, seats, former names, badge marks, runner prefixes, the GitHub runner lists (`runnerSources`) and the scores address (`scoresUrl`) come only from your `config.json`. With no `config.json` the widget shows this PC alone. A machine taken out of `config.json` is no longer shown, and its old uptime rows are ignored.
 - A reset time's zone label is dropped when it is this PC's own zone (was 1 fixed zone).
+- The offline notification now shows for a machine whose name or ssh error holds a typographic quote (’ “ ”) or a control character such as a banner's colour codes; before, Windows refused it and the alert never appeared.
 
 ## 1.5.0 (2026-12-09)
 
