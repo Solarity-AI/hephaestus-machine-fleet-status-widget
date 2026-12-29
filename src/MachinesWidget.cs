@@ -3562,16 +3562,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // (8.6 px bold) over today's score in HW's value style (13 px bold, the score's colour; "–" when there is none)
         // over its state bar (2.6 DIP, inset 8 DIP, at y 27). With the scores off, the name takes the value row instead.
         // A cell is as wide as its name or score needs (6 DIP each side), so it never stretches; hairlines between cells.
+        // A computer without a score shows its CPU, memory and disk in the value row (issue 237), in the label's type.
         // The pill's layout, shared by Pill() (drawing) and PillCellEnds() (which machine the pointer is on).
         internal sealed class PillLayout
         {
             public float Pad; public int W, H;
             public bool Scored;   // the value row shows each machine's score for today (issue 149)
+            public string[] Numbers; public float[] NumberWidth;   // PillNumbers of each machine and how wide they are; "" and 0: none
             public float[] X, Cell, NameWidth, NameX, DotX, Ends;   // X: each cell's left edge; DotX: its state bar's (or dot's) left edge; Ends: its right edge
         }
 
         // HW's geometry and type, in DIP.
-        public const float PillH = 34, PillPad = 8, PillLabelPx = 8.6f, PillValuePx = 13f, PillBarH = 2.6f, PillBarY = 27f, PillBarInset = 8f, PillTextGap = 6f, PillMinCell = 30f;
+        public const float PillH = 34, PillPad = 8, PillLabelPx = 8.6f, PillValuePx = 13f, PillBarH = 2.6f, PillBarY = 27f, PillBarInset = 8f, PillTextGap = 6f, PillNumberGap = 3.5f, PillMinCell = 30f, PillUsualW = 280f, PillNumberGrow = 10f;
 
         // HW's font: Segoe UI Variable Display when installed, else Segoe UI, bold.
         static string pillFontName;
@@ -3592,6 +3594,16 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static string PillName(Machine m, bool scored) { return scored ? m.Name.ToUpperInvariant() : m.Name; }
         static string PillValue(Machine m) { return m.Score == null ? "" : Scores.Text(m.Score.Value); }
 
+        // The value row of a computer without a score today: CPU, memory and disk in %, always in this order, as in "12·41·63"
+        // (of several disks the fullest; "–" for one that was not read). "" keeps the row's lone "–": the machine has a score,
+        // is offline, is a tablet (it has no CPU reading) or gave no reading at all.
+        internal static string PillNumbers(Machine m)
+        {
+            if (m.IsAndroid || m.Level == "red" || (m.Score != null && m.Score.Value.HasValue)) return "";
+            List<Meter> l = Meters(m);
+            return l.Exists(t => t.Pct.HasValue) ? string.Join("·", l.ConvertAll(t => t.Pct.HasValue ? Rules.Pct(t.Pct.Value).Replace(" %", "") : "–").ToArray()) : "";
+        }
+
         public static PillLayout LayOut(List<Machine> ms, float scale) { return LayOut(ms, scale, false); }
 
         // compact (the menu's Compact pill, as in the AI usage widgets): no names, each cell only its state dot, so the
@@ -3601,6 +3613,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             PillLayout l = new PillLayout(); int n = ms.Count;
             l.X = new float[n]; l.Cell = new float[n]; l.NameWidth = new float[n]; l.NameX = new float[n]; l.DotX = new float[n]; l.Ends = new float[n];
+            l.Numbers = new string[n]; l.NumberWidth = new float[n];
             l.Scored = !compact && ms.Exists(delegate(Machine m) { return m.Score != null; });
             float[] need = new float[n];
             if (!compact)
@@ -3613,6 +3626,21 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         l.NameWidth[i] = pg.MeasureString(PillName(ms[i], l.Scored), lf, PointF.Empty, StringFormat.GenericTypographic).Width;
                         float vw = l.Scored ? pg.MeasureString(PillValue(ms[i]).Length > 0 ? PillValue(ms[i]) : "–", vf, PointF.Empty, StringFormat.GenericTypographic).Width : 0;
                         need[i] = Math.Max(PillMinCell * scale, Math.Max(l.NameWidth[i], vw) + 2 * PillTextGap * scale);
+                        l.Numbers[i] = l.Scored ? PillNumbers(ms[i]) : "";
+                        if (l.Numbers[i].Length > 0) l.NumberWidth[i] = pg.MeasureString(l.Numbers[i], lf, PointF.Empty, StringFormat.GenericTypographic).Width;
+                    }
+                    // Room for 3 readings of 2 digits, whatever they are now, so the pill does not move with every round. The space beside
+                    // the numbers gives way, down to 1 DIP, before they widen a pill past PillUsualW by more than PillNumberGrow.
+                    float usual = pg.MeasureString("88·88·88", lf, PointF.Empty, StringFormat.GenericTypographic).Width; float[] bare = need;
+                    for (float gap = PillNumberGap; gap >= 1; gap -= 0.5f)
+                    {
+                        need = (float[])bare.Clone(); float sum = 2 * PillPad * scale, grow = 0;
+                        for (int i = 0; i < n; i++)
+                        {
+                            if (l.NumberWidth[i] > 0) need[i] = Math.Max(bare[i], Math.Max(usual + 2 * gap * scale, l.NumberWidth[i] + 2 * scale));
+                            sum += need[i]; grow += need[i] - bare[i];
+                        }
+                        if (sum <= PillUsualW * scale || grow <= PillNumberGrow * scale) break;
                     }
                 }
             l.Pad = PillPad * scale;
@@ -3686,7 +3714,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                             g.DrawString(PillName(ms[i], true), lf, off ? mb : tb, new RectangleF(x - 2 * scale, 3.7f * scale, cell + 4 * scale, 9.4f * scale), mid);
                             DayScore sc = ms[i].Score;
                             bool none = sc == null || !sc.Value.HasValue;
-                            using (SolidBrush vb = new SolidBrush(none ? Palette.Alpha(Palette.Muted(dark), 150) : Palette.Ink(Scores.Level(sc.Value), dark)))
+                            if (lay.Numbers[i].Length > 0) g.DrawString(lay.Numbers[i], lf, tb, new RectangleF(x - 2 * scale, 11.6f * scale, cell + 4 * scale, 15f * scale), mid);
+                            else using (SolidBrush vb = new SolidBrush(none ? Palette.Alpha(Palette.Muted(dark), 150) : Palette.Ink(Scores.Level(sc.Value), dark)))
                                 g.DrawString(none ? "–" : Scores.Text(sc.Value), vf, vb, new RectangleF(x - 2 * scale, (none ? 12.6f : 11.6f) * scale, cell + 4 * scale, 15f * scale), mid);
                         }
                         else g.DrawString(PillName(ms[i], false), vf, off ? mb : tb, new RectangleF(x - 2 * scale, 4f * scale, cell + 4 * scale, 21f * scale), mid);
@@ -3705,11 +3734,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             for (float x = r.X; x < r.Right - 0.5f; x += dash + gap) Fill(g, c, new RectangleF(x, r.Y, Math.Min(dash, r.Right - x), r.Height), r.Height / 2);
         }
 
-        // What the pill draws from the machines: each level and today's score, so a pill is redrawn when either changes.
+        // What the pill draws from the machines: each level, today's score and the readings in its place, so a pill is
+        // redrawn when 1 of them changes.
         internal static string PillKey(List<Machine> ms)
         {
             StringBuilder sb = new StringBuilder();
-            foreach (Machine m in ms) sb.Append(m.Level[0]).Append(m.Score == null ? "" : m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "-").Append(',');
+            foreach (Machine m in ms) sb.Append(m.Level[0]).Append(m.Score == null ? "" : m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "-").Append(PillNumbers(m)).Append(',');
             return sb.ToString();
         }
 
@@ -3848,7 +3878,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // The same readings as the parts of a closed tile's line: "CPU 12%", "RAM 41%", "Disk 63%" (of several: "fullest disk 80%").
-        static List<string> ShortHardware(Machine m)
+        internal static List<string> ShortHardware(Machine m)
         {
             List<Meter> l = Meters(m);
             if (!l.Exists(t => t.Pct.HasValue)) return new List<string> { m.Level != "red" ? NoReading : (m.IsAndroid ? "battery" : "CPU") + ", RAM and disk: " + NoReading };
@@ -6792,7 +6822,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             List<string> p = new List<string>();
             foreach (Machine m in shown.Machines)
-                p.Add(m.Name + " " + Rules.Word(m) + (m.Score == null ? "" : ", score " + (m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "not available")));
+                p.Add(m.Name + " " + Rules.Word(m) + (m.Score == null ? "" : ", score " + (m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "not available"))
+                    + (Painter.PillNumbers(m).Length == 0 ? "" : ", " + string.Join(", ", Painter.ShortHardware(m).ToArray())));
             return "Machines: " + string.Join(", ", p.ToArray());
         }
 
@@ -7617,7 +7648,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
     internal static class Program
     {
         // Shown in the menu's About line; bump with each release (the CHANGELOG's newest heading).
-        public const string Version = "1.11.0";
+        public const string Version = "1.12.0";
 
         // Identifies this sign-in: the session id and when its taskbar (explorer) started, so "Close until the next
         // sign-in" lasts until a sign-out, a restart or an explorer restart.
@@ -8534,6 +8565,42 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 Painter.PillLayout p = Painter.LayOut(both[0].Machines, sc);
                 sb.Append("pill at " + sc.ToString(CultureInfo.InvariantCulture) + ": at most " + (sc == 1f ? 280 : 420) + " px wide " + yes(p.W <= (sc == 1f ? 280 : 420)) + ", " + p.Ends.Length + " cells, codes " + string.Join(" ", both[0].Machines.ConvertAll(m => m.Code).ToArray()) + "\n");
+            }
+            // The value row of the pill: a score, else the CPU, memory and disk of a computer that was read, else "–".
+            {
+                Func<Snapshot, string> row = s => string.Join(", ", s.Machines.ConvertAll(m => m.Name + " " + (m.Score != null && m.Score.Value.HasValue ? "score" : Painter.PillNumbers(m).Length > 0 ? Painter.PillNumbers(m) : "–")).ToArray());
+                sb.Append("pill value row, all read: " + row(both[0]) + "\npill value row, 2 not read: " + row(both[1]) + "\npill value row, 6 offline: " + row(lost) + "\n");
+                Snapshot s7 = Sample7(true); List<Machine> ms = s7.Machines; Machine rh = Named(ms, "Rhea"); int at = ms.IndexOf(rh);
+                foreach (float sc in new float[] { 1f, 1.5f })
+                {
+                    string k0 = Painter.PillKey(ms); Painter.PillLayout a = Painter.LayOut(ms, sc); double? was = rh.Cpu;
+                    rh.Cpu = 100; string k1 = Painter.PillKey(ms); Painter.PillLayout b = Painter.LayOut(ms, sc); rh.Cpu = was;
+                    sb.Append("pill numbers at " + sc.ToString(CultureInfo.InvariantCulture) + ": whole in their cell " + yes(a.NumberWidth[at] > 0 && a.NumberWidth[at] <= a.Cell[at] - 2 * sc) + ", " + b.Numbers[at] + " whole too " + yes(b.NumberWidth[at] <= b.Cell[at] - 2 * sc)
+                        + " and the pill stays as wide " + yes(a.W == b.W) + ", a new reading redraws it " + yes(k0 != k1) + ", none on the compact pill " + yes(Array.TrueForAll(Painter.LayOut(ms, sc, true).NumberWidth, w => w == 0)) + "\n");
+                }
+                // No computer has a score: the space beside the numbers gives way first; with longer names there is room for all of it.
+                foreach (string fleet in new string[] { "2 offline", "all read", "all read, longer names" })
+                {
+                    List<Machine> none = Sample7(true).Machines; bool longer = fleet.EndsWith("names"); string[] names = { "Atlantis", "Oceanus", "Selas", "Triton", "Phoebus", "Talos", "Echo" };
+                    for (int i = 0; i < none.Count; i++)
+                    {
+                        Machine m = none[i]; m.Score = new DayScore(); if (longer) m.Name = names[i];
+                        if (fleet != "2 offline" && m.Level == "red") { m.Level = "green"; m.Cpu = rh.Cpu; m.MemTotal = rh.MemTotal; m.MemUsed = rh.MemUsed; m.Disks = rh.Disks; }
+                    }
+                    foreach (float sc in new float[] { 1f, 1.5f })
+                    {
+                        Painter.PillLayout p = Painter.LayOut(none, sc); bool whole = true, room = true; float bare = 0; int cells = 0;
+                        for (int i = 0; i < none.Count; i++)
+                        {
+                            whole &= p.NameWidth[i] <= p.Cell[i] - 2 * sc && p.NumberWidth[i] <= p.Cell[i] - 2 * sc; room &= p.NumberWidth[i] <= p.Cell[i] - 7 * sc;
+                            bare += Math.Max(30 * sc, p.NameWidth[i] + 12 * sc); if (p.NumberWidth[i] > 0) cells++;
+                        }
+                        float most = longer ? bare + 26 * sc : 280 * sc;
+                        sb.Append("pill without a score, " + fleet + ", at " + sc.ToString(CultureInfo.InvariantCulture) + ": numbers in " + cells + " cells, at most " + (longer ? "10 DIP wider for them " : "280 DIP wide ") + yes(p.W <= Math.Ceiling(most)) + ", names and numbers whole " + yes(whole) + (longer ? ", 3.5 DIP beside them " + yes(room) : "") + "\n");
+                    }
+                }
+                rh.MemTotal = null; string part = Painter.PillNumbers(rh); rh.Cpu = 0; string idle = Painter.PillNumbers(rh); rh.Score = new DayScore { Value = 71 };
+                sb.Append("pill numbers, memory not read: " + part + ", a real 0: " + idle + ", a score takes their place " + yes(Painter.PillNumbers(rh) == "") + "\n");
             }
             Func<List<Row>, bool> shown = rows => { int n = 0; bool read = false; foreach (Row r in rows) { if (r.Kind == "tstart") read = false; else if (r.Kind == "tend" && read) n++; else if (r.M != null || r.Parts != null) read |= Regex.IsMatch(r.Left, "RAM (\\d|no reading)|: no reading|· no reading"); } return n == 7; };
             // { screen, work area height and window height in DIP, scale }; 1280x720 at 150% is a 1920x1080 px screen; the last stands upright.

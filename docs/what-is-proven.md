@@ -11,6 +11,7 @@ Each claim of the README and the [demo page](index.md), with its proof. The chec
 | A tablet is read through a debug bridge, and each reason why it cannot be read has its own words | Section `probe`: "a tablet is read through a made-up debug bridge, and what was not read stays empty" | proven |
 | A value that was not read says "no reading", never 0 | Section `ux`: "focused card rows, footer, menu and pill cells match ux.expected", its block "7 machines" | proven |
 | 7 machines fit the pill and the card at 100 % and 150 %, with whole names | Section `ux`: the same block | proven |
+| A computer without a score shows its CPU, memory and disk in the pill | Section `ux`: the same block | proven |
 | The pill fits the taskbar and the card fits the screen, at 100 % and 125 % | Section `render`: "fits the taskbar", "is exactly WxH px (the whole work area)" | proven |
 | The compact pill is narrower than the full pill | Section `render`: "fits the taskbar and is narrower than the full pill" | proven |
 | The pill finds its place beside other taskbar widgets | Section `strip`: "pill in the strip, taskbar fallback, card side and shell surfaces match strip.expected" | proven |

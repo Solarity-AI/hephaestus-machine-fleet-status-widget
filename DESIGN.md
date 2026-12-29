@@ -22,9 +22,14 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   up, 38 px at 110 %), 8 DIP side padding, hairlines from 9.5 DIP. 1 cell per machine: its full name in caps in HW's
   label style (8.6 px bold, Segoe UI Variable Display or Segoe UI, at y 3.7), today's score in HW's value style (13 px
   bold at y 11.6, green, amber or red ink by the score; a muted "–" when there is none) and the state bar at HW's
-  2.6 DIP, inset 8 DIP, at y 27. A cell is as wide as its name or score needs plus 6 DIP each side (at least 30 DIP),
-  never wider. Without scores the name, as written, takes the value row (13 px). Working glows, idle is solid, offline
-  is dashed (a hollow outline does not show at 2.6 DIP) and its name is dimmed, so state never relies on colour alone.
+  2.6 DIP, inset 8 DIP, at y 27. A computer without a score shows CPU, memory and disk in the value row instead: 3 whole
+  numbers in %, always in this order, in the label style with a middle dot between them ("61·44·35"); "–" stands for a
+  value that was not read, and the single muted "–" stays for an offline machine, a tablet and a computer without any
+  reading. A cell is as wide as its name or score needs plus 6 DIP each side (at least 30 DIP), never wider; one with the
+  3 numbers holds 2 digits each plus 3.5 DIP each side, so the pill does not move with every round. That side space gives
+  way, down to 1 DIP, before the numbers widen a pill of more than 280 DIP by more than 10 DIP (many computers without a
+  score). With the scores off the name, as written, takes the value row (13 px). Working glows, idle is solid, offline is
+  dashed (a hollow outline does not show at 2.6 DIP) and its name is dimmed, so state never relies on colour alone.
   The compact pill stays dots only.
 - **Card size:** every Solarity widget's rule: the whole work area of the pill's monitor, wide and tall (1536 x 872 DIP on
   the 1536 x 960 laptop, 2560 x 1352 on the 2560 x 1440 monitor), whatever the content, so the taskbar and the pill stay

@@ -24,8 +24,10 @@ about a real machine is built in.
 
 A capsule the size of the System Stats (HW) widget's pill: 34 DIP tall, 8 DIP side padding, its fonts and its 2.6 DIP
 bar. Each cell is 1 machine: its full name in caps (HW's 8.6 px label), today's score (HW's 13 px value, in the
-score's colour; "–" when there is none) and its state bar, the cell softly tinted by the state. A cell is only as wide
-as its name or score. Without scores the name takes the value row.
+score's colour) and its state bar, the cell softly tinted by the state. A computer without a score shows its CPU, memory
+and disk there instead, in % and in this order: "61·44·35" (of several disks the fullest, "–" for a value that was not
+read). An offline machine, a tablet and a computer that gave no reading show 1 "–". A cell is only as wide as its name,
+its score or these 3 numbers. Without scores the name takes the value row.
 
 ## Start with 1 command
 
@@ -297,7 +299,8 @@ Once a read token is saved, the pill's value row shows each machine's 0–100 pr
 name and over its state bar, in the score's colour (80 and up green, 50–79 amber, under 50 red), and the card's tile head shows
 "Score N"; the company dashboard lists its 6 parts (shipped work, busy time, AI pace, quality, CI service, health). A
 machine the dashboard has no score for, a refused token, a failed read or a score older than 15 minutes shows "–", never
-0; the reason is in `widget.log`.
+0; the reason is in `widget.log`. In the pill, the CPU, memory and disk of a computer that was read take the place of this
+"–".
 
 Save the dashboard's read token on this PC; it is encrypted for this Windows user (DPAPI)
 in `score-token.dat`:
