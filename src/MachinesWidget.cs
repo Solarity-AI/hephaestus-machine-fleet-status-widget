@@ -193,7 +193,9 @@ namespace MachinesWidget
         public static string Cut(string s, int max, string tail)
         {
             if (s == null || s.Length <= max) return s;
-            return Head(s, max - tail.Length) + tail;
+            if (max <= 0) return "";
+            string t = tail ?? "";
+            return max <= t.Length ? Head(t, max) : Head(s, max - t.Length) + t;
         }
         // The first whole character (both halves of an emoji), "" for an empty string.
         public static string First(string s)
@@ -945,7 +947,7 @@ namespace MachinesWidget
         internal static double? Percent(string t) { double? v = Num(t); return v <= 100 ? v : null; }
         // Used and total, or null: no memory or disk is quite empty, so a 0 is a failed reading.
         internal static double[] Part(string used, string total) { return Part(Num(used), Num(total)); }
-        internal static double[] Part(double? u, double? t) { return u > 0 && u <= t ? new double[] { u.Value, t.Value } : null; }
+        internal static double[] Part(double? u, double? t) { return u > 0 && t > 0 && !double.IsInfinity(u.Value) && !double.IsInfinity(t.Value) && u <= t ? new double[] { u.Value, t.Value } : null; }
     }
 
     // ------------------------------------------------------------------ today's productivity score (issue 149)
@@ -1474,7 +1476,13 @@ namespace MachinesWidget
             {
                 string name = (J.Str(J.Get(o, "name")) ?? "").Trim();
                 string kind = CanonicalKind(J.Str(J.Get(o, "kind")));
-                if (name.Length > 0 && kind.Length > 0) r.byName[name] = kind;
+                if (kind.Length == 0) continue;
+                if (name.Length > 0) r.byName[name] = kind;
+                foreach (string aliasKey in new string[] { "id", "host" })
+                {
+                    string alias = (J.Str(J.Get(o, aliasKey)) ?? "").Trim();
+                    if (alias.Length > 0 && !r.byName.ContainsKey(alias)) r.byName[alias] = kind;
+                }
             }
             return r;
         }
@@ -1485,12 +1493,13 @@ namespace MachinesWidget
             return n.Length > 0 && byName.TryGetValue(n, out k) ? k : "";
         }
 
-        // Matches the machine's current name, former names, host or id in the register; "" = not in the register (never guessed).
+        // Matches the machine's current name, former names, seat, host or id in the register; "" = not in the register (never guessed).
         public string KindOf(Machine m)
         {
             if (m == null) return "";
             string k = KindOf(m.Name); if (k.Length > 0) return k;
             if (m.Former != null) foreach (string f in m.Former) { k = KindOf(f); if (k.Length > 0) return k; }
+            k = KindOf(m.Seat); if (k.Length > 0) return k;
             k = KindOf(m.Host); if (k.Length > 0) return k;
             return KindOf(m.Id);
         }
@@ -1703,7 +1712,8 @@ namespace MachinesWidget
                 {
                     object[] a = J.Arr(row);
                     double? t = a.Length == 2 ? J.Num(a[0]) : null, lv = a.Length == 2 ? J.Num(a[1]) : null;
-                    if (!t.HasValue || !lv.HasValue || lv.Value < 0 || lv.Value > 2) continue;
+                    if (!t.HasValue || !lv.HasValue || double.IsNaN(t.Value) || double.IsInfinity(t.Value) || t.Value < 0 || t.Value > 253402300799.0 || Math.Floor(t.Value) != t.Value
+                        || double.IsNaN(lv.Value) || double.IsInfinity(lv.Value) || lv.Value < 0 || lv.Value > 2 || Math.Floor(lv.Value) != lv.Value) continue;
                     if (l.Count > 0 && (long)t.Value <= l[l.Count - 1][0]) continue;
                     l.Add(new long[] { (long)t.Value, (long)lv.Value });
                 }
@@ -1786,8 +1796,17 @@ namespace MachinesWidget
             try
             {
                 Log.WriteAtomic(Path2, text);
-                UptimeHistory pruned = Parse(text);
-                lock (gate) { Rows.Clear(); foreach (KeyValuePair<string, List<long[]>> kv in pruned.Rows) Rows[kv.Key] = kv.Value; }
+                long keep = now - Days * 86400L - GapSeconds;
+                lock (gate)
+                {
+                    List<string> drop = new List<string>();
+                    foreach (KeyValuePair<string, List<long[]>> kv in Rows)
+                    {
+                        kv.Value.RemoveAll(delegate(long[] r) { return r[0] < keep; });
+                        if (kv.Value.Count == 0) drop.Add(kv.Key);
+                    }
+                    foreach (string k in drop) Rows.Remove(k);
+                }
                 Dirty = false;
             }
             catch (Exception e) { Log.Write("history.json not written: " + e.Message); }
@@ -1931,7 +1950,7 @@ namespace MachinesWidget
             catch (Exception e) { r.Failed = true; r.Err = e.Message; return r; }
             // Process.Start takes one lock for the whole process, so one slow start holds up every probe: note it.
             if (started.Elapsed.TotalSeconds > 2)
-                lock (slowStarts) slowStarts.Add(Path.GetFileName(exe) + " " + started.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s");
+                lock (slowStarts) if (slowStarts.Count < 40) slowStarts.Add(Path.GetFileName(exe) + " " + started.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s");
             IntPtr job = TrackTree(p);
             try
             {
@@ -2062,10 +2081,17 @@ namespace MachinesWidget
 
         public static string Find(string name, params string[] fallbacks)
         {
-            foreach (string f in fallbacks) if (!string.IsNullOrEmpty(f) && File.Exists(f)) return f;
-            foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+            return FindIn(name, Environment.GetEnvironmentVariable("PATH"), fallbacks);
+        }
+
+        internal static string FindIn(string name, string pathEnv, params string[] fallbacks)
+        {
+            if (fallbacks != null) foreach (string f in fallbacks) if (!string.IsNullOrEmpty(f) && File.Exists(f)) return f;
+            foreach (string dir in (pathEnv ?? "").Split(';'))
             {
-                try { string p = Path.Combine(dir.Trim().Trim('"'), name); if (File.Exists(p)) return p; } catch { }
+                string d = dir.Trim().Trim('"');
+                if (d.Length == 0) continue;
+                try { string p = Path.Combine(d, name); if (File.Exists(p)) return p; } catch { }
             }
             return null;
         }
@@ -2211,7 +2237,7 @@ else
   n=$(ps -eo args= | awk '{print $1}' | grep -cE '(^|/)claude$')
 fi
 echo ""@@PROCS $n""
-echo ""@@HEADLESS $(ps -eo args= 2>/dev/null | grep -E '^([^ ]*/)?claude( .*)? (-p|--print)( |$)' | grep -cv ' -p /usage')""
+echo ""@@HEADLESS $(ps -eo args= 2>/dev/null | grep -E '^([^ ]*/)?claude( .*)? (-p|--print)( |$)' | grep -Ev ' (-p|--print) ""?/usage' | wc -l | tr -d ' ')""
 " + UnixHardware + @"#PLAN
 if [ -n ""$W"" ]; then
 for d in ""$HOME""/.nvm/versions/node/*/bin; do [ -d ""$d"" ] && PATH=""$d:$PATH""; done
@@ -2226,7 +2252,7 @@ echo ""@@WRUN $(printf '%s\n' ""$o"" | head -n 1)""
 printf '%s\n' ""$o"" | grep '^Next: ' | head -n 1 | sed 's/^/@@WNEXT /'
 done
 fi
-ps -eo etime=,args= 2>/dev/null | grep -E '^ *[0-9:-]+ ([^ ]*/)?claude( .*)? (-p|--print)( |$)' | grep -v ' -p /usage' | awk '{print ""@@WHEAD "" $1}'
+ps -eo etime=,args= 2>/dev/null | grep -E '^ *[0-9:-]+ ([^ ]*/)?claude( .*)? (-p|--print)( |$)' | grep -Ev ' (-p|--print) ""?/usage' | awk '{print ""@@WHEAD "" $1}'
 command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}|{{.Status}}' 2>/dev/null | sed 's/^/@@WDOCK /'
 echo ""@@WEND""
 fi
@@ -2295,7 +2321,7 @@ if ((Test-Path $js) -and (Get-Command node)) {
     if ($o.Count) { '@@WRUN ' + $o[0]; $o | Where-Object { $_ -like 'Next: *' } | Select-Object -First 1 | ForEach-Object { '@@WNEXT ' + $_ } }
   }
 }
-Get-CimInstance Win32_Process -Filter ""Name='claude.exe'"" | Where-Object { $_.CommandLine -match '\s(-p|--print)(\s|$)(?!""?/usage)' } | ForEach-Object { '@@WHEAD ' + [int]((Get-Date) - $_.CreationDate).TotalSeconds }
+Get-CimInstance Win32_Process -Filter ""Name='claude.exe'"" | Where-Object { $_.CreationDate -and $_.CommandLine -match '\s(-p|--print)(\s|$)(?!""?/usage)' } | ForEach-Object { '@@WHEAD ' + [Math]::Max(0, [long]((Get-Date) - $_.CreationDate).TotalSeconds) }
 if (Get-Command docker) { docker ps --format '{{.Names}}|{{.Status}}' 2>$null | ForEach-Object { '@@WDOCK ' + $_ } }
 '@@WEND'
 ";
@@ -2312,11 +2338,11 @@ Add-Type -AssemblyName Microsoft.VisualBasic, System.Windows.Forms
 $m = New-Object Microsoft.VisualBasic.Devices.ComputerInfo
 '@@MEM ' + ($m.TotalPhysicalMemory - $m.AvailablePhysicalMemory) + ' ' + $m.TotalPhysicalMemory
 $w = [Windows.Forms.SystemInformation]::PowerStatus
-$b = '-'; if (-not ([int]$w.BatteryChargeStatus -band 128)) { $b = [int]($w.BatteryLifePercent * 100) }
+$b = '-'; if (-not ([int]$w.BatteryChargeStatus -band 128) -and $w.BatteryLifePercent -ge 0 -and $w.BatteryLifePercent -le 1) { $b = [int][Math]::Round($w.BatteryLifePercent * 100) }
 '@@POWER ' + @{ Online = 'ac'; Offline = 'battery'; Unknown = 'unknown' }[""$($w.PowerLineStatus)""] + "" $b""
 $c = Add-Type -PassThru -Namespace W -Name T '[System.Runtime.InteropServices.DllImport(""kernel32"")] public static extern bool GetSystemTimes(out long i, out long k, out long u);'
 $i = $k = $u = $x = $y = $z = [long]0
-if ($c::GetSystemTimes([ref]$i, [ref]$k, [ref]$u)) { Start-Sleep 1; [void]$c::GetSystemTimes([ref]$x, [ref]$y, [ref]$z); $t = $y - $k + $z - $u; if ($t -gt 0) { '@@CPU ' + [int](100 * (1 - ($x - $i) / $t)) } }
+if ($c::GetSystemTimes([ref]$i, [ref]$k, [ref]$u)) { Start-Sleep 1; [void]$c::GetSystemTimes([ref]$x, [ref]$y, [ref]$z); $t = $y - $k + $z - $u; if ($t -gt 0) { '@@CPU ' + [Math]::Max(0, [Math]::Min(100, [int][Math]::Round(100 * (1 - ($x - $i) / $t)))) } }
 ";
 
         // The hardware, then Docker and the compute pool on a Windows machine: a small ssh call of its own beside the main probe
@@ -10101,6 +10127,30 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 return Collector.UnwrapSse("text/event-stream; charset=utf-8", sse) == "{\"result\":{\"ok\":true}}"
                     && Collector.UnwrapSse("text/event-stream", sseEmpty) == "{\"result\":{\"ok\":true}}"
                     && masked.IndexOf(secret, StringComparison.Ordinal) < 0 && masked.IndexOf("[hidden]", StringComparison.Ordinal) >= 0;
+            });
+            check("Text.Cut respects tiny max, Hardware.Part rejects infinity, UptimeHistory rejects negative/fractional rows and Proc.Find ignores empty PATH entries", delegate
+            {
+                bool cutOk = Text.Cut("abcdef", 2, "...").Length <= 2 && Text.Cut("abcdef", 0, "...").Length == 0 && Text.Cut("abcdef", 4, null) == "abcd";
+                bool partOk = Hardware.Part(1, double.PositiveInfinity) == null && Hardware.Part(double.PositiveInfinity, double.PositiveInfinity) == null;
+                UptimeHistory uh = UptimeHistory.Parse("{\"v\":1,\"m\":{\"A\":[[-10,1],[100,1.5],[200.5,2],[300,2]]}}");
+                bool histOk = uh.Rows.ContainsKey("A") && uh.Rows["A"].Count == 1 && uh.Rows["A"][0][0] == 300;
+                string cwdFile = null;
+                try { string[] fs = Directory.GetFiles(Directory.GetCurrentDirectory()); if (fs.Length > 0) cwdFile = Path.GetFileName(fs[0]); } catch { }
+                bool findOk = cwdFile == null || Proc.FindIn(cwdFile, ";;\"\" ;") == null;
+                return cutOk && partOk && histOk && findOk;
+            });
+            check("Windows/Unix probes guard battery/CPU/uptime bounds and DeviceRegister matches optional id, host and seat", delegate
+            {
+                DeviceRegister reg = DeviceRegister.Parse("{\"devices\":[{\"name\":\"BoxOne\",\"id\":\"box-id-1\",\"host\":\"box1.test\",\"kind\":\"PC\"},{\"name\":\"seat-box-2\",\"kind\":\"PC\"}]}");
+                Machine byId = new Machine { Name = "RenamedPC", Id = "box-id-1" };
+                Machine byHost = new Machine { Name = "OtherPC", Host = "box1.test" };
+                Machine bySeat = new Machine { Name = "SeatPC", Seat = "seat-box-2" };
+                bool regOk = reg != null && reg.KindOf(byId) == "PC" && reg.KindOf(byHost) == "PC" && reg.KindOf(bySeat) == "PC";
+                bool probeOk = Probes.WinHardware.IndexOf("BatteryLifePercent -le 1", StringComparison.Ordinal) >= 0
+                    && Probes.WinHardware.IndexOf("[Math]::Max(0, [Math]::Min(100,", StringComparison.Ordinal) >= 0
+                    && Probes.WinWork.IndexOf("[Math]::Max(0, [long]", StringComparison.Ordinal) >= 0
+                    && Probes.Unix.IndexOf("grep -Ev ' (-p|--print) \"?/usage'", StringComparison.Ordinal) >= 0;
+                return regOk && probeOk;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }

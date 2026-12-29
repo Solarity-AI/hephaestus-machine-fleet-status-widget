@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Looking up helper tools in `PATH` now skips empty entries instead of probing the working folder, saving `history.json` prunes old rows in place without dropping concurrent updates or accepting negative/fractional timestamps, `Hardware.Part` rejects infinite values, and `Text.Cut` respects short limits.
+- Windows hardware and work probes now clamp CPU percentages to 0–100, guard unknown battery percentages, and clamp negative process durations, Unix headless checks exclude `--print /usage`, and the machines register also matches entries by `id`, `host`, and `seat`.
 - CI now runs `tools/privacy-check.sh` with the `MW_PRIVATE_WORDS` secret on every pull request (including documentation changes), and `tools/privacy-check.sh` safely normalizes trailing newlines or empty `|` separators in the secret word list.
 - Olympus event-stream replies now ignore trailing keepalive lines, probe/Olympus error strings mask any token shape, removing the Olympus token clears its cached link, and closing the right-click menu or Show all machines window releases its font handle.
 - The release zip's README no longer adds `?raw=true` to non-image HTML `href` links, and a timed-out sandboxed installer re-run now stops its hanging process or scheduled task before returning.
