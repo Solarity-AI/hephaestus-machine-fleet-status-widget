@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Renaming a machine in `config.json` now redraws the pill immediately even when state and score stay the same, machine names containing `&` display literally in the right-click menu instead of becoming mnemonics, Show more details scales to its own monitor's DPI, and widget shutdown disposes its timers and process handles cleanly.
+- Windows Claude usage checks no longer emit stderr noise when `.claude.json` is absent, Show more details prevents integer overflow in 24-hour job totals and guards null plan/account/note fields, and Show all machines guards null lists and heartbeat badges.
+- Hover-card summaries no longer crash when a machine reports running jobs without a matching job list, and card row/text helpers guard null state, OS, Docker, and error strings.
 - Dashboard score parts with negative weights or out-of-range point totals no longer corrupt lost-point calculations, `Scores.Apply` tolerates a null error string, transcript prompt parsing skips spaced `isMeta` and `isSidechain` entries, and empty in-progress plan steps no longer show a dangling `next: ` label.
 - A running job in a fresh plan feed that is at least 2 hours past its ETA now raises a problem (`Job "<title>" is N h past ETA`) in the card, extended view, Show all machines list, and `status.json`, and marks the machine with the pill's amber problem dot while shorter overruns stay labelled `late` only.
 - A machine whose CPU stays at 90 % or more for at least 5 minutes across consecutive checks now raises a sustained high CPU problem ("CPU is at N % for M min"), turns its CPU gauge yellow, and shows the pill's amber problem dot without flagging brief spikes or sleep gaps.
