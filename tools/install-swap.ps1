@@ -18,7 +18,7 @@ function Invoke-SelfTest([string]$Exe, [string]$Report, [int]$TimeoutSec = 120) 
     } catch { return $false }
     if (-not (Test-Path -LiteralPath $Report)) { return $false }
     $last = @(Get-Content -LiteralPath $Report -Encoding UTF8 | Where-Object { $_.Trim() -ne '' }) | Select-Object -Last 1
-    return ([string]$last).Trim() -match '^\d+ passed, 0 failed$'
+    return ([string]$last).Trim() -match '^[1-9]\d* passed, 0 failed$'
 }
 
 # Keeps a copy of the installed exe as the way back. Returns $false when there is none (a first install).

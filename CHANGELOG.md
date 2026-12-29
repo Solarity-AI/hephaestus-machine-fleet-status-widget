@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `config.json` now rejects non-list `"former"`/`"runners"`/`"runnerSources"` values, self-duplicate `"former"` names and `.`/`..` runner segments, Show all machines safely refreshes grouped views without hitting `ListView.TopItem`, `OpenTerminal` validates SSH aliases, the installer self-test gate requires at least 1 passed check, and `uninstall.ps1` steps out of the widget folder before removing it.
+- Live-renaming a machine in `config.json` (with `former`) now immediately preserves its 15-day uptime history and offline alert state without restarting, `alerts.json` ignores out-of-range timestamps, and reading `config.json` or state files works while an editor holds them open for writing.
 - Tablet debug-bridge timeouts no longer race with socket disposal or send mismatched UTF-8 packet lengths, late-probe checks track each machine individually instead of by short code, empty runner prefixes no longer match every runner, and clicking Show more details or Show all machines restores a minimized window.
 - A transiently locked local plan feed file now keeps the last good plan instead of wiping it to "No plan data", live-renaming a machine in `config.json` keeps its cached Claude usage and sign-in state without waiting for a new check, local `.claude.json` reads tolerate concurrent writes, and card/extended-view text helpers guard out-of-range indices and nulls.
 - Authenticated Olympus requests no longer follow HTTP redirects, layered window drawing and dialog icons clean up their Windows GDI/icon handles safely, invalid machines-register responses are logged, and `J.StringAt`, `ApplyTablet` and `status.json` saving guard null or malformed entries.
