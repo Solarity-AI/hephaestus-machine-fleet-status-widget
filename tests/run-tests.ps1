@@ -476,8 +476,8 @@ if (Test-Section 'ux') {
     # Every clock time on screen goes through UsageInfo.Clock (UsageInfo.ClockZone), which the test modes fix to US
     # Central: a ToLocalTime() formatted for display would make the expected output depend on the machine's zone.
     $srcText = [IO.File]::ReadAllText((Join-Path $root 'src\MachinesWidget.cs'))
-    $localShown = @([regex]::Matches($srcText, 'ToLocalTime\(\)\s*\.\s*(DateTime|ToString|Hour)'))
-    Write-Result ($localShown.Count -eq 0) 'clock times on screen use UsageInfo.Clock, never ToLocalTime()' "($($localShown.Count) found)"
+    $localShown = @([regex]::Matches($srcText, 'ToLocalTime\(\)\s*\.\s*(DateTime|ToString|Hour)|\.LocalDateTime\b|DateTimeKind\.Local\b'))
+    Write-Result ($localShown.Count -eq 0) 'clock times on screen use UsageInfo.Clock, never ToLocalTime() or OS-local kind' "($($localShown.Count) found)"
 }
 
 if (Test-Section 'agents') {
