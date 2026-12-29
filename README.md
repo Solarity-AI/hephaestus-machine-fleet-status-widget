@@ -299,7 +299,8 @@ Once a read token is saved, the pill's value row shows each machine's 0–100 pr
 name and over its state bar, in the score's colour (80 and up green, 50–79 amber, under 50 red), and the card's tile head shows
 "Score N"; the company dashboard lists its 6 parts (shipped work, busy time, AI pace, quality, CI service, health). A
 machine the dashboard has no score for, a refused token, a failed read or a score older than 15 minutes shows "–", never
-0; the reason is in `widget.log`.
+0; the reason is in `widget.log`. In the pill, the CPU, memory and disk of a computer that was read take the place of this
+"–".
 
 Save the dashboard's read token on this PC; it is encrypted for this Windows user (DPAPI)
 in `score-token.dat`:
