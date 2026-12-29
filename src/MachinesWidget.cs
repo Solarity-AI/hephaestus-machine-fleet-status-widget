@@ -3378,8 +3378,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // Wrap: the most lines a text, "sess" or "warn" row's words may take in a tile before they end in "…" (0 or 1: one
         // line). Problems take 2; a score part's reason, the containers line and an offline tile's line set their own.
         public int Wrap;
-        // Parts: the words of a line that is only ever cut between parts (Painter.FitParts); Keep: how many stay.
-        public List<string> Parts; public int Keep;
+        // Parts: the words of a line that is only ever cut between parts (Painter.FitParts); Keep: how many stay; Shorten: the
+        // part that ends in "…" instead (an offline tile's reason; -1: none).
+        public List<string> Parts; public int Keep, Shorten = -1;
         public Row(string kind, string left, string right) { Kind = kind; Left = left ?? ""; Right = right ?? ""; Sub = ""; Level = ""; Wrap = kind == "warn" ? 2 : 0; }
     }
 
@@ -3855,9 +3856,17 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // A line of whole parts: as many as fits says, from the first on; keep stay (then the first goes before a reading is cut).
-        internal static string FitParts(List<string> parts, int keep, Func<string, bool> fits)
+        // shorten: every part stays and this one ends in "…", as late as fits says.
+        internal static string FitParts(List<string> parts, int keep, Func<string, bool> fits, int shorten = -1)
         {
             Func<int, int, string> join = (from, n) => string.Join(" · ", parts.GetRange(from, n - from).ToArray());
+            if (shorten >= 0 && !fits(join(0, parts.Count)))
+            {
+                List<string> l = new List<string>(parts); int lo = 1, hi = parts[shorten].Length - 1;
+                Func<int, string> cut = n => { l[shorten] = Text.Cut(parts[shorten], n, "…"); return string.Join(" · ", l.ToArray()); };
+                while (lo < hi) { int mid = (lo + hi + 1) / 2; if (fits(cut(mid))) lo = mid; else hi = mid - 1; }
+                return cut(lo);
+            }
             for (int n = parts.Count; n >= keep && n > 0; n--) if (fits(join(0, n))) return join(0, n);
             return keep > 1 && keep <= parts.Count ? join(1, keep) : join(0, Math.Min(1, parts.Count));
         }
@@ -3939,7 +3948,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // Which tiles a card of this size draws open: the one in focus and the ones a click opened (user: true or false
         // per machine, null: no click yet), then the room left goes to more open tiles, working machines first, then
         // idle ones, each kept only while the card still fits on the same shrink step with no job cut. Offline
-        // tiles stay 1 line. So the card's free room is never more than 1 tile's open part.
+        // tiles stay closed. So the card's free room is never more than 1 tile's open part.
         public static bool[] OpenToFit(Snapshot s, bool pinned, float scale, int width, int height, int focus, bool checking, DateTimeOffset now, string notice, bool?[] user)
         {
             bool[] open = DefaultOpen(s, focus);
@@ -3960,16 +3969,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         }
 
         // A closed tile: the name with its state chip (and the heartbeat badge), what it is, its problems and 1 row of
-        // 2 to 4 numbers (none when bare). Offline: the name and 1 text with when it was last seen, why and its readings (at most 4 lines).
+        // 2 to 4 numbers (none when bare). Offline: the name and 1 text with when it was last seen, why and its readings, in
+        // at most 4 lines (bare: 2); a longer reason ends in "…", the readings stay.
         static void ClosedRows(List<Row> rows, Machine m, string word, string seen, bool bare)
         {
             bool off = m.Level == "red";
             Row head = new Row("head", m.Name, word); head.Level = m.Level; head.M = m; rows.Add(head);
             if (off)
             {
-                List<string> why = new List<string>(); if (seen.Length > 0) why.Add(seen); if (m.Problems.Count > 0) why.Add(m.Problems[0]);
-                int keep = why.Count; why.AddRange(ShortHardware(m));
-                Row o = PartsRow(why, keep, 4); o.M = m; rows.Add(o);
+                List<string> why = new List<string>(); if (seen.Length > 0) why.Add(seen);
+                int reason = m.Problems.Count > 0 ? why.Count : -1; if (reason >= 0) why.Add(m.Problems[0]);
+                why.AddRange(ShortHardware(m));
+                Row o = PartsRow(why, why.Count, bare ? 2 : 4); o.Shorten = reason; o.M = m; rows.Add(o);
                 return;
             }
             rows.Add(SubLine(m, seen, false));
@@ -5278,10 +5289,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     string left = r.Kind == "step" && r.Right.Length > 0 ? "→ " + r.Left : r.Left;
                     if (r.Parts != null)
                     {
-                        // Whole parts only: what does not fit goes from the line's end.
+                        // Whole parts only: what does not fit goes from the line's end, or from an offline tile's reason.
                         float room = right - rw - x, span = right - cx;
-                        left = FitParts(r.Parts, r.Keep, t => r.Wrap > 1 ? WrapLines(new Row("text", t, "") { Wrap = 99 }, span, scale) <= r.Wrap : g.MeasureString(t, font).Width <= room);
-                        if (r.Wrap < 2 && g.MeasureString(left, font).Width > room || r.Wrap > 1 && left.Length < r.Left.Length) k.cuts.Add(left);
+                        Func<string, bool> fits = t => r.Wrap > 1 ? WrapLines(new Row("text", t, "") { Wrap = 99 }, span, scale) <= r.Wrap : g.MeasureString(t, font).Width <= room;
+                        left = FitParts(r.Parts, r.Keep, fits, r.Shorten);
+                        if (!fits(left)) k.cuts.Add(left);
                     }
                     if (wrapped)
                     {
@@ -8517,7 +8529,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         static void SevenTests(StringBuilder sb)
         {
             sb.Append("## 7 machines\n");
-            Func<bool, string> yes = b => b ? "yes" : "NO"; Snapshot[] both = { Sample7(true), Sample7(false) };
+            Func<bool, string> yes = b => b ? "yes" : "NO"; Snapshot[] both = { Sample7(true), Sample7(false) }; Snapshot lost = Lost7();
             foreach (float sc in new float[] { 1f, 1.5f })
             {
                 Painter.PillLayout p = Painter.LayOut(both[0].Machines, sc);
@@ -8526,11 +8538,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Func<List<Row>, bool> shown = rows => { int n = 0; bool read = false; foreach (Row r in rows) { if (r.Kind == "tstart") read = false; else if (r.Kind == "tend" && read) n++; else if (r.M != null || r.Parts != null) read |= Regex.IsMatch(r.Left, "RAM (\\d|no reading)|: no reading|· no reading"); } return n == 7; };
             // { screen, work area height and window height in DIP, scale }; 1280x720 at 150% is a 1920x1080 px screen; the last stands upright.
             foreach (int[] z in new int[][] { new int[] { 1536, 960, 872, 912, 100 }, new int[] { 1536, 960, 872, 912, 125 }, new int[] { 1536, 960, 872, 912, 150 }, new int[] { 2560, 1440, 1352, 1387, 100 }, new int[] { 2560, 1440, 1352, 1387, 150 }, new int[] { 1920, 1080, 992, 1027, 100 }, new int[] { 1280, 720, 632, 672, 150 }, new int[] { 1000, 1440, 1352, 1387, 100 } })
-                foreach (Snapshot s in both)
+                foreach (Snapshot s in new Snapshot[] { both[0], both[1], lost })
                 {
                     float sc = z[4] / 100f; Func<int, int> px = dip => (int)Math.Round(dip * sc);
                     int w = Painter.CardWidth(px(z[0]), px(z[0]), sc), h = Painter.CardHeight(px(z[1]), px(z[2]), sc); float k = sc * Painter.CardZoom;
-                    sb.Append(px(z[0]) + "x" + px(z[1]) + " px at " + z[4] + "%, " + (s == both[0] ? "all read" : "2 not read"));
+                    sb.Append(px(z[0]) + "x" + px(z[1]) + " px at " + z[4] + "%, " + (s == both[0] ? "all read" : s == lost ? "6 offline" : "2 not read"));
                     foreach (bool closed in new bool[] { true, false })
                     {
                         Rectangle btn; Painter.CardFit fit; bool[] open = closed ? new bool[7] : Painter.OpenToFit(s, false, k, w, h, -1, false, s.At, "", null);
@@ -8538,7 +8550,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         sb.Append((closed ? ": all closed" : "; as it opens") + ", fits " + yes(fit.Height <= h) + ", tiles inside " + yes(fit.TileRects.Length == 7 && Array.TrueForAll(fit.TileRects, r => r.Width > 0 && new Rectangle(0, 0, w, h).Contains(r)))
                             + ", names and readings whole " + yes(fit.Cuts.Count == 0) + (fit.Cuts.Count > 0 ? " (" + string.Join(" | ", fit.Cuts.ToArray()) + ")" : "") + ", readings on every tile " + yes(shown(fit.Rows)) + ", jobs cut " + fit.Cut);
                     }
-                    if (z[0] < 1200) { sb.Append("\n"); continue; }   // so narrow, the extended view's low cards show as many gauges as fit
+                    // So narrow, the extended view's low cards show as many gauges as fit (DESIGN.md); there a reason is 1 line, cut.
+                    if (z[0] < 1200 || s == lost) { sb.Append("\n"); continue; }
                     DayView v = Cards(s, sc, px(z[0]), px(z[3])); bool names = true, gauges = true; int once = 0;
                     for (int i = 0; i < 7; i++)
                     {
@@ -8574,6 +8587,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Machine tab = both[0].Machines[6]; List<string> lev = new List<string>();
             foreach (double? c in new double?[] { 95, 30, 29, 0, null }) { tab.Battery = c; Painter.Meter t = Painter.Meters(tab)[0]; lev.Add(t.Value + " " + (t.Level.Length > 0 ? t.Level : "plain")); }
             sb.Append("battery gauge: " + string.Join(", ", lev.ToArray()) + "\n");
+            List<string> line = new List<string> { "seen 2 min ago", "Offline: a reason that is too long", "CPU 23%", "Disk 30%" };
+            foreach (int n in new int[] { 72, 60, 40, 10 }) sb.Append("offline line in " + n + " characters: " + Painter.FitParts(line, 4, t => t.Length <= n, 1) + "\n");
             Snapshot busy = HeavySample();   // Atlas has 3 disks
             sb.Append("3 disks, closed tile: " + Painter.CardRows(busy, new int[] { 99, 99, 99, 99 }, false, null, new bool[4], false, -1, false, busy.At, "")[3].Left + "\n");
         }
@@ -9100,6 +9115,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             s.Machines.AddRange(two);
             PlanFeed.Apply(s.Machines, SampleFeed(now), now);
             foreach (Machine m in s.Machines) { Rules.PickHardware(m, now); Rules.Classify(m, now); }
+            return s;
+        }
+
+        // The same 7 on a PC that lost its network: the other 6 are offline, for a reason as long as the widget keeps one.
+        static Snapshot Lost7()
+        {
+            Snapshot s = Sample7(true);
+            string why = Proc.FirstLine("ssh: connect to host sample-host.example port 22: Connection timed out, a made-up reason that is just as long as the longest one the widget keeps");
+            foreach (Machine m in s.Machines) if (m.Kind != "local") { m.ProbeOk = false; m.ProbeError = why; Rules.Classify(m, s.At); }
             return s;
         }
 

@@ -57,7 +57,8 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
 - **Closed and open tiles:** a closed tile shows its head (name, heartbeat badge, state chip), 1 quiet line with its system
   and its hardware in words ("Windows 11 Home · CPU 12% · RAM 41% · Disk 63%") and 2 to 4 numbers (the 5-hour limit as
   "5-hour 0%", the pool's pace, the running job); a click on the tile opens or closes it. An
-  offline machine is its name over 1 line ("seen …", why, its last readings), which wraps on a narrow tile, to at most 4 lines.
+  offline machine is its name over 1 line ("seen …", why, its last readings), which wraps on a narrow tile, to at most 4 lines
+  (2 when the card is short of room); a longer reason ends in "…", the readings stay.
   Long text never ends in "…" when it fits in 2 or 3 lines: problems, and
   the Containers line to 2 (issue 162). The card opens tiles to fill its room in this order: the
   machine in focus and the user's clicks, then working machines, then idle ones, each kept open only if the card still
@@ -65,11 +66,11 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   work-hours runs, containers, 15-day uptime, Claude usage and gh sign-in), and after that the content is drawn up to
   1.5x larger (`FillZoom`, in 5% steps) while the columns, the rich tiles and every job still fit; the gaps stay
   16 px.
-- **No reading:** a value nobody could read is the words "no reading" in the sub text colour over an outline without a track (an
-  empty track would look like 0 %): never 0, never a dash, never a gauge left out, so every tile keeps its 3 columns and a gap is
-  seen at once. A closed tile, and a low card of the extended view without room for it 3 times, say it once ("CPU, RAM and disk:
-  no reading"). Where the value came from (a heartbeat or the widget's own check) is not shown: it changes nothing the owner
-  would do.
+- **No reading:** a value nobody could read is the words "no reading" in the sub text colour over an outline without a track
+  (an empty track would look like 0 %): never 0, never a dash, never a gauge left out, so every tile keeps its 3 columns and a
+  gap is seen at once (only a low card of the extended view in a window about 1000 px wide shows as many gauges as fit). A
+  closed tile, and a low card of the extended view without room for it 3 times, say it once ("CPU, RAM and disk: no reading").
+  Where the value came from (a heartbeat or the widget's own check) is not shown: it changes nothing the owner would do.
 - **The line under a name:** system, readings, seat, "seen …", "this PC". A tile too narrow for it drops whole parts from its end,
   never a reading and never half a word. A closed tile names the fullest of several disks ("fullest disk 80%").
 - **Tablet:** its gauges are battery, RAM and disk; charging and uptime stand in the line under its name. It has no CPU, limit,

@@ -82,7 +82,7 @@ alerts under either name count for the same machine. A machine taken out of `con
 uptime rows are ignored until they age out.
 
 Each tile is closed (its verdict, its hardware in 1 line and 2 to 4 numbers) or open (everything); click a tile to switch it. The card opens as
-many as fit, working machines first, and an offline machine takes 1 line.
+many as fit, working machines first, and an offline machine is 1 short text: when it was last seen, why it is offline and its last readings.
 
 When Olympus does not answer, a callout above the footer says so, and the hardware comes from the widget's own check. The
 footer says "Checking now…" while a round runs (also right after Refresh now) and adds the result's age, as in
