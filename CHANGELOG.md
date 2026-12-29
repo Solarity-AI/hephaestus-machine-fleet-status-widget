@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- CI now runs `tools/privacy-check.sh` with the `MW_PRIVATE_WORDS` secret on every pull request (including documentation changes), and `tools/privacy-check.sh` safely normalizes trailing newlines or empty `|` separators in the secret word list.
 - Olympus event-stream replies now ignore trailing keepalive lines, probe/Olympus error strings mask any token shape, removing the Olympus token clears its cached link, and closing the right-click menu or Show all machines window releases its font handle.
 - The release zip's README no longer adds `?raw=true` to non-image HTML `href` links, and a timed-out sandboxed installer re-run now stops its hanging process or scheduled task before returning.
 - Cached Claude usage rejects negative or out-of-range numbers, a zero-size memory reading no longer turns a Mac's memory rule invalid or blocks a fallback check, Show all machines search splits tabs and newlines as word breaks, and atomic file saves use unique temporary files.
