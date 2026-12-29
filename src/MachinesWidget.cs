@@ -1414,13 +1414,13 @@ namespace MachinesWidget
         }
 
         // Seconds known and seconds reachable (working or idle) in each of the last `days` days, oldest first, today
-        // last; the days start at midnight in the given UTC offset.
-        public void Sums(string name, long now, TimeSpan offset, int days, out double[] up, out double[] known)
+        // last; each day starts at its own midnight in the given zone, so a day at a DST change has 23 or 25 hours
+        // (today's UTC offset for all 15 days moved every day before the change by 1 hour).
+        public void Sums(string name, long now, TimeZoneInfo zone, int days, out double[] up, out double[] known)
         {
             up = new double[days]; known = new double[days];
-            long off = (long)offset.TotalSeconds;
-            long local = now + off, today = (local >= 0 ? local / 86400 : (local - 86399) / 86400) * 86400 - off;
-            long first = today - (days - 1) * 86400L;
+            long[] start = DayStarts(now, zone, days);
+            long first = start[0];
             lock (gate)
             {
                 List<long[]> l;
@@ -1428,11 +1428,12 @@ namespace MachinesWidget
                 for (int i = 0; i < l.Count; i++)
                 {
                     long a = l[i][0], b = Math.Min(Math.Min(i + 1 < l.Count ? l[i + 1][0] : now, a + GapSeconds), now);
+                    int di = 0;
                     for (long s0 = Math.Max(a, first); s0 < b; )
                     {
-                        int di = (int)((s0 - first) / 86400);
+                        while (di < days && s0 >= start[di + 1]) di++;
                         if (di >= days) break;
-                        long e = Math.Min(b, first + (di + 1) * 86400L);
+                        long e = Math.Min(b, start[di + 1]);
                         known[di] += e - s0; if (l[i][1] > 0) up[di] += e - s0;
                         s0 = e;
                     }
@@ -1440,20 +1441,39 @@ namespace MachinesWidget
             }
         }
 
-        // The share of each day the machine was reachable (null: nothing known that day), and over all the days.
-        public double?[] Daily(string name, long now, TimeSpan offset, out double? total)
+        // Unix seconds of midnight in the zone at the start of each of the last `days` days, oldest first, and of
+        // tomorrow last (days + 1 values). A midnight the clock skips (DST at 00:00) gives the day's first real moment.
+        public static long[] DayStarts(long now, TimeZoneInfo zone, int days)
         {
-            double[] up, known; Sums(name, now, offset, Days, out up, out known);
+            DateTime today = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(now), zone).Date;
+            long[] start = new long[days + 1];
+            for (int i = 0; i <= days; i++)
+            {
+                DateTime midnight = DateTime.SpecifyKind(today.AddDays(i - (days - 1)), DateTimeKind.Unspecified);
+                start[i] = new DateTimeOffset(midnight, TimeSpan.Zero).ToUnixTimeSeconds() - (long)zone.GetUtcOffset(midnight).TotalSeconds;
+            }
+            return start;
+        }
+
+        // A zone that is always the given offset from UTC (the tests; the widget passes UsageInfo.ClockZone).
+        public static TimeZoneInfo Fixed(TimeSpan offset) { return TimeZoneInfo.CreateCustomTimeZone("UTC" + offset, offset, "UTC" + offset, "UTC" + offset); }
+
+        // The share of each day the machine was reachable (null: nothing known that day), and over all the days.
+        public double?[] Daily(string name, long now, TimeSpan offset, out double? total) { return Daily(name, now, Fixed(offset), out total); }
+        public double?[] Daily(string name, long now, TimeZoneInfo zone, out double? total)
+        {
+            double[] up, known; Sums(name, now, zone, Days, out up, out known);
             double?[] r = new double?[Days]; double u = 0, k = 0;
             for (int i = 0; i < Days; i++) { if (known[i] >= MinKnownSeconds) r[i] = up[i] / known[i]; u += up[i]; k += known[i]; }
             total = k >= MinKnownSeconds ? u / k : (double?)null;
             return r;
         }
 
-        public void Apply(List<Machine> ms, long now, TimeSpan offset)
+        public void Apply(List<Machine> ms, long now, TimeSpan offset) { Apply(ms, now, Fixed(offset)); }
+        public void Apply(List<Machine> ms, long now, TimeZoneInfo zone)
         {
-            DateTime first = new DateTime(1970, 1, 1).AddSeconds(now + (long)offset.TotalSeconds).Date.AddDays(-(Days - 1));
-            foreach (Machine m in ms) { double? t; m.UptimeDays = Daily(m.Name, now, offset, out t); m.UptimePct = t; m.UptimeFirstDay = first; }
+            DateTime first = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(now), zone).Date.AddDays(-(Days - 1));
+            foreach (Machine m in ms) { double? t; m.UptimeDays = Daily(m.Name, now, zone, out t); m.UptimePct = t; m.UptimeFirstDay = first; }
         }
 
         // {"v":1,"m":{"Kronos":[[t,level],...]}}; rows that ended more than 15 days ago are left out.
@@ -2422,7 +2442,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     if (h != null)
                     {
                         long t = s.At.ToUnixTimeSeconds();
-                        h.Add(s.Machines, t); h.Apply(s.Machines, t, s.At.Offset); h.SaveSoon(t);
+                        h.Add(s.Machines, t); h.Apply(s.Machines, t, UsageInfo.ClockZone); h.SaveSoon(t);
                     }
                     latest = s; Save(s, StatusPath);
                     Action<Snapshot> after = AfterRound;
@@ -8671,6 +8691,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 double? tot; double?[] d = h.Daily("Okeanos", t + 6 * 3600, TimeSpan.Zero, out tot);
                 // Each row counts 15 min at most: 30 min up, then 15 min offline; the hours between are unknown.
                 return d.Length == UptimeHistory.Days && tot.HasValue && Math.Abs(tot.Value - 1800.0 / 2700.0) < 1e-9 && !d[0].HasValue;
+            });
+            check("uptime: each day ends at its own midnight across a DST change (a 25-hour day, the days before it not moved by 1 hour)", delegate
+            {
+                // A made-up US Central zone (DST ends Sunday Nov 1 2026, 02:00). Up all of Oct 30, offline all of Oct 31,
+                // up all 25 hours of Nov 1, local days; seen on Nov 10 (today = index 14, Oct 30 = index 3).
+                TimeZoneInfo.AdjustmentRule rule = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(new DateTime(2007, 1, 1), DateTime.MaxValue.Date, TimeSpan.FromHours(1),
+                    TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 2, 0, 0), 3, 2, DayOfWeek.Sunday),
+                    TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 2, 0, 0), 11, 1, DayOfWeek.Sunday));
+                TimeZoneInfo central = TimeZoneInfo.CreateCustomTimeZone("Test Central", TimeSpan.FromHours(-6), "Test Central", "CST", "CDT", new TimeZoneInfo.AdjustmentRule[] { rule });
+                Func<int, int, int, long> utc = delegate(int mo, int d0, int hr) { return new DateTimeOffset(2026, mo, d0, hr, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(); };
+                UptimeHistory h = new UptimeHistory(); List<long[]> rows = new List<long[]>();
+                for (long t = utc(10, 30, 5); t < utc(10, 31, 5); t += 600) rows.Add(new long[] { t, 2 });
+                for (long t = utc(10, 31, 5); t < utc(11, 1, 5); t += 600) rows.Add(new long[] { t, 0 });
+                for (long t = utc(11, 1, 5); t < utc(11, 2, 6); t += 600) rows.Add(new long[] { t, 2 });
+                rows.Add(new long[] { utc(11, 2, 6), 0 });
+                h.Rows["Forge"] = rows;
+                double? tot; double?[] days = h.Daily("Forge", utc(11, 10, 18), central, out tot);
+                return days[3] == 1.0 && days[4] == 0.0 && days[5] == 1.0;
             });
             check("all machines: search, state filter and sort", delegate
             {

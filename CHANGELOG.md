@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The 15-day uptime bars split the days at each day's own midnight, so after a daylight saving change the days before it no longer lose or gain 1 hour to their neighbour.
+
 ## 1.11.0 (2026-12-28)
 
 - Every computer in the list shows its CPU, memory, disk and power, also one that sends no heartbeat: the widget reads them itself over ssh, and an account without administrator rights is enough. A fresh heartbeat still comes first.
