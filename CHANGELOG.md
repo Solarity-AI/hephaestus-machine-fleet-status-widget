@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A heartbeat, plan feed or score time written without a zone counts as UTC, so a heartbeat that stopped no longer looks fresh for hours; of a machine listed under its old and new name, the newest heartbeat now always wins.
 - The 15-day uptime bars split the days at each day's own midnight, so after a daylight saving change the days before it no longer lose or gain 1 hour to their neighbour.
 
 ## 1.11.0 (2026-12-28)

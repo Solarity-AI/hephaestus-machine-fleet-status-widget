@@ -108,6 +108,10 @@ if (Test-Section 'ux') {
     $srcText = [IO.File]::ReadAllLines((Join-Path $root 'src\MachinesWidget.cs'))
     $rawCuts = @(for ($i = 0; $i -lt $srcText.Count; $i++) { if ($srcText[$i] -match '\.Substring\(0, \d{2,3}\)') { 'line ' + ($i + 1) } })
     Write-Result ($rawCuts.Count -eq 0) 'text cuts keep emoji whole (no bare Substring(0, n) cut)' "(found: $($rawCuts -join ', '))"
+    # Times read from JSON go through J.Time, which reads a time without a zone as UTC: a bare DateTime(Offset).Parse
+    # read it in this PC's zone and compared heartbeat times as text.
+    $rawTimes = @(for ($i = 0; $i -lt $srcText.Count; $i++) { if ($srcText[$i] -match 'DateTime(Offset)?\.(Try)?Parse\(' -and $srcText[$i] -notmatch 'DateTimeStyles\.AssumeUniversal') { 'line ' + ($i + 1) } })
+    Write-Result ($rawTimes.Count -eq 0) 'JSON times are parsed only by J.Time (a time without a zone is UTC)' "(found: $($rawTimes -join ', '))"
 }
 
 if (Test-Section 'strip') {

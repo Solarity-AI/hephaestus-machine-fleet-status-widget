@@ -257,7 +257,7 @@ A path may start with `~` (the home folder) and, on Windows, hold `%NAME%` varia
     "late, still running", and still counts as running there.
 - `day` counts the jobs whose `eta` falls on today's local date; `last24h` counts the finished jobs whose `eta` fell in the
   last 24 hours.
-- Times are ISO 8601 with an offset. Unknown fields are ignored; a missing field shows as "unknown", never as 0.
+- Times are ISO 8601 with an offset; a time without one counts as UTC. Unknown fields are ignored; a missing field shows as "unknown", never as 0.
 
 Without the key, with a file that cannot be read or is not a version 1 feed, or for a machine the feed does not list, the
 widget says "no plan data" and everything else works as before. A feed older than 15 minutes keeps its last rows, says
