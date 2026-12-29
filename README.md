@@ -24,8 +24,10 @@ about a real machine is built in.
 
 A capsule the size of the System Stats (HW) widget's pill: 34 DIP tall, 8 DIP side padding, its fonts and its 2.6 DIP
 bar. Each cell is 1 machine: its full name in caps (HW's 8.6 px label), today's score (HW's 13 px value, in the
-score's colour; "–" when there is none) and its state bar, the cell softly tinted by the state. A cell is only as wide
-as its name or score. Without scores the name takes the value row.
+score's colour) and its state bar, the cell softly tinted by the state. A computer without a score shows its CPU, memory
+and disk there instead, in % and in this order: "61·44·35" (of several disks the fullest, "–" for a value that was not
+read). An offline machine, a tablet and a computer that gave no reading show 1 "–". A cell is only as wide as its name,
+its score or these 3 numbers. Without scores the name takes the value row.
 
 ## Start with 1 command
 

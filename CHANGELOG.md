@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.12.0 (2026-12-28)
+
+- The pill shows the CPU, memory and disk of a computer that has no score today, in % and in this order, as in "61·44·35". An offline machine, a tablet and a computer that gave no reading keep the "–".
+
 ## 1.11.0 (2026-12-28)
 
 - Every computer in the list shows its CPU, memory, disk and power, also one that sends no heartbeat: the widget reads them itself over ssh, and an account without administrator rights is enough. A fresh heartbeat still comes first.
