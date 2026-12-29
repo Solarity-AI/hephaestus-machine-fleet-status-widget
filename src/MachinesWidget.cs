@@ -1283,6 +1283,12 @@ namespace MachinesWidget
                 Machine m = new Machine(); m.Name = name;
                 m.Seat = (J.Str(J.Get(e, "seat")) ?? "").Trim();
                 m.Former = Strings(J.Get(e, "former"), name + ": \"former\"");
+                foreach (string fm in m.Former)
+                {
+                    string fn = fm;
+                    if (c.Machines.Exists(delegate(Machine x) { return string.Equals(x.Name, fn, StringComparison.OrdinalIgnoreCase) || Array.Exists(x.Former, delegate(string f) { return string.Equals(f, fn, StringComparison.OrdinalIgnoreCase); }); }))
+                        throw new FormatException("\"" + fm + "\" is listed twice");
+                }
                 m.Icon = (J.Str(J.Get(e, "icon")) ?? "").Trim().ToLowerInvariant();
                 if (m.Icon.Length > 0 && Array.IndexOf(Painter.Icons, m.Icon) < 0) throw new FormatException(name + ": \"icon\" must be one of " + string.Join(", ", Painter.Icons));
                 string kind = J.Str(J.Get(e, "kind"));
@@ -1329,7 +1335,7 @@ namespace MachinesWidget
             if (feed != null)
             {
                 c.PlanPath = (J.Str(J.Get(feed, "path")) ?? "").Trim();
-                if (c.PlanPath.Length == 0 || c.PlanPath.Length > 260 || c.PlanPath.IndexOf('\n') >= 0) throw new FormatException("\"planFeed\" needs the \"path\" of its file (at most 260 characters)");
+                if (c.PlanPath.Length == 0 || c.PlanPath.Length > 260 || Regex.IsMatch(c.PlanPath, "[\\x00-\\x1F]")) throw new FormatException("\"planFeed\" needs the \"path\" of its file (at most 260 characters)");
                 string on = (J.Str(J.Get(feed, "machine")) ?? "").Trim();
                 Machine at = c.Machines.Find(delegate(Machine x) { return x.InFeed(on); });
                 if (on.Length > 0 && at == null) throw new FormatException("\"planFeed\": \"" + Text.Head(on, 20) + "\" is not 1 of the \"machines\"");
@@ -2002,9 +2008,12 @@ if ($auth) {
         {
             if (path.Length == 0) return "";
             if (!win) return "f='" + path.Replace("'", "'\\''") + "'; case $f in '~/'*) f=\"$HOME/${f#??}\";; esac\necho @@PLAN; [ -f \"$f\" ] && cat \"$f\"; echo; echo @@PLANEND\n";
-            return "'@@PLAN'; $f = [Environment]::ExpandEnvironmentVariables('" + Home(path).Replace("'", "''") + "'); if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) }; '@@PLANEND'\n";
+            // Base64 so no typographic quote (which PowerShell also treats as a string end) can break out of '...'.
+            return "'@@PLAN'; $f = [Environment]::ExpandEnvironmentVariables([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"
+                + Convert.ToBase64String(Encoding.UTF8.GetBytes(Home(path)))
+                + "'))); if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) }; '@@PLANEND'\n";
         }
-        internal static string Home(string path) { return path.StartsWith("~", StringComparison.Ordinal) ? "%USERPROFILE%" + path.Substring(1) : path; }
+        internal static string Home(string path) { return path == "~" || path.StartsWith("~/", StringComparison.Ordinal) || path.StartsWith("~\\", StringComparison.Ordinal) ? "%USERPROFILE%" + path.Substring(1) : path; }
 
         // The extended view's work check on a Windows machine: its own ssh call, run beside the main probe only while the
         // view is open. The same @@W lines as the Unix probe.
@@ -8725,6 +8734,20 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 MachineConfig unsafeAlias = MachineConfig.FromText("{\"machines\":[{\"name\":\"Box\",\"ssh\":\"-oProxyCommand=x\"}]}", two);
                 return ex.Error.Length == 0 && ex.Machines.Count == 5 && ex.Machines[4].IsAndroid && two.Error.Length == 0 && two.Machines.Count == 2
                     && broken.Error.Length > 0 && broken.Machines.Count == 2 && unsafeAlias.Error.Length > 0 && unsafeAlias.Machines.Count == 2;
+            });
+            check("config.json and planFeed: duplicate former names and control chars refused; Windows plan path is ASCII base64", delegate
+            {
+                MachineConfig dupName = MachineConfig.FromText("{\"machines\":[{\"name\":\"Kronos\",\"kind\":\"local\"},{\"name\":\"Atlas\",\"ssh\":\"a\",\"former\":[\"Kronos\"]}]}", null);
+                MachineConfig dupFormer = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\",\"former\":[\"Old\"]},{\"name\":\"Iris\",\"ssh\":\"i\",\"former\":[\"old\"]}]}", null);
+                MachineConfig badPath = MachineConfig.FromText("{\"machines\":[{\"name\":\"Atlas\",\"kind\":\"local\"}],\"planFeed\":{\"path\":\"~/a\\rb.json\"}}", null);
+                string cmd = Probes.WinMain(true, "~/Owner\u2019s Plans/feed.json");
+                int sp = cmd.LastIndexOf(' ');
+                string script = sp > 0 ? Encoding.Unicode.GetString(Convert.FromBase64String(cmd.Substring(sp + 1))) : "";
+                bool ascii = script.Length > 0; foreach (char ch in script) if (ch > 126) ascii = false;
+                string wantB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes("%USERPROFILE%/Owner\u2019s Plans/feed.json"));
+                return dupName.Error.Length > 0 && dupFormer.Error.Length > 0 && badPath.Error.Length > 0
+                    && ascii && script.Contains(wantB64) && Probes.WinMain(true, new string('p', 260)).Length <= 8000
+                    && Probes.Home("~/feed.json") == "%USERPROFILE%/feed.json" && Probes.Home("~backup/feed.json") == "~backup/feed.json";
             });
             check("uptime: a gap is unknown, not offline", delegate
             {

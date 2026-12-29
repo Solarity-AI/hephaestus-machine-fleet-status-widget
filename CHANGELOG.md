@@ -3,7 +3,7 @@
 ## Unreleased
 
 - A starter `config.json` that omits `"os"` on this PC now shows under Windows (not Linux) in Show all machines, `macOS` matches regardless of letter case, and the extended view no longer draws a stray leading `·` when `"os"` is empty.
-
+- A `planFeed` path on Windows that holds a typographic quote (`’`) no longer breaks the ssh probe, `~` only expands as `~/` or `~\`, and `config.json` now refuses duplicate machine names hidden in a later machine's `former` list or control characters in `planFeed.path`.
 - A heartbeat, plan feed or score time written without a zone counts as UTC, so a heartbeat that stopped no longer looks fresh for hours; of a machine listed under its old and new name, the newest heartbeat now always wins.
 - The 15-day uptime bars split the days at each day's own midnight, so after a daylight saving change the days before it no longer lose or gain 1 hour to their neighbour.
 

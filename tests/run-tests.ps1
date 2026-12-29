@@ -131,6 +131,9 @@ if (Test-Section 'ux') {
     # read it in this PC's zone and compared heartbeat times as text.
     $rawTimes = @(for ($i = 0; $i -lt $srcText.Count; $i++) { if ($srcText[$i] -match 'DateTime(Offset)?\.(Try)?Parse\(' -and $srcText[$i] -notmatch 'DateTimeStyles\.AssumeUniversal') { 'line ' + ($i + 1) } })
     Write-Result ($rawTimes.Count -eq 0) 'JSON times are parsed only by J.Time (a time without a zone is UTC)' "(found: $($rawTimes -join ', '))"
+    # PowerShell terminates '...' at typographic single quotes too, so dynamic text goes in as base64, never Replace("'", "''").
+    $psQuotes = @(for ($i = 0; $i -lt $srcText.Count; $i++) { if ($srcText[$i] -match '\.Replace\("''", "''''"\)' -and $srcText[$i] -notmatch 'static string Lit\(') { 'line ' + ($i + 1) } })
+    Write-Result ($psQuotes.Count -eq 0) 'no dynamic PowerShell single-quoted string uses Replace("''", "''''")' "(found: $($psQuotes -join ', '))"
 }
 
 if (Test-Section 'strip') {
