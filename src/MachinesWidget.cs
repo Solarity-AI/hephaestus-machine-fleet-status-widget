@@ -9948,10 +9948,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     {
                         string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell\\v1.0\\powershell.exe");
                         string ping = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "ping.exe");
-                        string script = "$psi = New-Object Diagnostics.ProcessStartInfo '" + ping.Replace("'", "''") + "', '-n 60 127.0.0.1'; "
+                        string pingB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(ping));
+                        string pidB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(pidFile));
+                        string script = "$ping = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + pingB64 + "')); "
+                            + "$out = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + pidB64 + "')); "
+                            + "$psi = New-Object Diagnostics.ProcessStartInfo $ping, '-n 60 127.0.0.1'; "
                             + "$psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; "
                             + "$c = [Diagnostics.Process]::Start($psi); "
-                            + "[IO.File]::WriteAllText('" + pidFile.Replace("'", "''") + "', [string]$c.Id); Start-Sleep -Seconds 60";
+                            + "[IO.File]::WriteAllText($out, [string]$c.Id); Start-Sleep -Seconds 60";
                         string enc = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
                         tr = Proc.Run(ps, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + enc, null, 5000);
                     }
