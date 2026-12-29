@@ -26,7 +26,9 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   numbers in %, always in this order, in the label style with a middle dot between them ("61·44·35"); "–" stands for a
   value that was not read, and the single muted "–" stays for an offline machine, a tablet and a computer without any
   reading. A cell is as wide as its name or score needs plus 6 DIP each side (at least 30 DIP), never wider; one with the
-  3 numbers holds 2 digits each plus 3.5 DIP each side, so the pill does not move with every round. Without scores the name, as written, takes the value row (13 px). Working glows, idle is solid, offline
+  3 numbers holds 2 digits each plus 3.5 DIP each side, so the pill does not move with every round. When many computers have
+  no score, that side space gives way, down to 1 DIP, before the pill passes 280 DIP. Without scores the name, as written,
+  takes the value row (13 px). Working glows, idle is solid, offline
   is dashed (a hollow outline does not show at 2.6 DIP) and its name is dimmed, so state never relies on colour alone.
   The compact pill stays dots only.
 - **Card size:** every Solarity widget's rule: the whole work area of the pill's monitor, wide and tall (1536 x 872 DIP on
