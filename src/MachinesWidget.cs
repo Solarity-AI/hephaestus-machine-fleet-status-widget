@@ -170,7 +170,7 @@ namespace MachinesWidget
         // The JSON string literal whose opening quote is text[start], decoded; null when there is none.
         public static string StringAt(string text, int start)
         {
-            if (start < 0 || start >= text.Length || text[start] != '"') return null;
+            if (string.IsNullOrEmpty(text) || start < 0 || start >= text.Length || text[start] != '"') return null;
             int i = start + 1;
             while (i < text.Length && text[i] != '"') i += text[i] == '\\' ? 2 : 1;
             if (i >= text.Length) return null;
@@ -618,11 +618,18 @@ namespace MachinesWidget
         }
 
         // The @@UACCT line for this PC, from ~/.claude.json (read as text: it can be several MB).
+        static string JsonStr(string json, string key)
+        {
+            Match m = Regex.Match(json, "\"" + key + "\"\\s*:\\s*\"");
+            if (!m.Success) return "";
+            string s = J.StringAt(json, m.Index + m.Length - 1) ?? "";
+            return s.Replace("|", " ").Replace("\r", " ").Replace("\n", " ");
+        }
+
         public static string AccountLine(string json)
         {
             if (json == null) return "";
-            return "@@UACCT " + Regex.Match(json, "\"emailAddress\"\\s*:\\s*\"([^\"]*)\"").Groups[1].Value + "|"
-                + Regex.Match(json, "\"organizationName\"\\s*:\\s*\"([^\"]*)\"").Groups[1].Value + "\n";
+            return "@@UACCT " + JsonStr(json, "emailAddress") + "|" + JsonStr(json, "organizationName") + "\n";
         }
 
         // The cache entry (usage.json), so a restarted widget shows the last numbers at once.
@@ -2696,18 +2703,21 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Proc.Spawn(delegate
                 {
                     string raw = DeviceRegister.ReadSource(url, path);
-                    bool changed = false;
+                    bool changed = false, invalid = false;
                     lock (regGate)
                     {
                         if (source == regSource)
                         {
-                            DeviceRegister next = DeviceRegister.Update(regGot, raw, DeviceRegister.CachePath);
-                            changed = next != null && (regGot == null || next.Raw != regGot.Raw);
+                            DeviceRegister prev = regGot;
+                            DeviceRegister next = DeviceRegister.Update(prev, raw, DeviceRegister.CachePath);
+                            changed = next != null && (prev == null || next.Raw != prev.Raw);
+                            invalid = raw != null && next == prev && (prev == null || raw != prev.Raw);
                             regGot = next;
                         }
                         regBusy = false;
                     }
                     if (raw == null) Log.Write("machines register not read; keeping last good copy");
+                    else if (invalid) Log.Write("machines register could not be parsed; keeping last good copy");
                     if (changed) Wake();
                 });
             }
@@ -2992,15 +3002,22 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return json.Length > 0 ? json : last;
         }
 
+        internal static HttpWebRequest BuildOlympusRequest(string url, string auth)
+        {
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;   // TLS 1.2
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "POST"; req.ContentType = "application/json"; req.Accept = "application/json, text/event-stream";
+            req.AllowAutoRedirect = false;
+            req.Headers["Authorization"] = auth;
+            req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "machines-widget";
+            return req;
+        }
+
         object Olympus()
         {
             LoadToken();
             if (tokenHeader.Length == 0) throw new Exception("no Olympus token in ~/.claude.json");
-            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;   // TLS 1.2
-            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(tokenUrl);
-            req.Method = "POST"; req.ContentType = "application/json"; req.Accept = "application/json, text/event-stream";
-            req.Headers["Authorization"] = tokenHeader;
-            req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "machines-widget";
+            HttpWebRequest req = BuildOlympusRequest(tokenUrl, tokenHeader);
             byte[] body = Encoding.UTF8.GetBytes("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"olympus_machines\",\"arguments\":{\"crossDomain\":true}}}");
             req.ContentLength = body.Length;
             using (Stream s = req.GetRequestStream()) s.Write(body, 0, body.Length);
@@ -3169,21 +3186,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // establish reachability on its own. A banner or an echoed command is not a protocol line.
         static bool Complete(ProcResult r, string marker)
         {
-            return r != null && !r.Failed && !r.TimedOut && r.Exit == 0 &&
+            return r != null && !r.Failed && !r.TimedOut && r.Exit == 0 && r.Out != null &&
                 Regex.IsMatch(r.Out, @"(?m)^" + Regex.Escape(marker) + @"\r?\n?\z");
         }
 
         internal static void ApplyRemote(Machine m, ProcResult r, ProcResult xr, ProcResult wr, int timeout, bool auth, bool work)
         {
+            if (r == null) r = new ProcResult { Failed = true };
+            string rOut = r.Out ?? "";
             bool extras = m.Kind == "win" && Complete(xr, "@@XEND");
             bool winWork = m.Kind == "win" && work && Complete(wr, "@@WEND");
             if (auth) { m.GhExit = null; m.ClaudeIn = null; m.AuthAt = null; }
-            m.PlanText = PlanFeed.FromProbe(r.Out);
+            m.PlanText = PlanFeed.FromProbe(rOut);
             if (r.TimedOut)
             {
                 // Both scripts print a process count first. A slow sign-in or work check must not discard that
                 // reply or turn incomplete data into a result.
-                if (r.Failed || !(extras || winWork || Regex.IsMatch(r.Out, @"(?m)^@@PROCS [0-9]{1,9}\r?\n")))
+                if (r.Failed || !(extras || winWork || Regex.IsMatch(rOut, @"(?m)^@@PROCS [0-9]{1,9}\r?\n")))
                 {
                     m.ProbeOk = false; m.ProbeError = "no answer in " + (timeout / 1000) + " s"; return;
                 }
@@ -3193,18 +3212,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             {
                 m.ProbeOk = false;
                 string why = Proc.FirstLine(r.Err);
-                m.ProbeError = why.Length > 0 ? why : "exit code " + r.Exit;
+                m.ProbeError = why.Length > 0 ? why : !r.Failed && r.Exit == 0 ? "the probe's answer was cut off" : "exit code " + r.Exit;
                 return;
             }
-            else ParseProbe(m, r.Out, DateTimeOffset.Now);
+            else ParseProbe(m, rOut, DateTimeOffset.Now);
             // The machine answers: its hardware lines count even when the rest did not come in. They never prove an answer.
-            m.Own = Hardware.Parse(m.Kind == "win" ? (xr == null ? "" : xr.Out) : r.Out);
+            m.Own = Hardware.Parse(m.Kind == "win" ? (xr == null ? "" : xr.Out) : rOut);
             if (extras) ParseExtras(m, xr.Out);
             if (!work) return;
             // A failed work check never marks the machine offline: the extended view says the work could not be read.
             if (winWork) m.Work = WorkInfo.Parse(wr.Out);
-            else if (m.Kind != "win" && !r.TimedOut && r.Out.IndexOf("@@WEND", StringComparison.Ordinal) >= 0)
-                m.Work = WorkInfo.Parse(r.Out);
+            else if (m.Kind != "win" && !r.TimedOut && rOut.IndexOf("@@WEND", StringComparison.Ordinal) >= 0)
+                m.Work = WorkInfo.Parse(rOut);
             else
             {
                 m.Work = new WorkInfo();
@@ -3217,7 +3236,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public static void ParseProbe(Machine m, string output, DateTimeOffset now)
         {
             bool end = false;
-            foreach (string raw in output.Split('\n'))
+            foreach (string raw in (output ?? "").Split('\n'))
             {
                 string line = raw.TrimEnd('\r');
                 if (!line.StartsWith("@@", StringComparison.Ordinal)) continue;
@@ -3248,14 +3267,14 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             List<string> docks = new List<string>(), jobs = new List<string>();
             bool pool = false;
-            foreach (string raw in output.Split('\n'))
+            foreach (string raw in (output ?? "").Split('\n'))
             {
                 string line = raw.TrimEnd('\r');
                 if (line.StartsWith("@@DOCKER ", StringComparison.Ordinal)) m.ProbeDocker = line.Substring(9).Trim();
                 else if (line.StartsWith("@@DOCK ", StringComparison.Ordinal)) { string d = line.Substring(7).Trim(); if (d.Length > 0) docks.Add(d); }
                 else if (line == "@@POOL" || line.StartsWith("@@POOL ", StringComparison.Ordinal)) { pool = true; string j = PoolJob(line.Substring(6)); if (j.Length > 0) jobs.Add(j); }
-                else if (line.StartsWith("@@PACEJ ", StringComparison.Ordinal)) { pool = true; m.PaceTarget = JsonNum(line, "target"); }
-                else if (line.StartsWith("@@LIMJ ", StringComparison.Ordinal)) { pool = true; m.PacePct = JsonNum(line, "pct"); }
+                else if (line.StartsWith("@@PACEJ ", StringComparison.Ordinal)) { pool = true; double? t = JsonNum(line, "target"); if (t.HasValue && t.Value >= 0 && t.Value <= 1000) m.PaceTarget = t; }
+                else if (line.StartsWith("@@LIMJ ", StringComparison.Ordinal)) { pool = true; double? p = JsonNum(line, "pct"); if (p.HasValue && p.Value >= 0 && p.Value <= 1000) m.PacePct = p; }
             }
             if (docks.Count > 0 || m.ProbeDocker.Length > 0) m.DockNames = docks;
             if (pool) { m.PoolKnown = true; m.PoolJobs = jobs; }
@@ -3287,6 +3306,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             return Regex.Replace(Regex.Match(json ?? "", "\"current\"\\s*:\\s*\\{[^{}]*\\}").Value, "\\s+", " ");
         }
 
+        static string TryReadText(string path) { try { return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null; } catch { return null; } }
+
         // This PC's Docker and compute pool, as the same lines the probes send.
         static string LocalExtras()
         {
@@ -3307,10 +3328,10 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     List<string> ws = new List<string>(); ws.Add(Path.Combine(pd, "worker.json"));
                     string lanes = Path.Combine(pd, "lanes");
                     if (Directory.Exists(lanes)) foreach (string d in SafeDirs(lanes)) ws.Add(Path.Combine(d, "worker.json"));
-                    foreach (string w in ws) if (File.Exists(w)) sb.Append("@@POOL " + PoolCurrent(File.ReadAllText(w)) + "\n");
-                    string pace = Path.Combine(pd, "pace.json"), lim = Path.Combine(pd, "limits.json");
-                    if (File.Exists(pace)) sb.Append("@@PACEJ " + Regex.Replace(File.ReadAllText(pace), "\\s+", " ") + "\n");
-                    if (File.Exists(lim)) sb.Append("@@LIMJ " + Regex.Replace(File.ReadAllText(lim), "\\s+", " ") + "\n");
+                    foreach (string w in ws) { string t = TryReadText(w); if (t != null) sb.Append("@@POOL " + PoolCurrent(t) + "\n"); }
+                    string pace = TryReadText(Path.Combine(pd, "pace.json")), lim = TryReadText(Path.Combine(pd, "limits.json"));
+                    if (pace != null) sb.Append("@@PACEJ " + Regex.Replace(pace, "\\s+", " ") + "\n");
+                    if (lim != null) sb.Append("@@LIMJ " + Regex.Replace(lim, "\\s+", " ") + "\n");
                 }
             }
             catch (Exception e) { Log.Write("compute pool read failed: " + e.Message); }
@@ -3329,19 +3350,20 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // The tablet answers when its lines came in whole, or at least 1 value did. The reason why not is a whole phrase.
         internal static void ApplyTablet(Machine m, ProcResult r)
         {
-            string bridge = "the debug bridge on " + m.Via, refused = r.Out.StartsWith("FAIL ", StringComparison.Ordinal) ? r.Out : "", ssh = Proc.FirstLine(r.Err);
-            if (r.Out.StartsWith("OKAY\n", StringComparison.Ordinal))
+            string outText = r != null && r.Out != null ? r.Out : "";
+            string bridge = "the debug bridge on " + m.Via, refused = outText.StartsWith("FAIL ", StringComparison.Ordinal) ? outText : "", ssh = Proc.FirstLine(r != null ? r.Err : "");
+            if (outText.StartsWith("OKAY\n", StringComparison.Ordinal))
             {
-                Hardware h = Bridge.Parse(r.Out);
-                if (Bridge.Ended(r.Out) || h.Any) { m.ProbeOk = true; m.Own = h; return; }
+                Hardware h = Bridge.Parse(outText);
+                if (Bridge.Ended(outText) || h.Any) { m.ProbeOk = true; m.Own = h; return; }
             }
             m.ProbeOk = false;
             m.ProbeError = refused.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0 ? "not connected to " + bridge
                 : refused.IndexOf("authoriz", StringComparison.OrdinalIgnoreCase) >= 0 ? "it has not approved " + bridge
                 : refused.IndexOf("offline", StringComparison.OrdinalIgnoreCase) >= 0 ? bridge + " lists it as offline"
                 : refused.Length > 0 ? bridge + " refused the request"
-                : r.TimedOut ? "no answer in " + (Bridge.TimeoutMs / 1000) + " s"
-                : r.Out.Length > 0 ? "its answer was cut off"
+                : r != null && r.TimedOut ? "no answer in " + (Bridge.TimeoutMs / 1000) + " s"
+                : outText.Length > 0 ? "its answer was cut off"
                 : ssh.Length > 0 && ssh.IndexOf("stdio forwarding failed", StringComparison.Ordinal) < 0 ? "ssh to " + m.Via + " failed (" + ssh + ")"
                 : bridge + " did not answer";
         }
@@ -3493,7 +3515,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         }
                         List<object> heads = new List<object>(); foreach (double h in m.Work.HeadlessMinutes) heads.Add(Math.Round(h, 1));
                         List<object> cons = new List<object>();
-                        foreach (string[] c in m.Work.Containers) { Dictionary<string, object> cd = new Dictionary<string, object>(); cd["name"] = c[0]; cd["status"] = c[1]; cons.Add(cd); }
+                        foreach (string[] c in m.Work.Containers) { if (c == null || c.Length < 2) continue; Dictionary<string, object> cd = new Dictionary<string, object>(); cd["name"] = c[0]; cd["status"] = c[1]; cons.Add(cd); }
                         w["ok"] = m.Work.Ok; w["error"] = m.Work.Error; w["workHoursRuns"] = runs; w["headlessRunMinutes"] = heads; w["containers"] = cons;
                         work = w;
                     }
@@ -3501,7 +3523,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["status"] = Rules.Word(m); o["state"] = m.State;
                     if (s.Register != null) { string dk = s.Register.KindOf(m); o["deviceKind"] = dk.Length > 0 ? (object)dk : null; }
                     o["problems"] = m.Problems;
-                    o["lastSeenAt"] = m.LastSeen.HasValue ? m.LastSeen.Value.ToString("o") : null;
+                    o["lastSeenAt"] = m.LastSeen.HasValue ? m.LastSeen.Value.ToString("o", CultureInfo.InvariantCulture) : null;
                     o["cpuPercent"] = Finite(m.Cpu); o["memPercent"] = Finite(Rules.MemPercent(m));
                     List<object> disks = new List<object>();
                     foreach (double[] d in m.Disks)
@@ -3511,7 +3533,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     o["probeOk"] = m.ProbeOk; o["probeError"] = m.ProbeError; o["claudeProcesses"] = m.ClaudeProcs; o["headlessRuns"] = m.Headless;
                     o["runningJobs"] = m.RunningJobs; o["planWarning"] = m.Day == null ? "no plan data" : m.DayWarning;   // null: unknown
                     o["ghSignedIn"] = m.GhExit.HasValue ? (object)(m.GhExit.Value == 0) : null; o["claudeSignedIn"] = m.ClaudeIn;
-                    o["signInCheckedAt"] = m.AuthAt.HasValue ? m.AuthAt.Value.ToString("o") : null;
+                    o["signInCheckedAt"] = m.AuthAt.HasValue ? m.AuthAt.Value.ToString("o", CultureInfo.InvariantCulture) : null;
                     o["dockerState"] = m.DockerState; o["containersRunning"] = m.Containers; o["dockerRunners"] = m.DockerRunners; o["dockerRunnersRunning"] = m.DockerRunnersUp;
                     o["ciRunners"] = m.CiTotal; o["ciOnline"] = m.CiOnline; o["ciBusy"] = m.CiBusy; o["ciBusyNames"] = m.CiBusyNames;
                     o["work"] = work;   // null unless the extended view is open
@@ -3529,7 +3551,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                         Dictionary<string, object> ud = new Dictionary<string, object>();
                         ud["sessionPercent"] = m.Usage.Session; ud["sessionResets"] = m.Usage.SessionReset;
                         ud["weeklyPercent"] = m.Usage.Week; ud["weeklyResets"] = m.Usage.WeekReset;
-                        ud["readAt"] = m.Usage.ReadAt.HasValue ? m.Usage.ReadAt.Value.ToString("o") : null;
+                        ud["readAt"] = m.Usage.ReadAt.HasValue ? m.Usage.ReadAt.Value.ToString("o", CultureInfo.InvariantCulture) : null;
                         ud["source"] = m.Usage.Source; ud["error"] = m.Usage.Error;
                         ud["account"] = m.Usage.Account; ud["organization"] = m.Usage.Org;
                         cu = ud;
@@ -3538,7 +3560,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     ms.Add(o);
                 }
                 Dictionary<string, object> root = new Dictionary<string, object>();
-                root["generatedAt"] = s.At.ToString("o"); root["seconds"] = Math.Round(s.Seconds, 1);
+                root["generatedAt"] = s.At.ToString("o", CultureInfo.InvariantCulture); root["seconds"] = Math.Round(s.Seconds, 1);
                 root["olympusOk"] = s.OlympusOk; root["olympusError"] = s.OlympusError; root["runnerListOk"] = s.CiOk; root["configError"] = s.ConfigError;
                 root["machines"] = ms;
                 Log.WriteAtomic(path, J.Write(root));
@@ -3722,17 +3744,26 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         public void HideQuiet() { Native.ShowWindow(Handle, 0); }
         public void Present(Bitmap b, int x, int y)
         {
-            IntPtr screen = Native.GetDC(IntPtr.Zero), mem = Native.CreateCompatibleDC(screen);
-            IntPtr hb = b.GetHbitmap(Color.FromArgb(0)), old = Native.SelectObject(mem, hb);
+            IntPtr screen = IntPtr.Zero, mem = IntPtr.Zero, hb = IntPtr.Zero, old = IntPtr.Zero;
             try
             {
+                screen = Native.GetDC(IntPtr.Zero);
+                mem = Native.CreateCompatibleDC(screen);
+                hb = b.GetHbitmap(Color.FromArgb(0));
+                old = Native.SelectObject(mem, hb);
                 Native.SIZE size = new Native.SIZE(b.Width, b.Height);
                 Native.POINT src = new Native.POINT(0, 0), dst = new Native.POINT(x, y);
                 Native.BLENDFUNCTION bf = new Native.BLENDFUNCTION(); bf.SourceConstantAlpha = 255; bf.AlphaFormat = 1;
                 Native.UpdateLayeredWindow(Handle, screen, ref dst, ref size, mem, ref src, 0, ref bf, 2);
                 Placed = new Rectangle(x, y, b.Width, b.Height);
             }
-            finally { Native.SelectObject(mem, old); Native.DeleteObject(hb); Native.DeleteDC(mem); Native.ReleaseDC(IntPtr.Zero, screen); }
+            finally
+            {
+                if (mem != IntPtr.Zero && old != IntPtr.Zero) Native.SelectObject(mem, old);
+                if (hb != IntPtr.Zero) Native.DeleteObject(hb);
+                if (mem != IntPtr.Zero) Native.DeleteDC(mem);
+                if (screen != IntPtr.Zero) Native.ReleaseDC(IntPtr.Zero, screen);
+            }
         }
     }
 
@@ -7030,7 +7061,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         readonly ScrollPanel panel = new ScrollPanel();
         readonly PictureBox pic = new PictureBox();
         readonly List<string> opened = new List<string>(), told = new List<string>();   // the machines whose whole plan is shown; whose score lines are
-        Snapshot snap; DayView view; bool dark, checking; float scale = 1f; Size drawn;
+        Snapshot snap; DayView view; bool dark, checking; float scale = 1f; Size drawn; Icon appIcon;
         internal DateTimeOffset? Now;                        // the tests' fixed time; null = this moment
         internal DayView View { get { return view; } }
 
@@ -7038,7 +7069,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             Text = "Machines · all work";
             FormBorderStyle = FormBorderStyle.Sizable; StartPosition = FormStartPosition.Manual; ShowInTaskbar = true;
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            try { appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); if (appIcon != null) Icon = appIcon; } catch { }
             pic.SizeMode = PictureBoxSizeMode.AutoSize; pic.Location = Point.Empty;
             pic.MouseEnter += delegate { panel.Focus(); };
             panel.Dock = DockStyle.Fill;
@@ -7129,6 +7160,15 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             base.OnFormClosed(e);
             if (pic.Image != null) { pic.Image.Dispose(); pic.Image = null; }
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (pic.Image != null) { pic.Image.Dispose(); pic.Image = null; }
+                if (appIcon != null) { appIcon.Dispose(); appIcon = null; }
+            }
+            base.Dispose(disposing);
         }
     }
 
@@ -7238,6 +7278,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         Snapshot snap = new Snapshot();
         string sort;
         bool loading;
+        Icon appIcon;
         public bool NoSave;   // --render-sample: never write settings.txt
 
         static readonly string[] Columns = { "Machine", "State", "OS", "Seen", "Running jobs", "CPU", "Disk", "Uptime (15 days)", "Problems" };
@@ -7257,7 +7298,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             Size = new Size(1140, 420);
             MinimumSize = new Size(640, 260);
             ShowInTaskbar = true;
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            try { appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); if (appIcon != null) Icon = appIcon; } catch { }
 
             FlowLayoutPanel bar = new FlowLayoutPanel();
             bar.Dock = DockStyle.Top; bar.Height = 40; bar.Padding = new Padding(8, 8, 8, 4); bar.WrapContents = false;
@@ -7299,6 +7340,12 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             FormClosed += delegate { if (saveSoon.Enabled) { saveSoon.Stop(); Save(); } saveSoon.Dispose(); };
             state.SelectedIndexChanged += delegate { if (!loading) { Save(); Fill(); } };
             os.SelectedIndexChanged += delegate { if (!loading) { Save(); Fill(); } };
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && appIcon != null) { appIcon.Dispose(); appIcon = null; }
+            base.Dispose(disposing);
         }
 
         string StateKey { get { return StateKeys[Math.Max(0, state.SelectedIndex)]; } }
@@ -10151,6 +10198,67 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     && Probes.WinWork.IndexOf("[Math]::Max(0, [long]", StringComparison.Ordinal) >= 0
                     && Probes.Unix.IndexOf("grep -Ev ' (-p|--print) \"?/usage'", StringComparison.Ordinal) >= 0;
                 return regOk && probeOk;
+            });
+            check("J.StringAt, ApplyTablet and Collector.Save guard nulls/malformed rows, and Olympus HTTP requests disallow auto-redirects", delegate
+            {
+                bool strOk = false;
+                try { strOk = J.StringAt(null, 0) == null && J.StringAt("\"hi\"", 0) == "hi"; } catch { strOk = false; }
+                bool tabOk = false;
+                try
+                {
+                    Machine tab = new Machine { Name = "Echo", Kind = "android", Via = "Atlas" };
+                    Collector.ApplyTablet(tab, null);
+                    tabOk = tab.ProbeOk == false && tab.ProbeError.IndexOf("Atlas", StringComparison.Ordinal) >= 0;
+                }
+                catch { tabOk = false; }
+                bool saveOk = false;
+                string tmp = Path.Combine(Path.GetTempPath(), "mw-save-selftest-" + Guid.NewGuid().ToString("N") + ".json");
+                try
+                {
+                    Snapshot snapSave = Sample();
+                    snapSave.Machines[0].Work = new WorkInfo { Ok = true };
+                    snapSave.Machines[0].Work.Containers.Add(null);
+                    snapSave.Machines[0].Work.Containers.Add(new string[] { "only-one" });
+                    snapSave.Machines[0].Work.Containers.Add(new string[] { "runner", "Up 2 hours" });
+                    Collector.Save(snapSave, tmp);
+                    string saved = File.Exists(tmp) ? File.ReadAllText(tmp, Encoding.UTF8) : "";
+                    saveOk = saved.Contains("\"runner\"") && !saved.Contains("\"only-one\"");
+                }
+                catch { saveOk = false; }
+                finally { try { File.Delete(tmp); } catch { } }
+                bool reqOk = false;
+                try
+                {
+                    HttpWebRequest req = Collector.BuildOlympusRequest("https://olympus.example.test/api/mcp", "Bearer omcp_demo");
+                    reqOk = req != null && !req.AllowAutoRedirect && req.Method == "POST";
+                }
+                catch { reqOk = false; }
+                return strOk && tabOk && saveOk && reqOk;
+            });
+            check("ApplyRemote reports cut-off exit-0 probes clearly, ParseProbe/ParseExtras guard nulls and negative pace, and AccountLine decodes JSON safely", delegate
+            {
+                Machine cutM = new Machine { Name = "Iris", Kind = "win" };
+                Collector.ApplyRemote(cutM, new ProcResult { Exit = 0, Out = "@@PROCS 1\n" }, null, null, 10000, false, false);
+                bool cutOk = cutM.ProbeOk == false && cutM.ProbeError == "the probe's answer was cut off";
+                bool nullOk = false;
+                try
+                {
+                    Machine nm = new Machine { Name = "Selene", Kind = "unix" };
+                    Collector.ParseProbe(nm, null, DateTimeOffset.UtcNow);
+                    Collector.ParseExtras(nm, null);
+                    Collector.ParseExtras(nm, "@@PACEJ {\"target\":-5}\n@@LIMJ {\"pct\":-10}\n");
+                    nullOk = nm.ProbeOk == false && !nm.PaceTarget.HasValue && !nm.PacePct.HasValue;
+                }
+                catch { nullOk = false; }
+                bool acctOk = false;
+                try
+                {
+                    string aNull = UsageInfo.AccountLine(null);
+                    string aEsc = UsageInfo.AccountLine("{\"oauthAccount\":{\"emailAddress\":\"demo@example.test\",\"organizationName\":\"R\\u0026D|Org\"}}");
+                    acctOk = aNull == "" && aEsc == "@@UACCT demo@example.test|R&D Org\n";
+                }
+                catch { acctOk = false; }
+                return cutOk && nullOk && acctOk;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }

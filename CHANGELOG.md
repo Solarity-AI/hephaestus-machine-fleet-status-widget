@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Authenticated Olympus requests no longer follow HTTP redirects, layered window drawing and dialog icons clean up their Windows GDI/icon handles safely, invalid machines-register responses are logged, and `J.StringAt`, `ApplyTablet` and `status.json` saving guard null or malformed entries.
+- A remote check that exits 0 without its end marker now reports `"the probe's answer was cut off"` instead of `"exit code 0"`, a transiently locked compute-pool lane file no longer skips remaining local pool files, `.claude.json` account names decode JSON escapes cleanly, and probe/extras parsers guard nulls and negative pace values.
 - Looking up helper tools in `PATH` now skips empty entries instead of probing the working folder, saving `history.json` prunes old rows in place without dropping concurrent updates or accepting negative/fractional timestamps, `Hardware.Part` rejects infinite values, and `Text.Cut` respects short limits.
 - Windows hardware and work probes now clamp CPU percentages to 0–100, guard unknown battery percentages, and clamp negative process durations, Unix headless checks exclude `--print /usage`, and the machines register also matches entries by `id`, `host`, and `seat`.
 - CI now runs `tools/privacy-check.sh` with the `MW_PRIVATE_WORDS` secret on every pull request (including documentation changes), and `tools/privacy-check.sh` safely normalizes trailing newlines or empty `|` separators in the secret word list.
