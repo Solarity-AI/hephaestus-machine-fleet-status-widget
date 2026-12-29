@@ -340,15 +340,16 @@ namespace MachinesWidget
         public static SessionInfo From(SessionParser p, string file, double ageMinutes, int agents)
         {
             SessionInfo s = new SessionInfo();
-            s.File = file; s.AgeMinutes = Math.Max(0, ageMinutes); s.Agents = agents;
-            s.Project = ProjectName(p.Cwd, file); s.Title = p.Title; s.Entry = p.Entry ?? ""; s.Prompt = p.LastPrompt ?? "";
+            s.File = file ?? ""; s.AgeMinutes = double.IsNaN(ageMinutes) || double.IsInfinity(ageMinutes) ? 0 : Math.Max(0, ageMinutes); s.Agents = agents;
+            s.Project = ProjectName(p.Cwd, s.File); s.Title = p.Title; s.Entry = p.Entry ?? ""; s.Prompt = p.LastPrompt ?? "";
             s.HasPlan = p.Plan.Seen && p.Plan.Total > 0;
             s.Done = p.Plan.Done; s.Total = p.Plan.Total;
             string cur = p.Plan.Current;
+            string nxt = p.Plan.Next;
             if (!s.HasPlan) s.Step = "";
             else if (cur.Length > 0) s.Step = cur;
             else if (s.Done >= s.Total) s.Step = "all steps done";
-            else s.Step = "next: " + p.Plan.Next;
+            else s.Step = nxt.Length > 0 ? "next: " + nxt : "";
             return s;
         }
 
@@ -364,7 +365,7 @@ namespace MachinesWidget
                 if (Regex.IsMatch(c, "^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:/Users/[^/]+)$", RegexOptions.IgnoreCase)) return "home";
                 return Last(c);
             }
-            string dir = file.Split('/')[0];
+            string dir = (file ?? "").Replace('\\', '/').Split('/')[0];
             int p = dir.LastIndexOf("-Projects-", StringComparison.OrdinalIgnoreCase);
             return p >= 0 ? dir.Substring(p + 10) : dir;
         }
@@ -391,7 +392,7 @@ namespace MachinesWidget
             object o = line.Length < 300000 ? J.Parse(line) : null;
             if (o != null)
             {
-                if (J.Str(J.Get(o, "type")) != "user") return null;
+                if (J.Str(J.Get(o, "type")) != "user" || J.Bool(J.Get(o, "isMeta")) == true || J.Bool(J.Get(o, "isSidechain")) == true) return null;
                 object c = J.At(o, "message", "content");
                 text = c as string;
                 if (text == null)
@@ -456,6 +457,7 @@ namespace MachinesWidget
 
         public static string Mask(string t)
         {
+            if (string.IsNullOrEmpty(t)) return "";
             t = Secret[0].Replace(t, "Bearer [hidden]");
             t = Secret[1].Replace(t, "$1=[hidden]");
             t = Secret[2].Replace(t, "[hidden]");
@@ -1038,18 +1040,24 @@ namespace MachinesWidget
                 {
                     ScorePart sp = new ScorePart();
                     sp.Key = J.Str(J.Get(p, "key")) ?? ""; sp.Label = J.Str(J.Get(p, "label")) ?? sp.Key; sp.Why = J.Str(J.Get(p, "why")) ?? "";
-                    sp.Weight = J.Num(J.Get(p, "weight")) ?? 0;
-                    sp.Share = J.Num(J.Get(p, "share")); sp.Points = J.Num(J.Get(p, "points"));
-                    if (sp.Share.HasValue) { sp.Share = Math.Max(0, Math.Min(1, sp.Share.Value)); measured += sp.Weight; }
+                    double? w = J.Num(J.Get(p, "weight"));
+                    sp.Weight = w.HasValue && !double.IsNaN(w.Value) && !double.IsInfinity(w.Value) && w.Value > 0 ? w.Value : 0;
+                    double? sh = J.Num(J.Get(p, "share"));
+                    sp.Share = sh.HasValue && !double.IsNaN(sh.Value) && !double.IsInfinity(sh.Value) ? (double?)Math.Max(0, Math.Min(1, sh.Value)) : null;
+                    double? pts = J.Num(J.Get(p, "points"));
+                    sp.Points = pts.HasValue && !double.IsNaN(pts.Value) && !double.IsInfinity(pts.Value) ? pts : null;
+                    if (sp.Share.HasValue && sp.Weight > 0) measured += sp.Weight;
                     s.Parts.Add(sp);
                 }
                 // What a part could earn today: its weight scaled up to 100 over the measured parts.
                 foreach (ScorePart sp in s.Parts)
                 {
-                    if (!sp.Share.HasValue || measured <= 0) continue;
+                    if (!sp.Share.HasValue || sp.Weight <= 0 || measured <= 0) continue;
                     double avail = sp.Weight * 100 / measured;
-                    double got = sp.Points.HasValue ? sp.Points.Value : avail * sp.Share.Value;
-                    sp.Lost = (int)Math.Round(Math.Max(0, avail - got), MidpointRounding.AwayFromZero);
+                    double got = sp.Points.HasValue ? Math.Max(0, Math.Min(avail, sp.Points.Value)) : avail * sp.Share.Value;
+                    double lost = Math.Max(0, Math.Min(100, avail - got));
+                    if (!double.IsNaN(lost) && !double.IsInfinity(lost))
+                        sp.Lost = (int)Math.Round(lost, MidpointRounding.AwayFromZero);
                 }
                 string weak = J.Str(J.Get(o, "weakest")) ?? "";
                 ScorePart wp = s.Parts.Find(delegate(ScorePart x) { return x.Key == weak; });
@@ -1077,8 +1085,8 @@ namespace MachinesWidget
         public static DayScore Find(Dictionary<string, DayScore> got, Machine m)
         {
             DayScore s;
-            if (m.Seat.Length > 0 && got.TryGetValue(m.Seat, out s)) return s;
-            if (m.Id.Length > 0 && got.TryGetValue(m.Id, out s)) return s;
+            if (!string.IsNullOrEmpty(m.Seat) && got.TryGetValue(m.Seat, out s)) return s;
+            if (!string.IsNullOrEmpty(m.Id) && got.TryGetValue(m.Id, out s)) return s;
             foreach (KeyValuePair<string, DayScore> kv in got) if (m.Is(kv.Key)) return kv.Value;
             return null;
         }
@@ -1087,14 +1095,16 @@ namespace MachinesWidget
         // why: the last read's error. Stale or missing answers give "–" with the reason, never 0.
         public static void Apply(List<Machine> ms, bool on, Dictionary<string, DayScore> got, DateTimeOffset? readAt, string why, DateTimeOffset now)
         {
+            string err = why ?? "";
             foreach (Machine m in ms)
             {
                 if (!on) { m.Score = null; continue; }
                 DayScore none = new DayScore();
-                if (got == null || !readAt.HasValue) { none.Note = why.Length > 0 ? why : "not read yet"; m.Score = none; continue; }
+                if (got == null || !readAt.HasValue) { none.Note = err.Length > 0 ? err : "not read yet"; m.Score = none; continue; }
                 if (now - readAt.Value > TimeSpan.FromMinutes(StaleMinutes))
                 {
-                    none.Note = "last read " + (int)(now - readAt.Value).TotalMinutes + " min ago" + (why.Length > 0 ? ": " + why : "");
+                    int mins = (int)Math.Min(int.MaxValue, Math.Max(0, (now - readAt.Value).TotalMinutes));
+                    none.Note = "last read " + mins.ToString(CultureInfo.InvariantCulture) + " min ago" + (err.Length > 0 ? ": " + err : "");
                     m.Score = none; continue;
                 }
                 DayScore s = Find(got, m);
@@ -10635,6 +10645,39 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 Snapshot samp = Sample();
                 bool sampleClean = samp.Machines[0].Problems.Count == 0;
                 return activeOk && stale.Problems.Count == 0 && sampleClean;
+            });
+            check("Scores, Prompts and SessionInfo guard non-finite/extreme score parts, null errors, spaced meta/sidechain lines and empty plan steps", delegate
+            {
+                // Negative weights and extreme points must not corrupt measured totals or overflow Lost into int.MinValue.
+                Dictionary<string, DayScore> sc = Scores.Parse("{\"machines\":[{\"id\":\"atlas\",\"score\":72,\"parts\":[{\"key\":\"a\",\"label\":\"A\",\"weight\":-50,\"share\":0.5},{\"key\":\"b\",\"label\":\"B\",\"weight\":50,\"share\":0.5,\"points\":-1e20}]}]}");
+                bool scoreOk = sc != null && sc.ContainsKey("atlas") && sc["atlas"].Parts.Count == 2
+                    && sc["atlas"].Parts[0].Weight == 0 && !sc["atlas"].Parts[0].Lost.HasValue
+                    && sc["atlas"].Parts[1].Lost == 100;
+                // Scores.Apply with null why must not throw.
+                bool applyOk = true;
+                try
+                {
+                    List<Machine> ms = new List<Machine> { new Machine { Name = "Atlas" } };
+                    Scores.Apply(ms, true, null, null, null, DateTimeOffset.UtcNow);
+                    Scores.Apply(ms, true, sc, DateTimeOffset.UtcNow.AddMinutes(-30), null, DateTimeOffset.UtcNow);
+                    applyOk = ms[0].Score != null && ms[0].Score.Note.StartsWith("last read ", StringComparison.Ordinal);
+                }
+                catch { applyOk = false; }
+                // Prompts.Of must skip spaced "isMeta": true / "isSidechain": true; Prompts.Mask(null) must not throw.
+                bool promptOk = Prompts.Of("{\"type\":\"user\", \"isMeta\": true, \"message\":{\"content\":\"injected\"}}") == null
+                    && Prompts.Of("{\"type\":\"user\", \"isSidechain\": true, \"message\":{\"content\":\"subagent\"}}") == null;
+                try { promptOk = promptOk && Prompts.Mask(null) == ""; } catch { promptOk = false; }
+                // SessionInfo.From must not produce NaN age, dangling "next: ", or NRE on null file.
+                SessionParser sp = new SessionParser();
+                sp.Plan.Apply("TodoWrite", J.Parse("{\"todos\":[{\"content\":\"\",\"status\":\"in_progress\"}]}"));
+                bool sessOk = false;
+                try
+                {
+                    SessionInfo si = SessionInfo.From(sp, null, double.NaN, 0);
+                    sessOk = !double.IsNaN(si.AgeMinutes) && si.AgeMinutes == 0 && si.Step == "" && si.Project == "";
+                }
+                catch { sessOk = false; }
+                return scoreOk && applyOk && promptOk && sessOk;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }

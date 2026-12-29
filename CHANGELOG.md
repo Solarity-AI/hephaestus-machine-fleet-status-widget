@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dashboard score parts with negative weights or out-of-range point totals no longer corrupt lost-point calculations, `Scores.Apply` tolerates a null error string, transcript prompt parsing skips spaced `isMeta` and `isSidechain` entries, and empty in-progress plan steps no longer show a dangling `next: ` label.
 - A running job in a fresh plan feed that is at least 2 hours past its ETA now raises a problem (`Job "<title>" is N h past ETA`) in the card, extended view, Show all machines list, and `status.json`, and marks the machine with the pill's amber problem dot while shorter overruns stay labelled `late` only.
 - A machine whose CPU stays at 90 % or more for at least 5 minutes across consecutive checks now raises a sustained high CPU problem ("CPU is at N % for M min"), turns its CPU gauge yellow, and shows the pill's amber problem dot without flagging brief spikes or sleep gaps.
 - `config.json` now rejects non-list `"former"`/`"runners"`/`"runnerSources"` values, self-duplicate `"former"` names and `.`/`..` runner segments, Show all machines safely refreshes grouped views without hitting `ListView.TopItem`, `OpenTerminal` validates SSH aliases, the installer self-test gate requires at least 1 passed check, and `uninstall.ps1` steps out of the widget folder before removing it.
