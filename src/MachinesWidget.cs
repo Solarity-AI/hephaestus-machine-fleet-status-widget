@@ -6009,15 +6009,23 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // "today 21:30", "tomorrow 08:00", "Wed 19:00" (24-hour, like the rest of the card).
         public static string SnoozeEnd(long unix, DateTime nowLocal)
         {
-            DateTime l = FromUnix(unix);
+            DateTimeOffset? at = J.Unix(unix);
+            if (!at.HasValue) return "";
+            DateTime l = UsageInfo.Clock(at.Value);
             string hm = l.ToString("HH:mm", CultureInfo.InvariantCulture);
             if (l.Date == nowLocal.Date) return "today " + hm;
             if (l.Date == nowLocal.Date.AddDays(1)) return "tomorrow " + hm;
             return l.ToString("ddd HH:mm", CultureInfo.InvariantCulture);
         }
 
-        static long ToUnix(DateTime local) { return new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Local)).ToUnixTimeSeconds(); }
-        static DateTime FromUnix(long unix) { return DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime; }
+        internal static long ToUnix(DateTime local)
+        {
+            DateTime u = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+            TimeZoneInfo z = UsageInfo.ClockZone;
+            // A wall-clock time inside a spring-forward DST gap has no instant of its own; step past the gap instead of throwing.
+            while (z.IsInvalidTime(u)) u = u.AddMinutes(30);
+            return new DateTimeOffset(u, z.GetUtcOffset(u)).ToUnixTimeSeconds();
+        }
     }
 
     // Shows a Windows notification by running Windows PowerShell hidden with the AI usage widgets' Show-Toast code:
@@ -7377,7 +7385,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         string Notice()
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            return cfg.Alerts && cfg.SnoozeUntil > now ? "Alerts snoozed until " + OfflineAlerts.SnoozeEnd(cfg.SnoozeUntil, DateTime.Now) : "";
+            if (!cfg.Alerts || cfg.SnoozeUntil <= now) return "";
+            string end = OfflineAlerts.SnoozeEnd(cfg.SnoozeUntil, DateTime.Now);
+            return end.Length > 0 ? "Alerts snoozed until " + end : "";
         }
 
         void ShowCard()
@@ -8026,8 +8036,8 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             public int AlertAfterMin = 10;
             public long SnoozeUntil;
             public DateTime NowLocal = DateTime.Now;
-            public bool Snoozed { get { return SnoozeUntil > new DateTimeOffset(DateTime.SpecifyKind(NowLocal, DateTimeKind.Local)).ToUnixTimeSeconds(); } }
-            public string SnoozeHeader { get { return Snoozed ? "Snoozed until " + OfflineAlerts.SnoozeEnd(SnoozeUntil, NowLocal) : "Snooze alerts"; } }
+            public bool Snoozed { get { return SnoozeUntil > OfflineAlerts.ToUnix(NowLocal); } }
+            public string SnoozeHeader { get { string end = Snoozed ? OfflineAlerts.SnoozeEnd(SnoozeUntil, NowLocal) : ""; return end.Length > 0 ? "Snoozed until " + end : "Snooze alerts"; } }
             public string AlertsHeader { get { return "Alerts: " + (Alerts ? "on (after " + AlertAfterMin.ToString(CultureInfo.InvariantCulture) + " min offline)" : "off"); } }
         }
 
@@ -9827,6 +9837,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 }
                 catch { ok = false; }
                 return ok;
+            });
+            check("snooze uses UsageInfo.ClockZone across DST spring-forward, handles invalid gap times and ignores out-of-range timestamps", delegate
+            {
+                DateTime preDst = new DateTime(2026, 3, 8, 1, 30, 0);
+                long u1h = OfflineAlerts.SnoozeUntil("1h", preDst);
+                string end1h = OfflineAlerts.SnoozeEnd(u1h, preDst);
+                // Invalid spring-forward gap time (02:30 on 2026-03-08 in US Central) must not throw.
+                bool gapOk = false;
+                try { long ug = OfflineAlerts.SnoozeUntil("1h", new DateTime(2026, 3, 8, 2, 30, 0)); gapOk = ug > u1h; } catch { }
+                // Out-of-range Unix timestamp must return "" instead of throwing.
+                string oob = ""; bool oobOk = false;
+                try { oob = OfflineAlerts.SnoozeEnd(long.MaxValue, preDst); oobOk = oob == ""; } catch { }
+                // MenuHandlers.Snoozed must use the same ClockZone as SnoozeUntil (1 second before/after).
+                DateTime eve = new DateTime(2026, 11, 22, 21, 30, 0);
+                long uEve = OfflineAlerts.SnoozeUntil("1h", eve);
+                Widget.MenuHandlers mhOn = new Widget.MenuHandlers { NowLocal = eve, SnoozeUntil = uEve - 3599 };
+                Widget.MenuHandlers mhOff = new Widget.MenuHandlers { NowLocal = eve, SnoozeUntil = uEve - 3601 };
+                return end1h == "today 03:30" && gapOk && oobOk && mhOn.Snoozed && !mhOff.Snoozed;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }

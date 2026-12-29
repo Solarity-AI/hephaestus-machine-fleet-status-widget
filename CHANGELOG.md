@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Offline alert snooze times now follow the widget's clock zone across daylight saving changes, avoid crashing on spring-forward gap times, and ignore out-of-range timestamps.
 - A reachable machine with a problem (such as a disk or memory at 90 % or more, low battery, or a signed-out tool) now shows an amber dot on the pill (and on the compact pill) without changing its state colour.
 - Show more details no longer crashes on machines with 6 or more disks or on unseen machines whose state text has no `·` separator.
 - A tablet check cut off mid-line on a power reading no longer marks the tablet online, malformed debug-bridge `FAIL` responses report as refused instead of silent, and Unix hardware checks run in the `C` locale so non-English decimal commas never drop CPU or uptime readings.
