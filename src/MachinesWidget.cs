@@ -3966,11 +3966,18 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 }
                 using (Pen sep = new Pen(Palette.Sep(dark), 1f))
                 using (SolidBrush tb = new SolidBrush(Palette.Text(dark))) using (SolidBrush mb = new SolidBrush(Palette.Alpha(Palette.Muted(dark), 210)))
+                using (SolidBrush pb = new SolidBrush(Palette.DayInk("yellow", dark)))
                     for (int i = 0; i < ms.Count; i++)
                     {
                         float x = lay.X[i], cell = lay.Cell[i];
                         if (i > 0) g.DrawLine(sep, x, 9.5f * scale, x, h - 9.5f * scale);
-                        if (compact) { float d = CompactDot * scale; Mark(g, ms[i].Level, new RectangleF(lay.DotX[i], (h - d) / 2f, d, d), scale); continue; }
+                        if (compact)
+                        {
+                            float d = CompactDot * scale;
+                            Mark(g, ms[i].Level, new RectangleF(lay.DotX[i], (h - d) / 2f, d, d), scale);
+                            if (HasProblem(ms[i])) g.FillEllipse(pb, ProblemDotRect(lay, i, scale, true));
+                            continue;
+                        }
                         bool off = ms[i].Level == "red";
                         if (lay.Scored)
                         {
@@ -3982,10 +3989,24 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                                 g.DrawString(none ? "–" : Scores.Text(sc.Value), vf, vb, new RectangleF(x - 2 * scale, (none ? 12.6f : 11.6f) * scale, cell + 4 * scale, 15f * scale), mid);
                         }
                         else g.DrawString(PillName(ms[i], false), vf, off ? mb : tb, new RectangleF(x - 2 * scale, 4f * scale, cell + 4 * scale, 21f * scale), mid);
+                        if (HasProblem(ms[i])) g.FillEllipse(pb, ProblemDotRect(lay, i, scale, false));
                         PillMark(g, ms[i].Level, new RectangleF(lay.DotX[i], PillBarY * scale, cell - 2 * PillBarInset * scale, PillBarH * scale), scale);
                     }
             }
             return b;
+        }
+
+        // Reachable machines with a problem (full disk, full memory, low battery, signed-out tool) get an amber dot on
+        // the pill without changing their state colour; offline machines already show a red dashed bar and dimmed name.
+        internal static bool HasProblem(Machine m) { return m != null && m.Level != "red" && m.Problems != null && m.Problems.Count > 0; }
+
+        // Top-right of the cell, inside the 6 DIP text padding on full pills and above-right of the state dot on compact pills.
+        internal static RectangleF ProblemDotRect(PillLayout lay, int i, float scale, bool compact)
+        {
+            float d = (compact ? 3.8f : 4f) * scale;
+            return compact
+                ? new RectangleF(lay.X[i] + lay.Cell[i] - 4.4f * scale, 5.5f * scale, d, d)
+                : new RectangleF(lay.X[i] + lay.Cell[i] - 1.2f * scale - d, 4.5f * scale, d, d);
         }
 
         // The state bar at HW's 2.6 DIP: working glows, idle is solid, offline is dashed (a hollow outline does not show
@@ -3997,11 +4018,11 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
             for (float x = r.X; x < r.Right - 0.5f; x += dash + gap) Fill(g, c, new RectangleF(x, r.Y, Math.Min(dash, r.Right - x), r.Height), r.Height / 2);
         }
 
-        // What the pill draws from the machines: each level and today's score, so a pill is redrawn when either changes.
+        // What the pill draws from the machines: each level, problem indicator and today's score, so a pill is redrawn when any changes.
         internal static string PillKey(List<Machine> ms)
         {
             StringBuilder sb = new StringBuilder();
-            foreach (Machine m in ms) sb.Append(m.Level[0]).Append(m.Score == null ? "" : m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "-").Append(',');
+            foreach (Machine m in ms) sb.Append(m.Level[0]).Append(HasProblem(m) ? "!" : "").Append(m.Score == null ? "" : m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : "-").Append(',');
             return sb.ToString();
         }
 
@@ -7312,7 +7333,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         {
             List<string> p = new List<string>();
             foreach (Machine m in shown.Machines)
-                p.Add(m.Name + " " + Rules.Word(m) + (m.Score == null ? "" : ", score " + (m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : Scores.NoReading(m.Score))));
+                p.Add(m.Name + " " + Rules.Word(m) + (Painter.HasProblem(m) ? ", " + Painter.N(m.Problems.Count, "problem", "problems") : "") + (m.Score == null ? "" : ", score " + (m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : Scores.NoReading(m.Score))));
             return "Machines: " + string.Join(", ", p.ToArray());
         }
 
@@ -9753,6 +9774,37 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     && failBad == "FAIL " && failCut == "FAIL " && tabFail.ProbeError == "the debug bridge on Atlas refused the request"
                     && tabCase.ProbeError == "not connected to the debug bridge on Atlas"
                     && Probes.UnixHardware.IndexOf("LC_ALL=C", StringComparison.Ordinal) >= 0;
+            });
+            check("pill marks a reachable machine with a problem by a dot without changing pill size or marking offline machines", delegate
+            {
+                DateTimeOffset tNow = Sample().At;
+                Machine ok = new Machine { Name = "Atlas", Code = "AT", Kind = "local", ProbeOk = true, RunningJobs = 1 };
+                Machine bad = new Machine { Name = "Atlas", Code = "AT", Kind = "local", ProbeOk = true, RunningJobs = 1 };
+                bad.Disks.Add(new double[] { 93, 100 });
+                Machine off = new Machine { Name = "Selene", Code = "SE", Kind = "unix", ProbeOk = false, ProbeError = "ssh failed" };
+                Rules.Classify(ok, tNow); Rules.Classify(bad, tNow); Rules.Classify(off, tNow);
+                if (Painter.HasProblem(ok) || !Painter.HasProblem(bad) || Painter.HasProblem(off)) return false;
+                Painter.PillLayout lay = Painter.LayOut(new List<Machine> { bad, off }, 1.25f, false);
+                RectangleF dr = Painter.ProblemDotRect(lay, 0, 1.25f, false);
+                if (dr.X < lay.NameX[0] + lay.NameWidth[0] || dr.Right > lay.X[0] + lay.Cell[0]) return false;
+                List<Machine> lOk = new List<Machine> { ok, off };
+                List<Machine> lBad = new List<Machine> { bad, off };
+                if (Painter.PillKey(lOk) == Painter.PillKey(lBad)) return false;
+                Func<Bitmap, Bitmap, int> diffs = delegate(Bitmap a, Bitmap b)
+                {
+                    if (a.Width != b.Width || a.Height != b.Height) return -1;
+                    int d = 0;
+                    for (int y = 0; y < a.Height; y++) for (int x = 0; x < a.Width; x++) if (a.GetPixel(x, y) != b.GetPixel(x, y)) d++;
+                    return d;
+                };
+                foreach (bool dk in new bool[] { true, false })
+                    foreach (bool cmp in new bool[] { false, true })
+                        using (Bitmap p0 = Painter.Pill(lOk, dk, 1.25f, false, cmp))
+                        using (Bitmap p1 = Painter.Pill(lBad, dk, 1.25f, false, cmp))
+                        {
+                            if (diffs(p0, p1) <= 0 || Palette.PinkSurfacePixels(p1) > 0) return false;
+                        }
+                return true;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
