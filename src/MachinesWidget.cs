@@ -2034,7 +2034,12 @@ namespace MachinesWidget
                     byte[] b = Encoding.ASCII.GetBytes(ask.Length.ToString("x4", CultureInfo.InvariantCulture) + ask);
                     to.Write(b, 0, b.Length); to.Flush();
                     string state = Take(from, 4);
-                    if (state == "FAIL") return "FAIL " + Take(from, int.Parse(Take(from, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));
+                    if (state == "FAIL")
+                    {
+                        int len;
+                        string msg = int.TryParse(Take(from, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out len) && len > 0 ? Take(from, Math.Min(len, 4096)) : "";
+                        return "FAIL " + msg;
+                    }
                     if (state != "OKAY") return "";
                 }
                 got.Append("OKAY\n");
@@ -2058,10 +2063,10 @@ namespace MachinesWidget
         internal static Hardware Parse(string output)
         {
             Hardware h = new Hardware(); string t = (output ?? "").Replace("\r", "");
-            double? level = Find(t, "level: ([0-9]+)", 1), scale = Find(t, "scale: ([0-9]+)", 1), mem = Find(t, "MemTotal: +([0-9]+) kB", 1), up = Find(t, "([0-9.]+) [0-9.]+", 1);
+            double? level = Find(t, "level: ([0-9]+)", 1), scale = Find(t, "scale: ([0-9]+)", 1), mem = Find(t, "MemTotal: +([0-9]+) kB", 1), up = Find(t, "([0-9]+\\.[0-9]+) [0-9]+\\.[0-9]+", 1);
             const string df = "\\S+ +([0-9]+) +[0-9]+ +([0-9]+) +[0-9]+% +/.*";
-            if (scale > 0 && level <= scale && !Regex.IsMatch(t, "(?m)^ *present: false$")) h.Battery = level / scale * 100;
-            if (Regex.IsMatch(t, "(?m)^ *[A-Za-z]+ powered: true$")) h.OnAc = true; else if (Regex.IsMatch(t, "(?m)^ *[A-Za-z]+ powered: false\n")) h.OnAc = false;
+            if (scale > 0 && level <= scale && !Regex.IsMatch(t, "(?m)^ *present: false\n")) h.Battery = level / scale * 100;
+            if (Regex.IsMatch(t, "(?m)^ *[A-Za-z]+ powered: true\n")) h.OnAc = true; else if (Regex.IsMatch(t, "(?m)^ *[A-Za-z]+ powered: false\n")) h.OnAc = false;
             double[] m = Hardware.Part((mem - Find(t, "MemAvailable: +([0-9]+) kB", 1)) * 1024, mem * 1024), d = Hardware.Part((Find(t, df, 1) - Find(t, df, 2)) * 1024, Find(t, df, 1) * 1024);
             if (m != null) { h.MemUsed = m[0]; h.MemTotal = m[1]; }
             if (d != null) h.Disks.Add(d);
@@ -2083,6 +2088,7 @@ namespace MachinesWidget
         // that can't be read never ends the check. Used = total - what is free for this account; CPU = the load over 1 s; a Linux
         // machine that lists no battery runs on AC.
         internal const string UnixHardware = @"(
+LC_ALL=C; export LC_ALL
 if [ ""$(uname)"" = Darwin ]; then
   sysctl -n hw.memsize kern.memorystatus_level | tr '\n' ' ' | awk '$1>0&&$2!=""""{printf ""@@MEM %.0f %.0f\n"",$1*(100-$2)/100,$1}'
   sysctl -n kern.boottime | awk -v n=""$(date +%s)"" '{for(i=1;i+2<=NF;i++)if($i==""sec""){b=$(i+2)+0;if(b>0&&n>b)printf ""@@UP %.0f\n"",n-b;exit}}'
@@ -3181,6 +3187,7 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
         // ------------------------------------------------ a tablet, through the machine that holds its debug bridge
         static void Tablet(Machine m, Machine via)
         {
+            if (via == null) { m.ProbeOk = false; m.ProbeError = "host " + m.Via + " is not in config.json"; return; }
             string ssh = Ssh;
             if (via.Alias != null && ssh == null) { m.ProbeOk = false; m.ProbeError = "ssh.exe not found"; return; }
             ApplyTablet(m, Bridge.Read(via, m, ssh));
@@ -3196,9 +3203,9 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                 if (Bridge.Ended(r.Out) || h.Any) { m.ProbeOk = true; m.Own = h; return; }
             }
             m.ProbeOk = false;
-            m.ProbeError = refused.IndexOf("not found", StringComparison.Ordinal) >= 0 ? "not connected to " + bridge
-                : refused.IndexOf("authoriz", StringComparison.Ordinal) >= 0 ? "it has not approved " + bridge
-                : refused.IndexOf("offline", StringComparison.Ordinal) >= 0 ? bridge + " lists it as offline"
+            m.ProbeError = refused.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0 ? "not connected to " + bridge
+                : refused.IndexOf("authoriz", StringComparison.OrdinalIgnoreCase) >= 0 ? "it has not approved " + bridge
+                : refused.IndexOf("offline", StringComparison.OrdinalIgnoreCase) >= 0 ? bridge + " lists it as offline"
                 : refused.Length > 0 ? bridge + " refused the request"
                 : r.TimedOut ? "no answer in " + (Bridge.TimeoutMs / 1000) + " s"
                 : r.Out.Length > 0 ? "its answer was cut off"
@@ -9723,6 +9730,29 @@ $j = [IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude.json'))
                     && sa.IndexOf("-o ServerAliveCountMax=2 ", StringComparison.Ordinal) >= 0
                     && tun.IndexOf("-o ServerAliveInterval=5 ", StringComparison.Ordinal) >= 0
                     && tun.IndexOf("-o ServerAliveCountMax=2 ", StringComparison.Ordinal) >= 0;
+            });
+            check("tablet bridge ignores unterminated power lines, non-uptime integers and malformed FAIL headers, and UnixHardware runs in C locale", delegate
+            {
+                // Unterminated powered: true line must not mark a truncated tablet answer online.
+                Hardware cut = Bridge.Parse("OKAY\n  AC powered: true");
+                Machine tab = new Machine { Name = "Echo", Kind = "android", Via = "Atlas" };
+                Collector.ApplyTablet(tab, new ProcResult { Out = "OKAY\n  AC powered: true" });
+                // Stray integer pair must not be misread as /proc/uptime.
+                Hardware stray = Bridge.Parse("OKAY\n1 2\n@@AEND\n");
+                // Malformed or truncated FAIL length must return FAIL (refused), not empty (did not answer).
+                string failBad, failCut;
+                using (MemoryStream to1 = new MemoryStream()) using (MemoryStream fr1 = new MemoryStream(Encoding.ASCII.GetBytes("FAILzzzz"))) failBad = Bridge.Talk(to1, fr1, "echo-tablet:5555");
+                using (MemoryStream to2 = new MemoryStream()) using (MemoryStream fr2 = new MemoryStream(Encoding.ASCII.GetBytes("FAIL"))) failCut = Bridge.Talk(to2, fr2, "echo-tablet:5555");
+                Machine tabFail = new Machine { Name = "Echo", Kind = "android", Via = "Atlas" };
+                Collector.ApplyTablet(tabFail, new ProcResult { Out = failBad });
+                // Case-insensitive refusal matching.
+                Machine tabCase = new Machine { Name = "Echo", Kind = "android", Via = "Atlas" };
+                Collector.ApplyTablet(tabCase, new ProcResult { Out = "FAIL Device 'echo' NOT FOUND" });
+                return !cut.OnAc.HasValue && !cut.Any && tab.ProbeOk == false && tab.ProbeError == "its answer was cut off"
+                    && !stray.Uptime.HasValue
+                    && failBad == "FAIL " && failCut == "FAIL " && tabFail.ProbeError == "the debug bridge on Atlas refused the request"
+                    && tabCase.ProbeError == "not connected to the debug bridge on Atlas"
+                    && Probes.UnixHardware.IndexOf("LC_ALL=C", StringComparison.Ordinal) >= 0;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
