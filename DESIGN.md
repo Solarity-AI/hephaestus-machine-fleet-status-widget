@@ -98,7 +98,7 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   chevron on the footer button.
 - **Groups inside a tile:** the meters, the Docker and CI panels, the limit and the running jobs each start 8 DIP below
   the row before (none on a tight card), twice the gap inside a group.
-- **Tile, top to bottom:** name and state chip (the verdict first); OS, power, uptime and when it was seen; problems
+- **Tile, top to bottom:** name and state chip (the verdict first); OS, power, uptime and when it was seen; why it is idle; problems
   (yellow, red when offline); CPU, RAM and every disk as meters (label and value over a bar); Docker and CI runners as
   small panels; the Claude Code 5-hour limit with 70% and 90% marks; every running job with its
   ETA and passed checks, the claude -p run count on the Running jobs line.

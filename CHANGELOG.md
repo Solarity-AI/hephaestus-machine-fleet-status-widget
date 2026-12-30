@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A machine is now green when a job runs on it, when a continuous integration check runs on 1 of its runners, or when the plan feed says it wrote a plan draft in the last 15 minutes (new optional key `lastDraftAt`). Without a fresh plan feed, the `claude -p` runs its own check counts are its jobs.
+- An idle machine says why, on the card, in Show more details, in Show all machines and as `idleReason` in `status.json`: what does not run, what is unknown, or "Cooling, next check at HH:mm" (new optional plan feed keys `cooling` and `nextCheckAt`). A runner list that is old or was read only in part shows as "checks unknown", never as "no check".
+
 ## 1.13.0 (2026-12-29)
 
 - While this PC's GitHub reads pause (`~/.local/state/gh-calls/reserve.json` says fewer than 1,000 calls are left before the reset), the widget asks GitHub for no runner list. It keeps the last one and shows its time, such as `4/4 runners online at 21:40`.

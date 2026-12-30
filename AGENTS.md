@@ -19,7 +19,7 @@ What it shows and why is in [README.md](README.md).
   (`%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`), no .NET SDK, so C# 5 only. Its header comment lists
   every command-line mode. Jump to a class with `git grep -n "class <Name>" src/MachinesWidget.cs` and read that
   range, not the whole file. Where things live, by class name:
-  - `Rules`: the 3 states and the problem rules (working = a job running there in a fresh plan feed, stale heartbeat, full disk, low battery).
+  - `Rules`: the 3 states and the problem rules (working = a job, a check or a plan draft of the last 15 min, with `WhyIdle` for the rest, stale heartbeat, full disk, low battery).
   - `Probes`: the read-only ssh probe scripts sent to each machine; `Collector`: one collection round, parsing the
     probe output and the Olympus heartbeats; `Proc`: child processes with timeouts, never with a console window.
   - `Hardware`: the values the widget's own check read (null = not read, shown as "no reading"; `Rules.PickHardware` puts a

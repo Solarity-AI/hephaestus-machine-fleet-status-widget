@@ -6,6 +6,7 @@ Each claim of the README and the [demo page](index.md), with its proof. The chec
 | --- | --- | --- |
 | 1 command builds the widget and draws every view on a fresh clone | Section `render`: exit code 0, last line "Section(s) render passed (not the full run)" | proven |
 | Green, yellow and red follow the rules of the README | Section `levels`: the machines in `tests/fixtures/levels.txt`, 1 result for each | proven |
+| A job, a check or a fresh plan draft alone makes a machine green, and a source that was not read never does | Section `levels`: the cases from `fact-job` to `cooling-job` | proven |
 | The card shows running jobs, problems, the footer and the menu as described | Section `ux`: "focused card rows, footer, menu and pill cells match ux.expected" | proven |
 | A machine without a heartbeat shows its CPU, memory, disk and power from the ssh check, and a fresh heartbeat wins | Section `probe`: "the check reads CPU, memory, disk, power and uptime on Windows, Mac and Linux, and a fresh heartbeat wins" | proven |
 | A tablet is read through a debug bridge, and each reason why it cannot be read has its own words | Section `probe`: "a tablet is read through a made-up debug bridge, and what was not read stays empty" | proven |
