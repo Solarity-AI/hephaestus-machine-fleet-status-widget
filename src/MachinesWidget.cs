@@ -805,10 +805,12 @@ namespace MachinesWidget
         public FeedMachine For(Machine m) { return Machines.Find(delegate(FeedMachine f) { return m.InFeed(f.Id); }); }
 
         // Gives each machine its part of the feed (null: no plan data). The jobs running now count only while it is fresh.
-        public static void Apply(List<Machine> ms, PlanFeed feed, DateTimeOffset now)
+        // on: a plan feed is configured, so a machine it says nothing current about has "no data"; without one it is idle.
+        public static void Apply(List<Machine> ms, PlanFeed feed, DateTimeOffset now, bool on = true)
         {
             foreach (Machine m in ms)
             {
+                m.FeedOn = on;
                 m.Day = feed == null ? null : feed.For(m);
                 m.DayWarning = m.Day == null ? "" : feed.Warning(now);
                 m.RunningJobs = m.Day != null && m.Day.Jobs != null && m.DayWarning.Length == 0 ? (int?)m.Day.Now.Count : null;
@@ -854,6 +856,8 @@ namespace MachinesWidget
         public FeedMachine Day;
         public string DayWarning = "";
         public int? RunningJobs;   // jobs running here now; null = unknown (no fresh plan feed)
+        public bool FeedOn;        // a plan feed is configured
+        public bool NoData { get { return Level == "yellow" && FeedOn && !RunningJobs.HasValue; } }   // it answers, but the feed does not know what it does
         public string PlanText;    // the feed's file as this machine's probe read it; null = not read there
         public List<FeedJob> JobsNow { get { return RunningJobs.HasValue && Day != null && Day.Now != null ? Day.Now : new List<FeedJob>(); } }
         // The number of running jobs, or why there is none to show.
@@ -1892,11 +1896,22 @@ namespace MachinesWidget
         // minute keeps a beat that is a few seconds late from being listed as a problem.
         public const double StaleMinutes = 6, OfflineMinutes = 15, FullPercent = 90, LowBattery = 30, HighCpuMinutes = 5, HighCpuGapMinutes = 15, LateJobMinutes = 120;
         // The state in plain words, for the card, the tooltip and screen readers.
-        public static string Word(Machine m) { return Word(m.Level); }
+        public static string Word(Machine m) { return m.NoData ? "no data" : Word(m.Level); }
         public static string Word(string level) { return level == "green" ? "working" : level == "yellow" ? "idle" : "offline"; }
 
-        // Working: the plan feed has at least 1 job running there now. Without a fresh feed that is unknown: idle.
+        // Working: the plan feed has at least 1 job running there now. When a configured feed does not say: no data.
         public static bool Working(Machine m) { return m.RunningJobs > 0; }
+
+        // Why a machine that answers runs no job, as far as the plan feed says; "" = it does not say.
+        public static string Reason(Machine m)
+        {
+            if (m.Level != "yellow" || m.Day == null) return "";
+            if (m.NoData) return m.DayWarning ?? "";
+            List<FeedAccount> a = m.Day.Accounts;
+            if (a != null && a.Count == 0) return "no AI account";
+            if (a != null && a.TrueForAll(x => x != null && x.Ready == false)) return "sign-in needed";
+            return m.Day.Jobs != null && !(m.Day.Waiting > 0) && !m.Day.Jobs.Exists(j => j.State == "waiting") ? "no job waiting" : "";
+        }
 
         public static string Ago(double minutes)
         {
@@ -3349,7 +3364,7 @@ if (Test-Path -LiteralPath $p) {
             if (from != feedFrom) { feed = null; feedFrom = from; }
             foreach (Machine m in s.Machines) if (m.PlanText != null) text = m.PlanText;
             if (text != null) feed = PlanFeed.Parse(text);
-            PlanFeed.Apply(s.Machines, feed, s.At);
+            PlanFeed.Apply(s.Machines, feed, s.At, !string.IsNullOrEmpty(cfg.PlanPath));
         }
 
         internal static string ReadPlan(string path)
@@ -3730,7 +3745,7 @@ if (Test-Path -LiteralPath $p) {
                         work = w;
                     }
                     Dictionary<string, object> o = new Dictionary<string, object>();
-                    o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["status"] = Rules.Word(m); o["state"] = m.State;
+                    o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["status"] = Rules.Word(m.Level); o["state"] = m.State;
                     if (s.Register != null) { string dk = s.Register.KindOf(m); o["deviceKind"] = dk.Length > 0 ? (object)dk : null; }
                     o["problems"] = m.Problems;
                     o["lastSeenAt"] = m.LastSeen.HasValue ? m.LastSeen.Value.ToString("o", CultureInfo.InvariantCulture) : null;
@@ -4090,6 +4105,19 @@ if (Test-Path -LiteralPath $p) {
         // tabular, Segoe UI Semibold's are not.
         public const float TitlePx = 20f, NamePx = 16f, TextPx = 14.7f;
         public static float[] FontPx() { return new float[] { TitlePx, NamePx, TextPx }; }
+
+        // 1 part of a machine's drawn head or line: its place, its whole text, the row it stands in and whether it was cut
+        // short or left out (Rect empty) there. The tests read them, and the tooltips.
+        internal sealed class Part { public Machine M; public string Kind = "", Text = ""; public RectangleF Rect, Row; public bool Cut; }
+
+        // The tooltip at p: the whole texts of what its row cuts or leaves out, 1 per line; "" = none.
+        internal static string TipAt(List<Part> parts, PointF p)
+        {
+            return string.Join("\n", parts.FindAll(x => x.Cut && x.Row.Contains(p)).ConvertAll(x => x.Text).ToArray());
+        }
+
+        internal static void ShowTip(ToolTip tip, Control on, string text) { if (tip.GetToolTip(on) != text) tip.SetToolTip(on, text); }
+
         sealed class Ctx : IDisposable
         {
             public Graphics g; public Snapshot s; public bool dark; public float scale;
@@ -4099,6 +4127,8 @@ if (Test-Path -LiteralPath $p) {
             public Color text, muted;
             public Rectangle button = Rectangle.Empty;
             public List<string> cuts = new List<string>();
+            public List<Part> parts = new List<Part>(); public RectangleF row; public Machine m;   // row: the whole row being drawn; m: its tile's machine
+            public void Note(Machine m, string kind, string text, RectangleF at, bool cut) { parts.Add(new Part { M = m, Kind = kind, Text = text, Rect = at, Row = row, Cut = cut }); }
             public Ctx(Graphics g, Snapshot s, bool dark, float scale)
             {
                 this.g = g; this.s = s; this.dark = dark; this.scale = scale;
@@ -4671,13 +4701,28 @@ if (Test-Path -LiteralPath $p) {
             return open;
         }
 
+        // A state with why the machine runs no job, when the widget knows it: "idle · no job waiting".
+        internal static string StateLine(Machine m, string word) { string why = Rules.Reason(m); return why.Length > 0 ? word + " · " + why : word; }
+        // Today's score as every row shows it: "Score 86", "Score –" without one; "" while scores are off for all machines.
+        internal static string ScoreText(Snapshot s, Machine m) { return m.Score != null || s.Machines.Exists(x => x.Score != null) ? "Score " + Scores.Text(m.Score == null ? null : m.Score.Value) : ""; }
+        // Its badge (issue 149): a green or amber tint; a red or grey outline for under 50 or none (never 0).
+        internal static void ScoreBadge(Graphics g, Machine m, string text, Font f, RectangleF r, bool dark, float scale)
+        {
+            string sl = Scores.Level(m.Score == null ? null : m.Score.Value); bool solid = sl == "green" || sl == "yellow";
+            if (solid) Fill(g, Palette.Dot(sl), r, r.Height / 2);
+            else Outline(g, sl == "red" ? Palette.Alpha(Palette.Dot("red"), 230) : Palette.Alpha(Palette.Muted(dark), 210), RectangleF.Inflate(r, -0.5f * scale, -0.5f * scale), r.Height / 2, 1f * scale);
+            using (SolidBrush b = new SolidBrush(solid ? Palette.ChipInk : Palette.Ink(sl, dark)))
+            using (StringFormat cen = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                g.DrawString(text, f, b, r, cen);
+        }
+
         // A closed tile: the name with its state chip (and the heartbeat badge), what it is, its problems and 1 row of
         // 2 to 4 numbers (none when bare). Offline: the name and 1 text with when it was last seen, why and its readings, in
         // at most 4 lines (bare: 2); a longer reason ends in "…", the readings stay.
         static void ClosedRows(List<Row> rows, Machine m, string word, string seen, bool bare)
         {
             bool off = m.Level == "red";
-            Row head = new Row("head", m.Name, word); head.Level = m.Level; head.M = m; rows.Add(head);
+            Row head = new Row("head", m.Name, StateLine(m, word)); head.Level = m.Level; head.M = m; rows.Add(head);
             if (off)
             {
                 List<string> why = new List<string>(); if (seen.Length > 0) why.Add(seen);
@@ -4734,7 +4779,7 @@ if (Test-Path -LiteralPath $p) {
                 int dot = word.IndexOf(" · ", StringComparison.Ordinal);
                 if (dot > 0) { seen = word.Substring(dot + 3); word = word.Substring(0, dot); }
                 if (open != null && (mi >= open.Length || !open[mi])) { ClosedRows(rows, m, word, seen, bare != null && mi < bare.Length && bare[mi]); rows.Add(new Row("tend", "", "")); continue; }
-                Row head = new Row("head", m.Name, word); head.Level = m.Level; head.M = m; rows.Add(head);
+                Row head = new Row("head", m.Name, StateLine(m, word)); head.Level = m.Level; head.M = m; rows.Add(head);
                 bool full = bare == null || mi >= bare.Length || !bare[mi];
                 rows.Add(SubLine(m, seen, full));   // without its gauges the line has the readings
                 // Problems next: they are what needs acting on.
@@ -4826,16 +4871,17 @@ if (Test-Path -LiteralPath $p) {
         public static List<string[]> Totals(Snapshot s)
         {
             List<string[]> l = new List<string[]>();
-            int work = 0, idle = 0, off = 0, on = 0, tot = 0, heads = 0; int? jobs = null; bool ci = false; DateTime? kept = null;
+            int work = 0, idle = 0, none = 0, off = 0, on = 0, tot = 0, heads = 0; int? jobs = null; bool ci = false; DateTime? kept = null;
             foreach (Machine m in s.Machines)
             {
-                if (m.Level == "green") work++; else if (m.Level == "yellow") idle++; else off++;
+                if (m.Level == "green") work++; else if (m.NoData) none++; else if (m.Level == "yellow") idle++; else off++;
                 if (m.CiKnown) { ci = true; on += m.CiOnline; tot += m.CiTotal; kept = m.CiAt; }
                 if (m.RunningJobs.HasValue) jobs = (jobs ?? 0) + m.RunningJobs.Value;
                 heads += m.Headless ?? 0;
             }
             if (work > 0) l.Add(new string[] { "working", work + " working", "green" });
             if (idle > 0) l.Add(new string[] { "idle", idle + " idle", "yellow" });
+            if (none > 0) l.Add(new string[] { "nodata", none + " no data", "yellow" });
             if (off > 0) l.Add(new string[] { "offline", off + " offline", "red" });
             if (ci && tot > 0) l.Add(new string[] { "runners", on + "/" + tot + " runners online" + ReadAt(kept), on == tot ? "green" : on == 0 ? "red" : "yellow" });
             l.Add(new string[] { "jobs", !jobs.HasValue ? "Running jobs unknown" : N(jobs.Value, "job", "jobs") + " running", jobs > 0 ? "green" : "muted" });
@@ -5137,6 +5183,7 @@ if (Test-Path -LiteralPath $p) {
             public Rectangle[] TileRects = new Rectangle[0];   // set by PaintGrid
             public readonly List<string> Cuts = new List<string>();   // set by PaintGrid: the names and readings without room to show whole
             public readonly List<string> GroupHeadings = new List<string>();   // set by PaintGrid when grouped from the 1 machines register
+            internal readonly List<Part> Parts = new List<Part>();   // set by PaintGrid: what the tiles' heads and lines hold
         }
 
         // The shrink ladder for a short screen: all running jobs with normal spacing; then tighter spacing; then without the
@@ -5650,10 +5697,10 @@ if (Test-Path -LiteralPath $p) {
                 }
                 using (Ctx c = new Ctx(g, s, dark, scale))
                 {
-                    c.badge = badge; c.cuts = fit.Cuts;
+                    c.badge = badge; c.cuts = fit.Cuts; c.parts = fit.Parts; fit.Parts.Clear();
                     Action<Row, float, float, float, float> row = delegate(Row r, float x0, float x1, float y0, float rh)
                     {
-                        c.cx = x0 + 12 * scale; c.right = x1 - 12 * scale;
+                        c.cx = x0 + 12 * scale; c.right = x1 - 12 * scale; c.row = new RectangleF(x0, y0, x1 - x0, rh);
                         c.ind = r.Kind == "head" ? c.cx + badge + 10 * scale : c.cx + 2 * scale;
                         DrawRow(c, r, y0, (int)rh);
                     };
@@ -5806,13 +5853,11 @@ if (Test-Path -LiteralPath $p) {
                 {
                     Machine m = r.M;
                     Badge(g, m, new RectangleF(cx, y + (rh - badge) / 2f, badge, badge), dark, scale);
-                    // Measured with the same (padded) format they are drawn with, so neither gets cut short.
-                    float nw = g.MeasureString(r.Left, nf).Width + 2;
-                    g.DrawString(r.Left, nf, tb, new RectangleF(ind - 2 * scale, y, nw, rh), one);
-                    // The state as a chip, with "seen ..." beside it.
-                    string st = r.Right, word = st, seen = "";
+                    // The state chip and the score are always whole. What is left goes to the name, then to the heartbeat badge
+                    // (a clock where its words do not fit), then to the reason beside the state; the tooltip holds the rest.
+                    string st = r.Right, word = st, why = "";
                     int dot = st.IndexOf(" · ", StringComparison.Ordinal);
-                    if (dot > 0) { word = st.Substring(0, dot); seen = st.Substring(dot + 3); }
+                    if (dot > 0) { word = st.Substring(0, dot); why = st.Substring(dot + 3); }
                     word = word.Length > 0 ? char.ToUpper(word[0]) + word.Substring(1) : word;
                     // The state chip: the state's mark (glowing, solid or hollow) and its word, on a tint or an outline.
                     Color c = Palette.Dot(r.Level);
@@ -5822,42 +5867,47 @@ if (Test-Path -LiteralPath $p) {
                     else Fill(g, Palette.Alpha(c, Palette.TextTint(dark)), chip, chh / 2);
                     Mark(g, r.Level, new RectangleF(chip.X + 9 * scale, chip.Y + (chh - md) / 2f, md, md), scale);
                     using (SolidBrush cb = new SolidBrush(Palette.Ink(r.Level, dark))) g.DrawString(word, chf, cb, new RectangleF(chip.X + md + 12 * scale, chip.Y, chw - md - 16 * scale, chh), one);
-                    float left = chip.X;
-                    if (m != null && m.HbBadge.Length > 0)
+                    k.m = m; k.Note(m, "state", word, chip, false);
+                    // Measured with the same (padded) format they are drawn with, so neither gets cut short.
+                    string stx = m == null ? "" : ScoreText(s, m), hbt = m == null ? "" : m.HbBadge ?? "";
+                    float gap = 6 * scale, bh = 18 * scale, by = y + (rh - bh) / 2f, nx = ind - 2 * scale, left = chip.X, nw = g.MeasureString(r.Left, nf).Width + 2;
+                    float scw = stx.Length == 0 ? 0 : g.MeasureString(stx, usf).Width + 14 * scale, spare = left - 2 * gap - nx - nw - (scw > 0 ? scw + gap : 0);
+                    float hbw = hbt.Length == 0 ? 0 : g.MeasureString(hbt, usf).Width + 14 * scale, whyw = g.MeasureString(why, sf).Width + 2 * scale;
+                    bool clock = hbw > 0 && hbw + gap > spare; if (clock) hbw = bh;
+                    if (hbw > 0) spare -= hbw + gap;
+                    if (why.Length > 0)
+                    {
+                        // Whole or not at all: "sign-i…" says nothing.
+                        bool fits = whyw + gap <= spare;
+                        RectangleF wr = fits ? new RectangleF(left - gap - whyw, y, whyw, rh) : RectangleF.Empty;
+                        if (fits) { g.DrawString(why, sf, mb, wr, far); left = wr.X; }
+                        k.Note(m, "reason", why, wr, !fits);
+                    }
+                    if (hbw > 0)
                     {
                         // The heartbeat badge: a small yellow outline chip, no warning line.
-                        float bw2 = g.MeasureString(m.HbBadge, usf).Width + 14 * scale, bh2 = 18 * scale;
-                        RectangleF hb = new RectangleF(chip.X - 6 * scale - bw2, y + (rh - bh2) / 2f, bw2, bh2);
-                        Outline(g, Palette.Alpha(Palette.Dot("yellow"), 200), hb, bh2 / 2, 1f * scale);
-                        using (SolidBrush yb = new SolidBrush(Palette.Ink("yellow", dark)))
-                        using (StringFormat cen = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                            g.DrawString(m.HbBadge, usf, yb, hb, cen);
+                        RectangleF hb = new RectangleF(left - gap - hbw, by, hbw, bh);
+                        Outline(g, Palette.Alpha(Palette.Dot("yellow"), 200), hb, bh / 2, 1f * scale);
+                        if (clock) Icon(g, IcClock, Palette.Ink("yellow", dark), hb, 12 * scale);
+                        else
+                            using (SolidBrush yb = new SolidBrush(Palette.Ink("yellow", dark)))
+                            using (StringFormat cen = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                                g.DrawString(hbt, usf, yb, hb, cen);
+                        k.Note(m, "badge", hbt, hb, clock);
                         left = hb.X;
                     }
-                    float sw2 = Math.Min(w * 0.3f, g.MeasureString(seen, sf).Width + 4 * scale);
-                    float sx2 = left - 8 * scale - sw2;
-                    if (seen.Length > 0) g.DrawString(seen, sf, mb, new RectangleF(sx2, y, sw2, rh), far);
-                    float ox = ind - 2 * scale + nw + 4 * scale;
-                    if (ox > left) k.cuts.Add(r.Left);
-                    if (m != null && m.Score != null)
+                    if (spare < 0) { nw += spare; k.cuts.Add(r.Left); }
+                    g.DrawString(r.Left, nf, tb, new RectangleF(nx, y, nw, rh), one);
+                    k.Note(m, "name", r.Left, new RectangleF(ind, y, nw - 2 * scale, rh), spare < 0);
+                    float ox = nx + nw + gap;
+                    if (scw > 0)
                     {
-                        // Today's score beside the name (issue 149): "Score 86" on a green or amber tint, a red or grey
-                        // outline for under 50 or none ("Score –", never 0).
-                        string sl = Scores.Level(m.Score.Value), stx = "Score " + Scores.Text(m.Score.Value);
-                        float bw3 = g.MeasureString(stx, usf).Width + 14 * scale, bh3 = 18 * scale;
-                        if (ox + 2 * scale + bw3 < sx2 - 6 * scale)
-                        {
-                            RectangleF sc3 = new RectangleF(ox + 2 * scale, y + (rh - bh3) / 2f, bw3, bh3);
-                            bool solid3 = sl == "green" || sl == "yellow";
-                            if (solid3) Fill(g, Palette.Dot(sl), sc3, bh3 / 2);
-                            else Outline(g, sl == "red" ? Palette.Alpha(Palette.Dot("red"), 230) : Palette.Alpha(muted, 210), RectangleF.Inflate(sc3, -0.5f * scale, -0.5f * scale), bh3 / 2, 1f * scale);
-                            using (SolidBrush sb3 = new SolidBrush(solid3 ? Palette.ChipInk : Palette.Ink(sl, dark)))
-                            using (StringFormat cen = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                                g.DrawString(stx, usf, sb3, sc3, cen);
-                            ox = sc3.Right + 6 * scale;
-                        }
+                        RectangleF sr = new RectangleF(ox, by, scw, bh);
+                        ScoreBadge(g, m, stx, usf, sr, dark, scale);
+                        k.Note(m, "score", stx, sr, false);
+                        ox = sr.Right + gap;
                     }
-                    g.DrawString(r.Sub, sf, mb, new RectangleF(ox, y + 1 * scale, Math.Max(0, sx2 - ox - 6 * scale), rh), one);
+                    g.DrawString(r.Sub, sf, mb, new RectangleF(ox, y + 1 * scale, Math.Max(0, left - ox - gap), rh), one);
                     break;
                 }
                 case "meter":
@@ -6083,8 +6133,10 @@ if (Test-Path -LiteralPath $p) {
                         // Whole parts only: what does not fit goes from the line's end, or from an offline tile's reason.
                         float room = right - rw - x, span = right - cx;
                         Func<string, bool> fits = t => r.Wrap > 1 ? WrapLines(new Row("text", t, "") { Wrap = 99 }, span, scale) <= r.Wrap : g.MeasureString(t, font).Width <= room;
+                        string all = string.Join(" · ", r.Parts.ToArray());
                         left = FitParts(r.Parts, r.Keep, fits, r.Shorten);
                         if (!fits(left)) k.cuts.Add(left);
+                        if (left != all || !fits(left)) k.Note(k.m, "line", all, new RectangleF(x, y, room, full), true);
                     }
                     if (wrapped)
                     {
@@ -6169,7 +6221,7 @@ if (Test-Path -LiteralPath $p) {
                 int eq = l.IndexOf('=');
                 string vk = eq > 0 ? l.Substring(0, eq).Trim() : "", vv = eq > 0 ? l.Substring(eq + 1).Trim() : "";
                 if (vk == "view.search") { s.ViewSearch = Text.Head(vv, 200); continue; }
-                if (vk == "view.state") { if (vv == "working" || vv == "idle" || vv == "offline") s.ViewState = vv; continue; }
+                if (vk == "view.state") { if (vv == "working" || vv == "idle" || vv == "no data" || vv == "offline") s.ViewState = vv; continue; }
                 if (vk == "view.os") { if (vv == "windows" || vv == "linux" || vv == "macos" || vv == "android") s.ViewOs = vv; continue; }
                 if (vk == "view.sort" && vv == "sessions") vv = "jobs";   // its name before 1.10.0
                 if (vk == "view.sort") { if (Array.IndexOf(MachineFilter.SortKeys, vv) >= 0) s.ViewSort = vv; continue; }
@@ -6713,11 +6765,13 @@ if (Test-Path -LiteralPath $p) {
         public readonly List<string> Cuts = new List<string>();                       // texts that did not fit whole
         public readonly List<int> Hidden = new List<int>();                           // per card, the jobs behind "+N more"
         public readonly List<string> GroupHeadings = new List<string>();              // drawn group headings when grouped from the 1 machines register
+        internal readonly List<Painter.Part> Parts = new List<Painter.Part>();        // what the cards' heads and lines hold
+        void Note(Machine m, string kind, string text, RectangleF at, RectangleF row, bool cut) { Parts.Add(new Painter.Part { M = m, Kind = kind, Text = text, Rect = at, Row = row, Cut = cut }); }
         public float Zoom = 1, Smallest = float.MaxValue;                             // Smallest: the smallest text in px at 100 %
 
         Graphics g; bool dark, paint, low, old; float u, scale, lh; int chipLines, dropped;   // low: a card is low; old: the card's plan data is; lh: a line's height; dropped: facts left out
         bool[] told; float toldH;   // the machines whose score lines are shown; how tall they are on the card drawn last
-        Font name, bold, body; StringFormat one; List<string> line; int hiddenNow;
+        Font name, bold, body; StringFormat one; List<string> line; int hiddenNow; Snapshot shot; bool noting;   // noting: the card's texts are kept, not only measured
         // The day plan's table: its width, its job column's, the 5 after it and the gap between them, alike on every card.
         float room, jobW, colGap; readonly float[] colW = new float[5];
         // Alike on every card too: the accounts title's width and, from the right, the gauge slots of a low card's head.
@@ -6821,7 +6875,7 @@ if (Test-Path -LiteralPath $p) {
 
         void Run(Graphics to, Snapshot s, int width, int height, bool[] open, DateTimeOffset now, bool painting)
         {
-            g = to; paint = painting; low = false; Painter.Setup(g);
+            g = to; paint = painting; low = false; shot = s; Painter.Setup(g);
             g.TextRenderingHint = TextRenderingHint.AntiAlias;   // drawn exactly as wide as measured, so texts end and join where they should
             using (name = new Font("Segoe UI Semibold", Painter.NamePx * u, FontStyle.Regular, GraphicsUnit.Pixel))
             using (bold = new Font("Segoe UI Semibold", Painter.TextPx * u, FontStyle.Regular, GraphicsUnit.Pixel))
@@ -6849,7 +6903,7 @@ if (Test-Path -LiteralPath $p) {
                 }
                 float without = n == 0 ? need : Math.Max(need, probe[0].Height);
                 for (int i = 0; i < n; i++) if (lines[i] > 0) need = Math.Max(need, Math.Min(rest[i], without) + lines[i]);
-                Toggles.Clear(); ScoreToggles.Clear(); Said.Clear(); Cuts.Clear(); Hidden.Clear(); GroupHeadings.Clear(); chipLines = dropped = 0;
+                Toggles.Clear(); ScoreToggles.Clear(); Parts.Clear(); Said.Clear(); Cuts.Clear(); Hidden.Clear(); GroupHeadings.Clear(); chipLines = dropped = 0;
                 if (groups != null)
                 {
                     Rects = GroupedCards(groups, s.Machines, cols, width, height, gut, bandH, (int)Math.Ceiling(need), out groupRects, out contentH);
@@ -6898,16 +6952,16 @@ if (Test-Path -LiteralPath $p) {
         }
 
         // The machine's state in words; what a low card's head has left for the gauges beside its name and state.
-        static string StateText(Machine m)
+        static string StateText(Machine m, bool reason = true)
         {
-            string st = m.State ?? "";
-            if (!Unseen(m)) return st.Length == 0 ? "" : char.ToUpperInvariant(st[0]) + st.Substring(1);
+            string st = m.State ?? ""; if (st.Length > 0) st = char.ToUpperInvariant(st[0]) + st.Substring(1);
+            if (!Unseen(m)) return reason ? Painter.StateLine(m, Word(st)) + st.Substring(Word(st).Length) : st;
             if (st.EndsWith("not checked yet", StringComparison.Ordinal)) return "Not checked yet";
             int sep = st.IndexOf(" · ", StringComparison.Ordinal);
             return "Not checked yet" + (sep >= 0 ? st.Substring(sep) : "");
         }
         static string Word(string state) { int tail = state.IndexOf(" · ", StringComparison.Ordinal); return tail > 0 ? state.Substring(0, tail) : state; }
-        float HeadRoom(Machine m) { return room - 83 * u - Wide(m.Name, name) - Wide(StateText(m), bold); }
+        float HeadRoom(Machine m) { return room - 83 * u - Wide(m.Name, name) - Wide(StateText(m, false), bold); }
 
         // ---------------------------------------------------------------- the pieces of a card
         float Wide(string t, Font f) { return g.MeasureString(Percent(t), f, PointF.Empty, one).Width; }
@@ -6942,6 +6996,14 @@ if (Test-Path -LiteralPath $p) {
             }
             dropped += clean.Count;
             return count && clean.Count > 0 ? clean[0] : "";
+        }
+
+        // The same for a machine's line; the tooltip of row holds all the parts when some are left out or cut.
+        string Fit(Machine m, List<string> parts, float room, bool count, RectangleF row)
+        {
+            string t = Fit(parts, room, count), all = string.Join(" · ", parts.FindAll(p => !string.IsNullOrEmpty(p)).ToArray());
+            if (noting && (t != all || Wide(t, body) > room + 0.5f)) Note(m, "line", Percent(all), RectangleF.Empty, row, true);
+            return t;
         }
 
         // A text in lines at most width wide, broken at spaces; the last of max lines keeps the rest, which Say cuts.
@@ -6983,7 +7045,7 @@ if (Test-Path -LiteralPath $p) {
         // A machine's card in r; returns the height it needs with its whole plan. count: note its texts and rows (false: only measure).
         float Card(Machine m, int index, Rectangle box, bool open, DateTimeOffset now, bool count)
         {
-            bool painting = paint; paint = paint && count;
+            bool painting = paint; paint = paint && count; noting = count;
             line = new List<string>(); int cutsBefore = Cuts.Count;
             Color text = Palette.Text(dark), muted = Palette.Muted(dark);
             bool off = m.Level == "red", unseen = Unseen(m), tight = !open && box.Height < LowH * u;
@@ -7000,16 +7062,22 @@ if (Test-Path -LiteralPath $p) {
             RectangleF spot = new RectangleF(hx + 2 * u, y + (HeadH * u - dot) / 2, dot, dot);
             if (paint && (off || unseen)) Painter.Outline(g, mark, RectangleF.Inflate(spot, -0.7f * u, -0.7f * u), dot / 2, 1.4f * u);
             else if (paint) Painter.Mark(g, m.Level, spot, u);
-            // On a low card "seen ..." goes before a gauge does.
-            string state = StateText(m);
-            if (tight && hx + 37 * u + Wide(state, bold) + SlotsW(Meters(m, true)) > right) state = Word(state);
+            // On a low card "seen ...", then the reason go before a gauge does; the tooltip holds them.
+            string state = StateText(m), full = state, word = Word(state);
+            float stateRoom = right - hx - 37 * u - (tight ? SlotsW(Meters(m, true)) : 0);
+            if (tight && Wide(state, bold) > stateRoom) { state = Painter.StateLine(m, word); if (Wide(state, bold) > stateRoom) state = word; }
+            RectangleF headRow = new RectangleF(r.X, y, r.Width, HeadH * u);
+            if (count) Note(m, "name", m.Name, new RectangleF(x + 34 * u, y, hx - 12 * u - x - 34 * u, HeadH * u), headRow, false);
+            RectangleF at = new RectangleF(hx + 23 * u, y, Wide(word, bold), HeadH * u);
+            if (count) Note(m, "state", word, at, headRow, false);
+            if (count && full != word) Note(m, "reason", full.Substring(word.Length + 3), new RectangleF(at.Right, y, state == full ? Wide(full, bold) - at.Width : 0, HeadH * u), headRow, state != full);
             hx = Say(state, bold, unseen ? muted : Palette.DayInk(m.Level, dark), hx + 23 * u, right, y, HeadH * u) + 14 * u;
             if (tight) Gauges(m, hx, right, y, off, true);
             else
             {
                 List<string> what = new List<string>(); if (!string.IsNullOrEmpty(m.Os)) what.Add(m.Os); if (m.Kind == "local") what.Add("this PC");
                 what.Add(Painter.PowerAndUptime(m));
-                string sub = Fit(what, right - hx, false);
+                string sub = Fit(m, what, right - hx, false, headRow);
                 if (sub.Length > 0) SayRight(sub, body, muted, hx, right, y, HeadH * u);
             }
             y += (tight ? HeadH + 5 : HeadH) * u;
@@ -7019,7 +7087,7 @@ if (Test-Path -LiteralPath $p) {
             {
                 Color warn = Palette.DayInk(off ? "red" : "yellow", dark);
                 if (paint) Painter.Icon(g, Painter.IcWarn, warn, new RectangleF(x, y, 16 * u, lh), 14.5f * u);
-                Say(Fit(m.Problems, right - x - 24 * u, true), body, warn, x + 24 * u, right, y, lh);
+                Say(Fit(m, m.Problems, right - x - 24 * u, true, new RectangleF(r.X, y, r.Width, lh)), body, warn, x + 24 * u, right, y, lh);
                 y += lh;
             }
             if (!tight) { Gauges(m, x, right, y, off, false); Facts(m, x, right, y + GaugeH * u, off); y += (GaugeH + LineH) * u; }
@@ -7050,13 +7118,25 @@ if (Test-Path -LiteralPath $p) {
 
             // Today's results, then the words that show how today's score was made, and the last 24 hours.
             Say("Today:", bold, text, x, right, y, lh);
+            string score = Painter.ScoreText(shot, m);
             float tx = lx;
-            if (d == null) tx = Say(NoData, body, muted, lx, right, y, lh);
+            if (score.Length > 0)
+            {
+                // Its badge as in the hover card, first in the line, so no width and no low card leaves it out.
+                RectangleF sr = new RectangleF(lx, y + lh / 2 - 9 * u, Wide(score, body) + 14 * u, 18 * u), today = new RectangleF(r.X, y, r.Width, lh);
+                if (paint) Painter.ScoreBadge(g, m, score, body, sr, dark, u);
+                line.Add(score);
+                if (count) Note(m, "score", score, sr, today, sr.Right > right);
+                if (count && m.Score != null && !m.Score.Value.HasValue && m.Score.Note.Length > 0) Note(m, "line", score + ": " + m.Score.Note, RectangleF.Empty, today, true);
+                tx = sr.Right + 10 * u;
+            }
+            float cx0 = tx;
+            if (d == null) tx = Say(NoData, body, muted, tx, right, y, lh);
             else
             {
                 foreach (string[] c in DayCounts(d))
                 {
-                    if (tx > lx) tx = Say(" · ", body, muted, tx, right, y, lh);
+                    if (tx > cx0) tx = Say(" · ", body, muted, tx, right, y, lh);
                     tx = Say(c[0], bold, StateInk(c[1]), tx, right, y, lh);
                 }
             }
@@ -7188,17 +7268,17 @@ if (Test-Path -LiteralPath $p) {
             }
             List<string> l = new List<string>();
             if (m.Usage != null && m.Usage.Ok && m.Usage.SessionReset.Length > 0) l.Add("5-hour limit resets " + ResetClock(m.Usage.SessionReset));
-            if (m.Score != null)
+            // The number itself stands in the "Today:" line; here is why there is none.
+            if (m.Score != null && !m.Score.Value.HasValue)
             {
-                string sc = m.Score.Value.HasValue ? m.Score.Value.Value.ToString(CultureInfo.InvariantCulture) : Scores.NoReading(m.Score);
-                if (!m.Score.Value.HasValue && Wide("score " + sc, body) > stop - x) sc = Painter.NoReading;
-                l.Add("score " + sc);
+                string sc = Scores.NoReading(m.Score);
+                l.Add("score " + (Wide("score " + sc, body) > stop - x ? Painter.NoReading : sc));
             }
             foreach (string[] c in Painter.Facts(m, off).Cells) if (c[0] != "5-hour") l.Add(c[0] + " " + c[1]);
             if (m.PoolJobs.Count > 0) l.Add("pool " + Painter.PoolText(m));
             if (m.Headless > 0) l.Add(Painter.N(m.Headless.Value, "claude -p run", "claude -p runs"));
             if (m.Work != null && m.Work.Ok && m.Work.Runs.Count > 0) l.Add(Painter.N(m.Work.Runs.Count, "work-hours run", "work-hours runs"));
-            string fit = Fit(l, stop - x, true);
+            string fit = Fit(m, l, stop - x, true, new RectangleF(x, y, right - x, h));
             if (fit.Length > 0) Say(fit, body, muted, x, stop, y, h);
         }
 
@@ -7318,6 +7398,7 @@ if (Test-Path -LiteralPath $p) {
 
         readonly ScrollPanel panel = new ScrollPanel();
         readonly PictureBox pic = new PictureBox();
+        readonly ToolTip tip = new ToolTip { ShowAlways = true };   // the whole text of what a line cuts or leaves out
         readonly List<string> opened = new List<string>(), told = new List<string>();   // the machines whose whole plan is shown; whose score lines are
         Snapshot snap; DayView view; bool dark, checking; float scale = 1f; Size drawn; Icon appIcon;
         internal DateTimeOffset? Now;                        // the tests' fixed time; null = this moment
@@ -7333,7 +7414,7 @@ if (Test-Path -LiteralPath $p) {
             panel.Dock = DockStyle.Fill;
             panel.Controls.Add(pic);
             Controls.Add(panel);
-            pic.MouseMove += delegate(object o, MouseEventArgs e) { pic.Cursor = view != null && Math.Max(At(view.Toggles, e.Location), At(view.ScoreToggles, e.Location)) >= 0 ? Cursors.Hand : Cursors.Default; };
+            pic.MouseMove += delegate(object o, MouseEventArgs e) { pic.Cursor = view != null && Math.Max(At(view.Toggles, e.Location), At(view.ScoreToggles, e.Location)) >= 0 ? Cursors.Hand : Cursors.Default; Painter.ShowTip(tip, pic, view == null ? "" : Painter.TipAt(view.Parts, e.Location)); };
             pic.MouseClick += delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ClickAt(e.Location); };
             Resize += delegate { if (snap != null && WindowState != FormWindowState.Minimized && ClientSize != drawn) Render(); };
         }
@@ -7425,6 +7506,7 @@ if (Test-Path -LiteralPath $p) {
             {
                 if (pic.Image != null) { pic.Image.Dispose(); pic.Image = null; }
                 if (appIcon != null) { appIcon.Dispose(); appIcon = null; }
+                tip.Dispose();
             }
             base.Dispose(disposing);
         }
@@ -7458,18 +7540,18 @@ if (Test-Path -LiteralPath $p) {
         }
 
         // search: every word must appear in the name, code, OS, state, problems, the check's error, the running jobs
-        // (title, repo, account, model, thinking mode) or the busy runners (case-insensitive). state: "", "working", "idle" or
-        // "offline". os: "", "windows", "linux", "macos" or "android". sort: one of SortKeys, or "" for the configured order.
+        // (title, repo, account, model, thinking mode) or the busy runners (case-insensitive). state: "", "working", "idle",
+        // "no data" or "offline". os: "", "windows", "linux", "macos" or "android". sort: one of SortKeys, or "" for the configured order.
         public static List<Machine> Apply(List<Machine> ms, string search, string state, string os, string sort)
         {
             List<Machine> list = new List<Machine>();
             if (ms == null) return list;
             string[] words = (search ?? "").Trim().ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-            string level = state == "working" ? "green" : state == "idle" ? "yellow" : state == "offline" ? "red" : "";
+            string level = state == "working" ? "green" : state == "idle" || state == "no data" ? "yellow" : state == "offline" ? "red" : "";
             foreach (Machine m in ms)
             {
                 if (m == null) continue;
-                if (level.Length > 0 && m.Level != level) continue;
+                if (level.Length > 0 && (m.Level != level || m.NoData != (state == "no data"))) continue;
                 if (!string.IsNullOrEmpty(os) && !string.Equals(OsFamily(m), os, StringComparison.OrdinalIgnoreCase)) continue;
                 StringBuilder hay = new StringBuilder();
                 hay.Append(m.Name + " " + m.Code + " " + m.Os + " " + OsFamily(m) + " " + m.State + " " + Rules.Word(m) + " " + m.ProbeError
@@ -7550,7 +7632,7 @@ if (Test-Path -LiteralPath $p) {
 
         static readonly string[] Columns = { "Machine", "State", "OS", "Seen", "Running jobs", "CPU", "Disk", "Uptime (15 days)", "Problems" };
         static readonly string[] ColumnSort = { "name", "state", "os", "seen", "jobs", "cpu", "disk", "uptime", "" };
-        static readonly string[] StateKeys = { "", "working", "idle", "offline" };
+        static readonly string[] StateKeys = { "", "working", "idle", "no data", "offline" };
         static readonly string[] OsKeys = { "", "windows", "linux", "macos", "android" };
 
         public AllMachinesForm(Settings s)
@@ -7574,7 +7656,7 @@ if (Test-Path -LiteralPath $p) {
             search.AccessibleName = "Search machines";
             Label tl = new Label(); tl.Text = "State"; tl.AutoSize = true; tl.Margin = new Padding(12, 6, 4, 0);
             state.DropDownStyle = ComboBoxStyle.DropDownList; state.Width = 120; state.AccessibleName = "State filter";
-            state.Items.AddRange(new object[] { "All", "Working", "Idle", "Offline" });
+            state.Items.AddRange(new object[] { "All", "Working", "Idle", "No data", "Offline" });
             Label ol = new Label(); ol.Text = "OS"; ol.AutoSize = true; ol.Margin = new Padding(12, 6, 4, 0);
             os.DropDownStyle = ComboBoxStyle.DropDownList; os.Width = 120; os.AccessibleName = "OS filter";
             os.Items.AddRange(new object[] { "All", "Windows", "Linux", "macOS", "Android" });
@@ -7723,6 +7805,7 @@ if (Test-Path -LiteralPath $p) {
         static string OlympusMachines { get { return Collector.OlympusPage; } }
 
         readonly Layered pill = new Layered(), card = new Layered();
+        readonly ToolTip cardTip = new ToolTip { ShowAlways = true }; List<Painter.Part> cardParts = new List<Painter.Part>();   // what the card's rows hold
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         // Opens the card a moment after the pointer stops on the pill (fast, but no flash when it only passes over).
         // While the card is pinned: a click anywhere else closes it, like a Windows flyout.
@@ -7784,7 +7867,7 @@ if (Test-Path -LiteralPath $p) {
                 alerts.Round(s.Machines, cfg, s.At.ToUnixTimeSeconds(), delegate(string title, string text) { return Toast.Send(title, text, OlympusMachines); });
             };
             pill.MouseDown += PillMouseDown; pill.MouseMove += PillMouseMove; pill.MouseUp += PillMouseUp;
-            card.MouseUp += CardMouseUp;
+            card.MouseUp += CardMouseUp; card.MouseMove += delegate(object o, MouseEventArgs e) { Painter.ShowTip(cardTip, card, Painter.TipAt(cardParts, e.Location)); };
             shown = Placeholder(File.Exists(Scores.TokenPath));
             collector.Start();
             Housekeep();
@@ -7870,9 +7953,10 @@ if (Test-Path -LiteralPath $p) {
             bool?[] user = new bool?[shown.Machines.Count];
             for (int i = 0; i < user.Length; i++) { bool o; if (tileOpen.TryGetValue(shown.Machines[i].Name, out o)) user[i] = o; }
             bool[] open = Painter.OpenToFit(shown, pinned, sc * Painter.CardZoom, cw, ch, focus, cardBusy, DateTimeOffset.Now, Notice(), user);
-            Rectangle[] tiles;
-            using (Bitmap b = Painter.Card(shown, pinned, dark, sc * Painter.CardZoom, cw, ch, focus, cardBusy, DateTimeOffset.Now, Notice(), open, out btn, out tiles))
+            Painter.CardFit fit;
+            using (Bitmap b = Painter.Card(shown, pinned, dark, sc * Painter.CardZoom, cw, ch, focus, cardBusy, DateTimeOffset.Now, Notice(), open, out btn, out fit))
             {
+                Rectangle[] tiles = fit.TileRects; cardParts = fit.Parts;
                 int x = at.X + at.Width / 2 - b.Width / 2;
                 x = Math.Max(w.Left + gap, Math.Min(w.Right - b.Width - gap, x));
                 int y = CardY(ATb, AMon, w, at.Y, b.Height, gap);
@@ -8315,7 +8399,7 @@ if (Test-Path -LiteralPath $p) {
             if (card.Shown2) ShowCard();
         }
 
-        void HideCard() { card.HideQuiet(); pinned = false; outside.Stop(); }
+        void HideCard() { card.HideQuiet(); pinned = false; outside.Stop(); Painter.ShowTip(cardTip, card, ""); }
 
         void OutsideTick(object sender, EventArgs e)
         {
@@ -9193,7 +9277,7 @@ if (Test-Path -LiteralPath $p) {
                 sb.Append("filter none: " + codes(MachineFilter.Apply(smp.Machines, "", "", "", "")) + "\n");
                 foreach (string q in new string[] { "ubuntu", "connection reset", "demo", "SAMPLE checks", "windows signed", "nothing-matches", "runner-1" })
                     sb.Append("filter \"" + q + "\": " + codes(MachineFilter.Apply(smp.Machines, q, "", "", "")) + "\n");
-                foreach (string st in new string[] { "working", "idle", "offline" }) sb.Append("filter state " + st + ": " + codes(MachineFilter.Apply(smp.Machines, "", st, "", "")) + "\n");
+                foreach (string st in new string[] { "working", "idle", "no data", "offline" }) sb.Append("filter state " + st + ": " + codes(MachineFilter.Apply(smp.Machines, "", st, "", "")) + "\n");
                 foreach (string o in new string[] { "windows", "linux", "macos" }) sb.Append("filter os " + o + ": " + codes(MachineFilter.Apply(smp.Machines, "", "", o, "")) + "\n");
                 foreach (string k in MachineFilter.SortKeys) sb.Append("sort " + k + ": " + codes(MachineFilter.Apply(smp.Machines, "", "", "", k)) + "\n");
                 sb.Append("filter offline windows: " + codes(MachineFilter.Apply(smp.Machines, "", "offline", "windows", "name")) + "\n");
@@ -9409,6 +9493,7 @@ if (Test-Path -LiteralPath $p) {
                 finally { try { File.Delete(tpath); } catch { } }
             }
             SevenTests(sb);
+            RowTests(sb);
             // The footer's clock time depends on this PC's time zone.
             File.WriteAllText(outPath, Regex.Replace(sb.ToString(), "\\b\\d\\d:\\d\\d\\b", "hh:mm"), new UTF8Encoding(false));
             return 0;
@@ -9648,6 +9733,109 @@ if (Test-Path -LiteralPath $p) {
             foreach (int n in new int[] { 72, 60, 40, 10 }) sb.Append("offline line in " + n + " characters: " + Painter.FitParts(line, 4, t => t.Length <= n, 1) + "\n");
             Snapshot busy = HeavySample();   // Atlas has 3 disks
             sb.Append("3 disks, closed tile: " + Painter.CardRows(busy, new int[] { 99, 99, 99, 99 }, false, null, new bool[4], false, -1, false, busy.At, "")[3].Left + "\n");
+        }
+
+        // Every machine's row shows its score (issue 332): each state with and without a heartbeat badge, at 4 text scales, on the
+        // card, in the extended view and in the pill; what gives way for it stands in its row's tooltip.
+        static void RowTests(StringBuilder sb)
+        {
+            sb.Append("## every row shows its score\n");
+            // { screen in pixels, text scale, long names, grouped from the register, problem lines per machine }; the last card
+            // takes 3 columns on a small screen.
+            foreach (int[] z in new int[][] { new int[] { 1920, 1080, 100, 0, 0, 0 }, new int[] { 1920, 1080, 125, 1, 1, 0 }, new int[] { 1920, 1080, 150, 1, 0, 0 }, new int[] { 1920, 1080, 200, 0, 1, 0 }, new int[] { 1920, 1080, 200, 1, 0, 0 },
+                new int[] { 2560, 1440, 100, 1, 1, 0 }, new int[] { 2560, 1440, 125, 0, 1, 0 }, new int[] { 2560, 1440, 150, 1, 0, 0 }, new int[] { 2560, 1440, 200, 1, 1, 0 }, new int[] { 1920, 1080, 150, 0, 1, 4 } })
+            {
+                Snapshot s = SampleRows(z[3] == 1, z[4] == 1, true, z[5]); float sc = z[2] / 100f; Rectangle btn; Painter.CardFit fit;
+                string at = z[0] + "x" + z[1] + " px at " + z[2] + "%" + (z[3] == 1 ? ", long names" : "") + (z[5] > 0 ? ", full tiles" : "") + ": ";
+                using (Bitmap b = RowCard(s, z[0], z[1], sc, out btn, out fit)) sb.Append("card, " + at + RowFaults(s, fit.Parts, fit.TileRects, sc * Painter.CardZoom) + "\n");
+                if (z[5] > 0) continue;
+                DayView v = Cards(s, sc, z[0], z[1] - (int)(80 * sc)); sb.Append("extended view, " + at + RowFaults(s, v.Parts, v.Rects, sc) + "\n");
+            }
+            // The picture itself: another score changes every machine's tile, card and pill cell, whatever was noted.
+            Snapshot one = SampleRows(true, false, true, 0), two = SampleRows(true, false, true, 0);
+            foreach (Machine m in two.Machines) if (m.Score.Value.HasValue) m.Score.Value = m.Score.Value == 100 ? 90 : m.Score.Value + 1; else m.Score.Value = 7;
+            foreach (int pct in new int[] { 100, 200 })
+            {
+                Rectangle btn; Painter.CardFit fit; Bitmap a, b; int w = 960 * pct / 100, h = 540 * pct / 100; float sc = pct / 100f;
+                using (a = RowCard(one, w, h, sc, out btn, out fit)) using (b = RowCard(two, w, h, sc, out btn, out fit)) sb.Append("another score is seen at " + pct + "%, card: " + Changed(one, a, b, fit.TileRects));
+                DayView v = DayView.Draw(one, true, sc, w, h, null, null, one.At, out a); DayView.Draw(two, true, sc, w, h, null, null, two.At, out b);
+                using (a) using (b) sb.Append("; extended view: " + Changed(one, a, b, v.Rects));
+                Painter.PillLayout l = Painter.LayOut(one.Machines, sc); List<Rectangle> cells = new List<Rectangle>();
+                for (int i = 0; i < one.Machines.Count; i++) cells.Add(Rectangle.Round(new RectangleF(l.X[i], 0, l.Cell[i], l.H)));
+                using (a = Painter.Pill(one.Machines, true, sc, false)) using (b = Painter.Pill(two.Machines, true, sc, false)) sb.Append("; pill: " + Changed(one, a, b, cells.ToArray()) + "\n");
+            }
+            // What the rows say, where there is room for all of it.
+            Snapshot wide = SampleRows(false, false, true, 0); Rectangle nb; Painter.CardFit wf; using (Bitmap b = RowCard(wide, 1920, 1080, 1f, out nb, out wf)) { }
+            DayView wv = Cards(wide, 1f, 3000, 2400);
+            foreach (Machine m in wide.Machines)
+            {
+                Func<List<Painter.Part>, string> said = parts => string.Join(" | ", parts.FindAll(p => p.M == m && p.Kind != "name" && p.Kind != "line").ConvertAll(p => p.Text).ToArray());
+                sb.Append(m.Name + ", card: " + said(wf.Parts) + "; extended view: " + said(wv.Parts) + "\n");
+            }
+            sb.Append("header: " + string.Join(", ", Painter.Totals(wide).ConvertAll(c => c[1]).ToArray()) + "\n");
+            // The tooltip of a row that has no room for all of it, and of one that has.
+            Painter.CardFit nf; using (Bitmap b = RowCard(one, 1920, 1080, 2f, out nb, out nf)) { }
+            Func<List<Painter.Part>, Machine, string> tip = (parts, m) => { RectangleF row = parts.Find(p => p.M == m && p.Kind == "name").Row; string t = Painter.TipAt(parts, new PointF(row.X + row.Width / 2, row.Y + row.Height / 2)); return t.Length == 0 ? "none" : t.Replace("\n", " | "); };
+            sb.Append("tooltip of a narrow row: " + tip(nf.Parts, one.Machines[3]) + "; of a wide row: " + tip(wf.Parts, wide.Machines[3]) + "\n");
+            // What a machine that answers says, per plan feed: only a configured one can be without data.
+            Func<string, string, string> says = (path, feed) =>
+            {
+                Snapshot r = new Snapshot { At = one.At }; Machine m = new Machine { Id = "pc9", Name = "PC 9", Code = "P9", Kind = "win", ProbeOk = true }; r.Machines.Add(m);
+                MachineConfig cfg = MachineConfig.ThisPcOnly("DEMO-PC"); cfg.PlanPath = path; new Collector().ApplyFeed(r, cfg, feed); Rules.Classify(m, r.At);
+                return Painter.CardRows(r, 0, false, -1, false, r.At).Find(x => x.Kind == "head").Right;
+            };
+            Func<double, string, string[], string> of = (age, line, jobs) => FeedJson(one.At.AddMinutes(-age), new string[] { line }, new List<string>(jobs));
+            string[] idle = new string[0], next = { "pc9|Check the sample links|website|A|Haiku 5.5|medium||09:00||waiting|0/2|" }, runs = { "pc9|Run the sample checks|demo-app|A|Opus 5.6|max|05:20|07:00||running|3/5|" };
+            foreach (string[] c in new string[][] { new string[] { "none is set up", says("", null) }, new string[] { "its file is missing", says("feed.json", "") }, new string[] { "the machine is not in it", says("feed.json", of(3, "pc1 0/0 A", idle)) },
+                new string[] { "it is 42 min old", says("feed.json", of(42, "pc9 0/0 A", runs)) }, new string[] { "no job", says("feed.json", of(3, "pc9 0/0 A", idle)) }, new string[] { "a job waits", says("feed.json", of(3, "pc9 0/0 A", next)) },
+                new string[] { "1 of 2 accounts signed out", says("feed.json", of(3, "pc9 0/0 A! B", next)) }, new string[] { "every account signed out", says("feed.json", of(3, "pc9 0/0 A! B!", next)) }, new string[] { "no account", says("feed.json", of(3, "pc9 0/0", next)) },
+                new string[] { "a job runs", says("feed.json", of(3, "pc9 0/0 A", runs)) } }) sb.Append("plan feed, " + c[0] + ": " + c[1] + "\n");
+        }
+
+        // The hover card of these machines on a screen of this many pixels, every tile closed.
+        static Bitmap RowCard(Snapshot s, int width, int height, float scale, out Rectangle button, out Painter.CardFit fit)
+        {
+            int w = Painter.CardWidth(width, width, scale), h = Painter.CardHeight(height, height - (int)(48 * scale), scale);
+            return Painter.Card(s, false, true, scale * Painter.CardZoom, w, h, -1, false, s.At, "", new bool[s.Machines.Count], out button, out fit);
+        }
+
+        // What is wrong with the drawn rows: a score that is missing, cut or outside its box, a part that covers another, a cut state
+        // word, a name with no room at all, and a cut or left out part that its row's tooltip does not hold.
+        static string RowFaults(Snapshot s, List<Painter.Part> parts, Rectangle[] boxes, float scale)
+        {
+            List<string> none = new List<string>(), over = new List<string>(), tips = new List<string>();
+            for (int i = 0; i < s.Machines.Count; i++)
+            {
+                Machine m = s.Machines[i]; List<Painter.Part> mine = parts.FindAll(p => p.M == m);
+                Painter.Part score = mine.Find(p => p.Kind == "score"), state = mine.Find(p => p.Kind == "state"), name = mine.Find(p => p.Kind == "name");
+                if (score == null || score.Cut || score.Text != "Score " + Scores.Text(m.Score.Value) || score.Rect.Width < 1 || !((RectangleF)boxes[i]).Contains(score.Rect)) none.Add(m.Code);
+                if (state == null || state.Cut || !((RectangleF)boxes[i]).Contains(state.Rect) || name == null || name.Rect.Width < 24 * scale) over.Add(m.Code + " state or name");
+                foreach (Painter.Part a in mine) foreach (Painter.Part b in mine)
+                    if (mine.IndexOf(a) < mine.IndexOf(b) && RectangleF.Intersect(RectangleF.Inflate(a.Rect, -scale, -scale), RectangleF.Inflate(b.Rect, -scale, -scale)).Width > 0) over.Add(m.Code + " " + a.Kind + " and " + b.Kind);
+                foreach (Painter.Part p in mine) if (p.Cut && !Painter.TipAt(parts, new PointF(p.Row.X + p.Row.Width / 2, p.Row.Y + p.Row.Height / 2)).Contains(p.Text)) tips.Add(m.Code + " " + p.Kind);
+            }
+            Func<List<string>, string> list = l => l.Count == 0 ? "none" : string.Join(", ", l.ToArray()).ToUpperInvariant();
+            return "scores missing " + list(none) + ", parts over each other " + list(over) + ", cut without a tooltip " + list(tips);
+        }
+
+        // The machines whose box in 2 pictures of the same size is the same to the pixel: the 1 thing that differs is not shown.
+        static string Changed(Snapshot s, Bitmap a, Bitmap b, Rectangle[] boxes)
+        {
+            List<string> same = new List<string>(); if (a.Size != b.Size) return "NOT THE SAME SIZE";
+            for (int i = 0; i < boxes.Length; i++)
+            {
+                int n = 0; Rectangle r = Rectangle.Intersect(boxes[i], new Rectangle(Point.Empty, a.Size));
+                System.Drawing.Imaging.BitmapData x = a.LockBits(r, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb), y = b.LockBits(r, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                int[] p = new int[r.Width], q = new int[r.Width];
+                for (int row = 0; row < r.Height; row++)
+                {
+                    Marshal.Copy(new IntPtr(x.Scan0.ToInt64() + (long)row * x.Stride), p, 0, r.Width); Marshal.Copy(new IntPtr(y.Scan0.ToInt64() + (long)row * y.Stride), q, 0, r.Width);
+                    for (int c = 0; c < r.Width; c++) if (p[c] != q[c]) n++;
+                }
+                a.UnlockBits(x); b.UnlockBits(y);
+                if (n < 8) same.Add(s.Machines[i].Code);
+            }
+            return same.Count == 0 ? "on every machine" : "NOT ON " + string.Join(", ", same.ToArray());
         }
 
         // Every word of every view: the hover card, the extended view with its title, the all-machines list and the menu.
@@ -10102,6 +10290,11 @@ if (Test-Path -LiteralPath $p) {
                     // The rule's own probes: rose and magenta are caught, the state red and the link blue are not.
                     return Palette.PinkOrMagenta(Color.FromArgb(244, 114, 182)) && Palette.PinkOrMagenta(Color.FromArgb(217, 70, 239))
                         && !Palette.PinkOrMagenta(Palette.Dot("red")) && !Palette.PinkOrMagenta(Palette.Link(d2));
+                });
+                check("every row keeps its state and score, its tooltip the rest (" + (dk ? "dark" : "light") + ")", delegate
+                {
+                    Snapshot rows = SampleRows(true, false, true, 0); Rectangle rb; Painter.CardFit rf;
+                    using (Bitmap b = RowCard(rows, 1280, 720, dk ? 1f : 1.5f, out rb, out rf)) return RowFaults(rows, rf.Parts, rf.TileRects, (dk ? 1f : 1.5f) * Painter.CardZoom) == "scores missing none, parts over each other none, cut without a tooltip none";
                 });
                 check("red never tints a surface (" + (dk ? "dark" : "light") + ")", delegate
                 {
@@ -11047,6 +11240,31 @@ if (Test-Path -LiteralPath $p) {
             return s;
         }
 
+        // PCs in every state, with and without a heartbeat badge: 1 and 2 work, 3 and 4 are idle, the plan feed does not know 5 and 6,
+        // 7 is offline. Only 3 has nothing left to do; no account of 4 is signed in. whole: also 8, offline with a badge, and no
+        // score read for 6; problems: this many warning lines on each.
+        internal static Snapshot SampleRows(bool longNames, bool grouped, bool whole, int problems)
+        {
+            Snapshot s = new Snapshot(); DateTimeOffset now = s.At = Sample().At; s.OlympusOk = true; int?[] scores = { 96, 100, 71, 88, 83, whole ? (int?)null : 64, 35, 52 };
+            for (int i = 0; i < (whole ? 8 : 7); i++)
+            {
+                bool beat = i % 2 == 0;
+                Machine m = new Machine { Id = "pc" + (i + 1), Name = "PC " + (i + 1) + (longNames ? " in the meeting room upstairs" : ""), Code = "P" + (i + 1), Kind = i == 0 ? "local" : "win", Os = "Windows 11 Pro",
+                    ProbeOk = i < 6, ProbeError = i < 6 ? "" : "timed out", HbKnown = true, Hb = beat, LastSeen = beat ? (DateTimeOffset?)now.AddMinutes(-2) : null, GhExit = 0, ClaudeIn = true, Score = new DayScore { Value = scores[i] } };
+                m.Own = new Hardware { Cpu = 12 + 7 * i, MemUsed = (9 + i) * 1073741824.0, MemTotal = 34359738368, OnAc = true, Uptime = 273600 }; m.Own.Disks.Add(new double[] { (410 + 40 * i) * 1e9, 1e12 });
+                m.Usage = UsageInfo.Parse("Current session: " + (7 + 6 * i) + "% used · resets Nov 22, 6pm (America/New_York)\n@@UEND\n", now);
+                s.Machines.Add(m);
+            }
+            string[] ms = { "pc1 3/0 A B", "pc2 2/1 A", "pc3 4/0 A B", "pc4 1/0 A! B!", "pc7 0/0 A" };
+            PlanFeed.Apply(s.Machines, PlanFeed.Parse(FeedJson(now.AddMinutes(-3), ms, new List<string> { "pc1|Run the sample checks|demo-app|A|Opus 5.6|max|05:20|07:00||running|3/5|",
+                "pc2|Build the nightly sample|demo-app|A|Opus 5.6|high|05:30|06:20||running|2/3|", "pc2|Check the sample links|website|A|Haiku 5.5|medium||09:00||waiting|0/2|",
+                "pc3|Fix the sample typos|docs-site|A|Haiku 5.5|low|01:15|02:00|01:40|succeeded|3/3|", "pc4|Write the sample report|docs-site|B|Opus 5.6|high||07:45||waiting|0/3|" })), now);
+            foreach (Machine m in s.Machines) { Rules.PickHardware(m, now); Rules.Classify(m, now); for (int k = 0; k < problems; k++) m.Problems.Add("Disk " + (k + 1) + " is 9" + k + " % full"); }
+            if (whole) s.Machines[7].HbBadge = "no heartbeat";
+            if (grouped) s.Register = DeviceRegister.Parse("{\"kinds\":[\"PC\",\"tablet\",\"phone\"],\"devices\":[" + string.Join(",", s.Machines.ConvertAll(m => "{\"name\":\"" + m.Name + "\",\"kind\":\"PC\"}").ToArray()) + "]}");
+            return s;
+        }
+
         // The same 7 on a PC that lost its network: the other 6 are offline, for a reason as long as the widget keeps one.
         static Snapshot Lost7()
         {
@@ -11110,11 +11328,17 @@ if (Test-Path -LiteralPath $p) {
 
         internal static string SampleFeedJson(DateTimeOffset at, params string[] more)
         {
+            List<string> all = new List<string>(SampleJobs); all.AddRange(more);
+            return FeedJson(at, SampleMachines, all);
+        }
+
+        // A plan feed of these machine and job lines (SampleMachines, SampleJobs).
+        static string FeedJson(DateTimeOffset at, string[] machines, List<string> all)
+        {
             Func<string, object> time = delegate(string t) { return t.Length == 0 ? null : "2026-11-22T" + t + ":00-06:00"; };
             string[] states = { "succeeded", "failed", "running", "waiting" };
-            List<string> all = new List<string>(SampleJobs); all.AddRange(more);
             List<object> ms = new List<object>();
-            foreach (string line in SampleMachines)
+            foreach (string line in machines)
             {
                 string[] w = line.Split(' '), last = w[1].Split('/');
                 List<object> accounts = new List<object>(), jobs = new List<object>(); int[] n = new int[4];
@@ -11248,6 +11472,12 @@ if (Test-Path -LiteralPath $p) {
                     using (Bitmap c = b.Clone(Rectangle.Intersect(new Rectangle(Point.Empty, b.Size), Rectangle.Inflate(at[i], 12, 12)), b.PixelFormat)) c.Save(Path.Combine(dir, "seven-tile-" + who.ToLowerInvariant() + t));
                 }
             }
+            // PCs in every state, with and without a heartbeat badge (issue 332), on a 1920x1080 px screen at 150 %.
+            Snapshot every = SampleRows(true, false, false, 0);
+            using (Bitmap b = Painter.Pill(every.Machines, true, 1.5f, false)) b.Save(Path.Combine(dir, "rows-pill-150-dark.png"));
+            using (Bitmap b = WorkAreaCard(every, true, 1.5f, 1280, 720, 1280, 672)) b.Save(Path.Combine(dir, "rows-card-150-dark.png"));
+            using (Bitmap b = WorkAreaCard(SampleRows(false, false, false, 0), true, 1.5f, 1280, 720, 1280, 672)) b.Save(Path.Combine(dir, "rows-card-short-names-150-dark.png"));
+            using (Bitmap b = DayCards(every, true, 1.5f, 1920, 960)) b.Save(Path.Combine(dir, "rows-details-150-dark.png"));
             // Machines grouped from the 1 register (PC, tablet, phone and Not in the register) at the widget's sizes.
             foreach (bool dark in new bool[] { true, false })
             {
@@ -11495,7 +11725,7 @@ if (Test-Path -LiteralPath $p) {
                 round(new ProcResult { Exit = 0, Out = head + "@@PLAN\n@@PLANEND\n@@END\n" }),
                 round(new ProcResult { Exit = 0, Out = head.Replace("\n", "\r\n") + "@@PLAN\r\n" + feed + "\r\n@@PLANEND\r\n@@END\r\n" }),
                 round(new ProcResult { Exit = 0, Out = head + "@@PLAN\n{\"schema\":\n@@PLANEND\n@@END\n" }) };
-            string[] want = { "3 working", "3 working", "3 working, Selene offline", "no plan data idle", "3 working", "no plan data idle" };
+            string[] want = { "3 working", "3 working", "3 working, Selene offline", "no plan data no data", "3 working", "no plan data no data" };
             for (int i = 0; i < want.Length; i++) if (got[i] != want[i]) return "answer " + (i + 1) + ": " + got[i];
             return "passed";
         }
