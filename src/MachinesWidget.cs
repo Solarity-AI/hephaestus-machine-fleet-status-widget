@@ -10324,7 +10324,7 @@ if (Test-Path -LiteralPath $p) {
                     && row(",\"lastDraftAt\":\"yesterday\"", 1) == "idle: no running job, plan drafts unknown"
                     && row(",\"cooling\":true,\"nextCheckAt\":\"2026-11-22T06:20:00-06:00\"", 1) == "idle: cooling, next check at 06:20"
                     && row(",\"cooling\":true", 1) == "idle: cooling"
-                    && row(",\"lastDraftAt\":\"2026-11-22T05:50:00-06:00\",\"cooling\":true", 20) == "idle: plan data is 20 min old";
+                    && row(",\"lastDraftAt\":\"2026-11-22T05:50:00-06:00\",\"cooling\":true", 20) == "no data: plan data is 20 min old";
             });
             check("an idle machine's reason is on its open and closed tile, in the extended view, the list and its search; no other state has one", delegate
             {
