@@ -268,7 +268,7 @@ A path may start with `~` (the home folder) and, on Windows, hold `%NAME%` varia
 Without the key, with a file that cannot be read or is not a version 1 feed, or for a machine the feed does not list, the
 widget says "no plan data" and everything else works as before. A feed older than 15 minutes keeps its last rows, says
 "plan data is N min old" and no longer makes a machine count as working; a running check or `claude -p` run still does.
-A runner list that was not read now, or only in part, shows as "checks unknown" and never as "no check". While the feed's machine does not answer, the
+A runner list that was not read now, or only in part, or a runner that went offline during a check, shows as "checks unknown" and never as "no check". While the feed's machine does not answer, the
 last feed stays and grows old.
 
 ## Data sources

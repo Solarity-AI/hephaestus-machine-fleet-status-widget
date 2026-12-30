@@ -892,7 +892,7 @@ namespace MachinesWidget
         public bool CiKnown;
         // Set when the runner list is an older one, kept while this PC's GitHub reads pause.
         public DateTime? CiAt;
-        public bool CiPart;   // a runner list did not answer or is longer than 1 page: a busy runner may be missing
+        public bool CiPart;   // a runner list did not answer or is longer than 1 page, or a busy runner went offline: a check may run unseen
         public int CiTotal, CiOnline, CiBusy;
         public List<string> CiBusyNames = new List<string>();
         // result
@@ -3388,8 +3388,10 @@ if (Test-Path -LiteralPath $p) {
                 Machine m = ms.Find(delegate(Machine x) { if (x.Runners == null) return false; foreach (string p in x.Runners) if (!string.IsNullOrEmpty(p) && name.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return true; return false; });
                 if (m == null) continue;
                 m.CiTotal++;
-                if (J.Str(J.Get(o, "status")) == "online") m.CiOnline++;
-                if (J.Bool(J.Get(o, "busy")) == true) { m.CiBusy++; m.CiBusyNames.Add(name); }
+                bool online = J.Str(J.Get(o, "status")) == "online", busy = J.Bool(J.Get(o, "busy")) == true;
+                if (online) m.CiOnline++;
+                if (online && busy) { m.CiBusy++; m.CiBusyNames.Add(name); }
+                else if (busy) m.CiPart = true;   // GitHub lost it during a check: "busy" is its last known value, not one of now
             }
         }
 
@@ -10092,12 +10094,12 @@ if (Test-Path -LiteralPath $p) {
                 Collector.MergeRunners(l, rs);
                 return old && Painter.Totals(ks).Exists(c => c[1] == "1/1 runners online");
             });
-            check("a runner list that did not answer or is longer than 1 page leaves the checks unknown, a busy runner still counts", delegate
+            check("a runner list that did not answer or is longer than 1 page, or a busy runner that went offline, leaves the checks unknown; a busy runner online still counts", delegate
             {
-                Func<string, string> list = names => "{\"total_count\":" + (names == "long" ? 101 : 1) + ",\"runners\":[{\"name\":\"" + names + "-1\",\"status\":\"online\",\"busy\":" + (names == "busy" ? "true" : "false") + "}]}";
+                Func<string, string> list = names => "{\"total_count\":" + (names == "long" ? 101 : 1) + ",\"runners\":[{\"name\":\"" + names + "-1\",\"status\":\"" + (names == "lost" ? "offline" : "online") + "\",\"busy\":" + (names == "busy" || names == "lost" ? "true" : "false") + "}]}";
                 Func<string, string, string> row = delegate(string one, string two)
                 {
-                    bool part; Machine a = new Machine { Name = "Atlas", Kind = "unix", ProbeOk = true, RunningJobs = 0, Runners = new string[] { "idle-", "busy-", "long-" } };
+                    bool part; Machine a = new Machine { Name = "Atlas", Kind = "unix", ProbeOk = true, RunningJobs = 0, Runners = new string[] { "idle-", "busy-", "long-", "lost-" } };
                     object[] rs = Collector.ReadRunners(new string[] { "one", "two" }, delegate(string call)
                     {
                         string say = call.StartsWith("one/", StringComparison.Ordinal) ? one : two;
@@ -10109,7 +10111,8 @@ if (Test-Path -LiteralPath $p) {
                 };
                 string none = "idle: no running job or check", unknown = "idle: no running job, checks unknown";
                 return row("idle", "idle") == none && row("idle", "fails") == unknown && row("odd", "idle") == unknown && row("long", "idle") == unknown
-                    && row("fails", "fails") == unknown && row("fails", "busy") == "working: ";
+                    && row("fails", "fails") == unknown && row("fails", "busy") == "working: "
+                    && row("lost", "idle") == unknown && row("lost", "busy") == "working: ";
             });
             check("plan feed: a draft and a cooling machine are read from a fresh feed only, and a missing one says nothing", delegate
             {
