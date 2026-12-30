@@ -45,7 +45,8 @@ mark. Offline has a dashed mark and a dimmed name.
 | Colour | State | Meaning |
 | --- | --- | --- |
 | green | working | reachable, and at least 1 job runs there now in a [plan feed](#plan-feed) at most 15 min old |
-| yellow | idle | reachable, with no running job, or no fresh plan feed to know it from |
+| yellow | idle | reachable, with no running job; beside it why, when the plan feed tells ("no job waiting", "sign-in needed", "no AI account") |
+| yellow | no data | reachable, but the plan feed says nothing current about it (without a `planFeed` it says idle) |
 | red | offline | ssh fails, the check did not answer within the 45 s round, a [tablet](#a-tablet)'s debug bridge does not reach it, or it has not been checked yet |
 
 The `local` machine is this PC, so it is never red. Show more details draws a machine no check has reached yet in grey.
@@ -98,11 +99,11 @@ fill the window; with an odd number of machines the last card takes its whole ro
 - **Head:** name, state, operating system, power and uptime; its problems in 1 line; then CPU, RAM, disks and the
   5-hour limit of its Claude account as bars (the limit green under 70 %, yellow from 70 %, red from 90 %); a tablet has
   battery, RAM and disk
-- **1 line of facts:** when the 5-hour limit resets, today's score, Docker, CI runners, pool jobs, `claude -p` and
+- **1 line of facts:** when the 5-hour limit resets, why there is no score, Docker, CI runners, pool jobs, `claude -p` and
   work-hours runs, and the uptime of the last 15 days
 - **AI accounts:** 1 chip per account, filled with the number of its running jobs while it is active ("1 late" for a job
   past its ETA), an outline when it is ready, "sign-in needed" when it is not
-- **Today** and **Last 24 h:** the jobs that succeeded, failed, run and wait, then the success and failure rate
+- **Today** and **Last 24 h:** today's score, the jobs that succeeded, failed, run and wait, then the success and failure rate
 - **Show how the score was made:** a click on these words shows 6 lines above the day plan (Value, Method, Sample,
   Period, Confidence, Proof), a 2nd click hides them. The words are there when the dashboard sends all 6 texts with the
   score (`detail`, each 1 to 400 characters)
@@ -110,10 +111,12 @@ fill the window; with an odd number of machines the last card takes its whole ro
   thinking mode, ETA and result ("3 of 5 checks", "passed 14:02", "failed: late, still running"). Jobs that do not fit
   stand behind a "+N more" row; a click on it opens the whole plan, and the view then scrolls
 
-The accounts, counts and jobs come from the [plan feed](#plan-feed); without one these parts say "No plan data", and
+The accounts, counts and jobs come from the [plan feed](#plan-feed); without one these parts say "no plan feed", with one that
+does not know the machine "no data", and
 with one older than 15 min running jobs turn grey and active accounts are only outlined. The view is drawn up to 1.5
 times larger while every job still fits. On a low card (5 machines on a small screen) the bars move into the head and
-the line of facts is left out, so more jobs show.
+the line of facts is left out, so more jobs show. What the head has no room for (the reason, "seen …", a reading) stands at
+the end of the line of the accounts or of the last 24 hours, or in a line of its own; it never goes without a sign.
 
 The 5-hour limit comes from each machine's own `claude -p "/usage" --no-session-persistence` (a command of
 Claude Code itself), re-read every 5 min per machine with a 40 s timeout, all the time (also while the view is closed, so
@@ -135,9 +138,9 @@ unknown, not offline, and a day with less than 15 min on record shows grey.
 
 ## Show all machines
 
-**Show all machines** (right-click menu) opens a resizable list window with one row per machine: name, state, OS,
+**Show all machines** (right-click menu) opens a resizable list window with one row per machine: name, state (whole), score, OS,
 last seen, running jobs, CPU, disk, 15-day uptime and problems. Search matches the name, code, OS, state,
-problems, running jobs and busy runners; the State filter keeps working, idle or offline machines, the OS filter Windows, Linux, macOS or Android; a column
+problems, running jobs and busy runners; the State filter keeps working, idle, no data or offline machines, the OS filter Windows, Linux, macOS or Android; a column
 title sorts by it (names A to Z; numbers largest first, missing ones last). It says how many match ("3 of 5
 machines"), updates with every round, and keeps the search, filters and sort in settings.txt. Double-click a computer to open a terminal on it.
 
@@ -259,8 +262,8 @@ A path may start with `~` (the home folder) and, on Windows, hold `%NAME%` varia
   last 24 hours.
 - Times are ISO 8601 with an offset; a time without one counts as UTC. Unknown fields are ignored; a missing field shows as "unknown", never as 0.
 
-Without the key, with a file that cannot be read or is not a version 1 feed, or for a machine the feed does not list, the
-widget says "no plan data" and everything else works as before. A feed older than 15 minutes keeps its last rows, says
+Without the key the widget says "no plan feed"; with a file that cannot be read or is not a version 1 feed, or for a machine
+the feed does not list, it says "no data". Everything else works as before. A feed older than 15 minutes keeps its last rows, says
 "plan data is N min old" and no longer makes a machine count as working. While the feed's machine does not answer, the
 last feed stays and grows old.
 
@@ -295,7 +298,7 @@ held each probe's start up):
 
 Once a read token is saved, the pill's value row shows each machine's 0–100 productivity score for today, under its
 name and over its state bar, in the score's colour (80 and up green, 50–79 amber, under 50 red), and the card's tile head shows
-"Score N"; the company dashboard lists its 6 parts (shipped work, busy time, AI pace, quality, CI service, health). A
+"Score N" at every width and text size; the company dashboard lists its 6 parts (shipped work, busy time, AI pace, quality, CI service, health). A
 machine the dashboard has no score for, a refused token, a failed read or a score older than 15 minutes shows "–", never
 0; the reason is in `widget.log`.
 
@@ -349,7 +352,7 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\uninstall.ps1"
 
 | File | What |
 | --- | --- |
-| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state, problems, hardware, `runningJobs` and `planWarning` (null: no fresh plan feed), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) and `claudeUsage` (5-hour and weekly limits, reset times, account, sync time) (no secrets) |
+| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state (its words on screen, "no data" too), problems, hardware, `runningJobs` and `planWarning` (null: no fresh plan feed), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) and `claudeUsage` (5-hour and weekly limits, reset times, account, sync time) (no secrets) |
 | `%USERPROFILE%\.local\state\machines-widget\usage.json` | the last Claude Code usage reading per machine, so a restarted widget shows it at once |
 | `%USERPROFILE%\.local\state\machines-widget\widget.log` | one line per refresh (changes in full, otherwise "unchanged"), plus a "slow round" line with each part's start and duration when a round takes over 15 s; rotates to `widget.log.1` at 512 KB |
 | `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position, the refresh interval, compact pill, every taskbar, alerts on or off, the alert time and the snooze end |
@@ -379,7 +382,7 @@ hovered) and the card, dark and light, at the laptop (`laptop-`, 125 %) and moni
 `--render-details <folder>` collects once with the work check on (waiting up to 45 s for the usage checks) and writes `status.json` and the extended view
 (`details-laptop-dark.png`, `details-monitor-light.png`).
 `MachinesWidget.exe --render-sample <folder>` writes the same as `--render` from fixed sample data that shows every
-state (working, idle with problems, offline after a failed ssh, offline not checked yet, Olympus not answering), plus
+state (working, idle with problems, offline after a failed ssh, not checked yet, Olympus not answering), plus
 the first-run pill and card, a card squeezed by a short screen, the compact pill, the card while alerts are snoozed,
 the right-click menu, the all-machines window (all and filtered) and the pill and card from a 3-machine config.json.
 
