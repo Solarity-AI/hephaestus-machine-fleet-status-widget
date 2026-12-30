@@ -1,0 +1,55 @@
+name: Night run
+# All tests on the newest main, once a night. A pull request runs only the tests its change can reach (ci.yml), so this
+# run finds what that choice left out. 08:37 UTC is 02:37 in Dallas in winter and 03:37 in summer. A red night opens 1
+# issue; while that issue is open, later red nights comment on it.
+on:
+  schedule:
+    - cron: '37 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: night
+
+jobs:
+  tests:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify (build and offline tests)
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1
+      - name: Check the picker
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: node --test tests/pick-tests.test.mjs
+
+  report:
+    needs: tests
+    # Not only on failure: a run that hits its time limit ends as cancelled.
+    if: ${{ always() && needs.tests.result != 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open 1 issue, or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mark='<!-- night-run -->'
+          open=$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" --jq ".[] | select(.user.login == \"github-actions[bot]\" and ((.body // \"\") | contains(\"$mark\"))) | .number")
+          text="The night run of all tests on main did not pass: $RUN_URL"
+          if [ -n "$open" ]; then
+            gh issue comment "${open%%$'\n'*}" --body "$text"
+          else
+            gh issue create --title "Bug - The night run of all tests is red" --body "$text"$'\n\n'"Later red nights comment here. Close this issue when a night run is green again."$'\n'"$mark"
+          fi

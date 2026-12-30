@@ -1,7 +1,8 @@
 name: CI
-# Pull requests and manual runs only (org rules: no push, no schedule). Runs the privacy check on every pull request
-# (with the secret private-word list when set) and runs the repo's Windows verify command whenever more than Markdown,
-# docs/ or LICENSE changed. Never add the live modes (--render, --render-focus, --render-details): they ssh to real machines.
+# Pull requests and manual runs only (org rules: no push, no schedule; the 1 nightly run of all tests is night.yml).
+# Runs the privacy check on every pull request (with the secret private-word list when set) and those tests of the repo's
+# Windows verify command that the change can reach (tests/pick-tests.mjs; a manual run takes them all).
+# Never add the live modes (--render, --render-focus, --render-details): they ssh to real machines.
 on:
   pull_request:
   workflow_dispatch:
@@ -32,41 +33,55 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      windows: ${{ steps.f.outputs.windows }}
+      tests: ${{ steps.pick.outputs.tests }}
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 2 # the pull request merged into main (HEAD), and main without it (HEAD^1)
           persist-credentials: false
-      - id: f
+      - name: Check the picker
+        run: node --test tests/pick-tests.test.mjs
+      - name: Pick the tests this change can reach
+        id: pick
+        # all, none or a list for -Only. A picker that fails ends this step, and with it the windows job, red.
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "windows=true" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD") || { echo "windows=true" >> "$GITHUB_OUTPUT"; exit 0; }
-          if echo "$files" | grep -vE '(\.md$|^docs/|^LICENSE$)' | grep -q .; then
-            echo "windows=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "windows=false" >> "$GITHUB_OUTPUT"
-          fi
+          tests=all
+          if [ "$EVENT" = pull_request ]; then tests=$(node tests/pick-tests.mjs HEAD^1); fi
+          echo "tests=$tests" | tee -a "$GITHUB_OUTPUT"
+        env:
+          EVENT: ${{ github.event_name }}
 
   windows:
     # GitHub-hosted on purpose: this repo is public, so a pull request can carry an outside contributor's code, and it
     # must never run on an owner machine (security audit A-01). Hosted minutes are free for public repos.
     # release.yml runs there too. tests/run-tests.ps1 checks every workflow.
     needs: changes
-    if: needs.changes.outputs.windows == 'true'
+    # Always ends with its own result: red when the picker failed, green after 1 line when no test reads the change.
+    if: ${{ !cancelled() }}
     runs-on: windows-2025
     timeout-minutes: 15
+    env:
+      PICKER: ${{ needs.changes.result }}
+      TESTS: ${{ needs.changes.outputs.tests }}
     steps:
+      - name: Read what the picker chose
+        shell: cmd
+        run: |
+          if not "%PICKER%"=="success" (echo The picker failed: see the changes job.& exit /b 1)
+          if "%TESTS%"=="" (echo The picker gave no answer: see the changes job.& exit /b 1)
+          echo Tests this change can reach: %TESTS%
       - uses: actions/checkout@v7
+        if: env.TESTS != 'none'
         with:
           persist-credentials: false
       - name: Verify (build and offline tests)
+        if: env.TESTS != 'none'
         # cmd, not powershell: -ExecutionPolicy Bypass on the command line works under any machine policy (a runner
         # service account's Restricted policy refuses the temp .ps1 a powershell step is wrapped in).
         shell: cmd
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1
+        run: |
+          if "%TESTS%"=="all" (set "ONLY=") else (set "ONLY=-Only %TESTS%")
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1 %ONLY%
       # Renders only help when a check failed. Never fail the job on the upload: the account's artifact storage
       # quota can be full ("Artifact storage quota has been hit"), which says nothing about the widget.
       - uses: actions/upload-artifact@v7
