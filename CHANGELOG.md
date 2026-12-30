@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.14.1 (2026-12-30)
+
 - The last good runner list and its time are now saved in `runners.json` in the widget's state folder, so each machine row keeps its CI runners, with the time of the list, after a restart while GitHub's hourly calls are short and after a failed read. A list over 60 minutes old is dropped; the row then says "CI checks unknown".
 - While GitHub's hourly calls are short, the card and the title of Show more details say "GitHub's hourly calls are short until HH:MM" and how old the runner list is. A failed sign-in check of gh from that time no longer shows a signed-in machine as signed out.
 - An unchanged runner list no longer costs a GitHub call.
