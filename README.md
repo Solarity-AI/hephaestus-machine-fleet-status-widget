@@ -47,7 +47,7 @@ mark. Offline has a dashed mark and a dimmed name.
 | green | working | reachable, and at least 1 of these: a job runs there now (a [plan feed](#plan-feed) at most 15 min old says so, or without one the check itself counts a `claude -p` run), a continuous integration check runs on 1 of its runners, or it wrote a plan draft in the last 15 min; without a listed job the reason stands beside the state, such as "1 CI check running" or "plan draft 6 min ago" |
 | yellow | idle | reachable, and none of the 3 is known; the reason stands under its name, such as "No running job or CI check", "No running job, CI checks unknown" or "Cooling, next check at 22:40", and beside the state why no job runs, when the plan feed tells ("no job waiting", "sign-in needed", "no AI account") |
 | yellow | no data | reachable, none of the 3 is known and the plan feed says nothing current about it (without a `planFeed` it says idle) |
-| red | offline | ssh fails, the check did not answer within the 45 s round, a [tablet](#a-tablet)'s debug bridge does not reach it |
+| red | offline | ssh fails, the check did not answer within the 45 s round, or a [tablet](#a-tablet)'s debug bridge does not reach it |
 
 The `local` machine is this PC, so it is never red. A machine no check has reached yet says "not checked yet", in grey.
 Problems (gh or Claude Code signed out, a disk or memory at 90 % or more, CPU at 90 % or more for 5 min, a running job 2 h or more past its ETA, battery under 30 % off AC) are listed in the card and marked by an amber dot on the pill without changing the state colour (a heartbeat more than 6 min old shows its own badge in the card). Busy GitHub Actions runners are shown in the card and
