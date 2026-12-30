@@ -5,7 +5,7 @@ busy-jobs;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -
 headless-only;   win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 1 => yellow
 headless-unix;   unix;  macOS (M4);      1;       ok;   0;  true;  50; 99; 75; -;  -;     0;   0; 2 => yellow
 no-feed;         unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   0; 0 => yellow
-no-feed-run;     win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   0; 1 => green
+no-feed-run;     win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   0; 1 => green | 1 claude -p run
 headless-unknown; win;  Windows 10 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; - => yellow
 busy-runner;     win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1; 0 => green
 gh-out;          win;   Windows 11 Pro;  1;       ok;   1;  true;  50; 40; -;  -;  -;     0;   0; 0 => yellow
@@ -34,24 +34,24 @@ late-local-run;  local; Windows 11 Home; 1;       late; 0;  true;  50; 40; -;  -
 # the 3 facts, each alone, and none of them
 fact-job;        unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     1;   0; 0; 60; - => green
 fact-check;      unix;  macOS (M4);      1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1; 0; 60; - => green
-fact-draft;      android; Android 16;    unknown; ok;   0;  true;  50; 40; -;  -;  -;     0;   0; -; 15; - => green
-fact-none;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0; 16; - => yellow | no running job, check or new plan draft
+fact-draft;      android; Android 16;    unknown; ok;   0;  true;  50; 40; -;  -;  -;     0;   0; -; 15; - => green | plan draft 15 min ago
+fact-none;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0; 16; - => yellow | no running job, CI check or new plan draft
 draft-16-min;    android; Android 16;    unknown; ok;   0;  true;  50; 40; -;  -;  -;     0;   0; -; 16; - => yellow | no running job or new plan draft
 draft-in-future; android; Android 16;    unknown; ok;   0;  true;  50; 40; -;  -;  -;     0;   0; -; -5; - => yellow | no running job, plan drafts unknown
 offline-draft;   android; Android 16;    unknown; fail; -;  -;     50; 40; -;  -;  -;     0;   0; -; 1; - => red
 offline-check;   unix;  Ubuntu 22.04;    1;       fail; 0;  true;  50; 40; -;  -;  -;     0;   1; -; -; - => red
 # a source that cannot be read gives no green and is not "no work"
-no-feed-reason;  unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   0; 0; -; - => yellow | no running check, no plan data
-no-source;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   -; -; -; - => yellow | no plan data, checks unknown
-list-not-read;   unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   -; 0; -; - => yellow | no running job, checks unknown
-list-kept;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1~; 0; -; - => yellow | no running job, checks unknown
-list-in-part;    unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0?; 0; -; - => yellow | no running job, checks unknown
-part-and-busy;   unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1?; 0; -; - => green
+no-feed-reason;  unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   0; 0; -; - => yellow | no running CI check, no plan feed
+no-source;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   -; -; -; - => yellow | no plan feed, CI checks unknown
+list-not-read;   unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   -; 0; -; - => yellow | no running job, CI checks unknown
+list-kept;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1~; 0; -; - => yellow | no running job, CI checks unknown
+list-in-part;    unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0?; 0; -; - => yellow | no running job, CI checks unknown
+part-and-busy;   unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1?; 0; -; - => green | 1 CI check running
 draft-unread;    android; Android 16;    unknown; ok;   0;  true;  50; 40; -;  -;  -;     0;   0; -; bad; - => yellow | no running job, plan drafts unknown
 # new work paused to cool down (now is 06:00 in the test zone)
 cooling;         unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0; -; yes => yellow | cooling
 cooling-time;    unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0; -; 40 => yellow | cooling, next check at 06:40
 cooling-past;    unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0; -; -3 => yellow | cooling
-cooling-unread;  unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   -; 0; -; 40 => yellow | cooling, next check at 06:40, checks unknown
+cooling-unread;  unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   -; 0; -; 40 => yellow | cooling, next check at 06:40, CI checks unknown
 cooling-check;   unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1; 0; -; 40 => green
 cooling-job;     unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     1;   0; 0; -; yes => green
