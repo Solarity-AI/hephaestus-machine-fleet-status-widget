@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The last good runner list and its time are now saved in `runners.json` in the widget's state folder, so each machine row keeps its CI runners, with the time of the list, after a restart while GitHub's hourly calls are short and after a failed read. A list over 60 minutes old is dropped; the row then says "CI checks unknown".
+- While GitHub's hourly calls are short, the card and the title of Show more details say "GitHub's hourly calls are short until HH:MM" and how old the runner list is. A failed sign-in check of gh from that time no longer shows a signed-in machine as signed out.
+- An unchanged runner list no longer costs a GitHub call.
+- A machine row with a kept runner list says what that list had, with its time, such as "0 runners busy at 05:38" and "Busy runners at 05:38: atlas-1"; "CI checks unknown" is only for a list that was dropped or not read. The warning about GitHub's hourly calls stands in the last line of the card, so it takes no room from the machines.
+
 ## 1.14.0 (2026-12-30)
 
 - A machine is now green when a job runs on it, when a continuous integration check runs on 1 of its runners, or when the plan feed says it wrote a plan draft in the last 15 minutes (new optional key `lastDraftAt`). Without a fresh plan feed, the `claude -p` runs its own check counts are its jobs. A green machine without a listed job says what it does, such as "1 CI check running" or "plan draft 6 min ago".

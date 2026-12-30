@@ -907,7 +907,7 @@ namespace MachinesWidget
 
         // GitHub runners
         public bool CiKnown;
-        // Set when the runner list is an older one, kept while this PC's GitHub reads pause.
+        // Set when the runner list is an older one, kept while this PC's GitHub reads pause or after a failed read.
         public DateTime? CiAt;
         public bool CiPart;   // a runner list did not answer or is longer than 1 page, or a busy runner went offline: a check may run unseen
         public int CiTotal, CiOnline, CiBusy;
@@ -1930,6 +1930,10 @@ namespace MachinesWidget
         // never work and never "no work": WhyIdle names it.
         public static bool Working(Machine m, DateTimeOffset now) { return JobRuns(m) == true || CheckRuns(m) == true || Drafted(m, now) == true; }
 
+        // While GitHub's hourly calls are short, gh's sign-in check can fail with a good sign-in, so its "no" is not believed: the
+        // answer before it stays (none = "not checked yet"), until a check after the calls are back.
+        internal static void SignInWhileShort(Machine m, Machine old) { if (m.GhExit > 0) m.GhExit = old == null ? null : old.GhExit; }
+
         // The 3 facts: true, false, or null when their source was not read. A fresh plan feed decides about jobs; without
         // one the claude -p runs of the machine's own check count.
         static bool? JobRuns(Machine m) { return m.RunningJobs.HasValue ? m.RunningJobs.Value > 0 : m.Headless > 0 ? true : (bool?)null; }
@@ -1955,7 +1959,8 @@ namespace MachinesWidget
             if (m.Cooling) say.Add("cooling" + (m.NextCheck > now ? ", next check at " + FeedJob.Clock(m.NextCheck) : ""));
             else if (no.Count > 0) say.Add("no " + (no.Count > 1 ? string.Join(", ", no.GetRange(0, no.Count - 1).ToArray()) + " or " : "") + no[no.Count - 1]);
             if (!job.HasValue && m.JobsText != "no data") say.Add(m.JobsText == "unknown" ? "running jobs unknown" : m.JobsText);   // "no data" is the state's word
-            if (runners && !check.HasValue) say.Add("CI checks unknown");
+            // A kept list says what it had, with its time; "unknown" is for a list that is not there, or that has none of this machine's runners.
+            if (runners && !check.HasValue) say.Add(m.CiKnown && m.CiAt.HasValue && (m.CiTotal > 0 || !m.CiPart) ? Painter.N(m.CiBusy, "runner busy", "runners busy") + Painter.ReadAt(m.CiAt) : "CI checks unknown");
             if (m.DraftUnread || m.LastDraft.HasValue && !draft.HasValue) say.Add("plan drafts unknown");
             return string.Join(", ", say.ToArray());
         }
@@ -2760,7 +2765,112 @@ if (Test-Path -LiteralPath $p) {
         public bool OlympusOk, CiOk;
         public string OlympusError = "";
         public string ConfigError = "";   // why config.json could not be used ("" = fine)
+        public DateTimeOffset? CallsShortUntil;   // when GitHub's hourly calls are back, while they are short; else null
         public DeviceRegister Register;   // the 1 machines register (PC, tablet, phone; null when not set up or not yet read)
+    }
+
+    // ------------------------------------------------------------------ the runner lists read with gh
+    // Each source's last good answer with its time, in memory and in runners.json: a restart while GitHub's hourly calls are
+    // short, or a failed read, still has it. Over KeepMinutes old it is not shown any more.
+    internal sealed class RunnerLists
+    {
+        internal const double KeepMinutes = 60;
+        static readonly Regex Tag = new Regex("^(W/)?\"[A-Za-z0-9+/=_:.-]+\"$");
+        readonly string path; readonly object gate = new object();
+        // By address: { at, etag, total_count, runners: [{ name, status, busy }] }, as the file has it; null until it is read.
+        Dictionary<string, object> saved;
+        // Of the last Read: when the calls are back while they are short, the time of a kept list (null = read now), and whether a
+        // source gave no whole list.
+        public DateTimeOffset? ShortUntil; public DateTime? KeptAt; public bool Part;
+        public RunnerLists(string path) { this.path = path; }
+
+        // gh's arguments; with the last answer's tag an unchanged list comes back as HTTP 304, which costs no call.
+        internal static string GhArgs(string address, string etag)
+        {
+            return "api -i \"" + address + "\"" + (Tag.IsMatch(etag ?? "") ? " -H \"If-None-Match: " + etag.Replace("\"", "\\\"") + "\"" : "");
+        }
+
+        // The runners of every source, read now or, while the calls are short or no source answers, the kept ones; null = none.
+        // ask: runs gh for an address and the tag of its last answer.
+        public object[] Read(string[] sources, DateTimeOffset? shortUntil, DateTimeOffset now, Func<string, string, ProcResult> ask)
+        {
+            ShortUntil = shortUntil; KeptAt = null; Part = false;
+            if (sources == null || sources.Length == 0) return null;
+            if (saved == null) saved = Load();
+            object[] read = null;
+            if (!shortUntil.HasValue)
+            {
+                List<string> good = new List<string>();
+                read = Collector.ReadRunners(sources, delegate(string a) { return Fresh(a, now, ask, good); }, out Part);
+                lock (gate) if (good.Count > 0) Save(sources);
+            }
+            if (read != null) return read;
+            DateTimeOffset? oldest = null;
+            read = Collector.ReadRunners(sources, delegate(string a)
+            {
+                lock (gate)
+                {
+                    object had; DateTimeOffset? at = saved.TryGetValue(a, out had) ? J.Time(J.Str(J.Get(had, "at"))) : null;
+                    double age = at.HasValue ? (now - at.Value).TotalMinutes : double.NaN;
+                    if (!(age >= -1 && age <= KeepMinutes)) return new ProcResult { Exit = 1 };   // a clock may be 1 minute ahead
+                    if (!oldest.HasValue || at.Value < oldest.Value) oldest = at;
+                    return new ProcResult { Exit = 0, Out = J.Write(had) };
+                }
+            }, out Part);
+            if (read != null) KeptAt = UsageInfo.Clock(oldest.Value);
+            return read;
+        }
+
+        // One source asked now. A good answer is kept; an unchanged one (304) is the kept one, read now.
+        ProcResult Fresh(string address, DateTimeOffset now, Func<string, string, ProcResult> ask, List<string> good)
+        {
+            object had; lock (gate) saved.TryGetValue(address, out had);
+            ProcResult r = ask(address, J.Str(J.Get(had, "etag")) ?? "");
+            Match head = Regex.Match(r.Out ?? "", @"\AHTTP/\S+ (\d+).*?\r?\n\r?\n", RegexOptions.Singleline);
+            object list = had;
+            if (r.TimedOut || had == null || head.Groups[1].Value != "304")
+            {
+                if (r.TimedOut || r.Exit != 0)
+                {
+                    // GitHub's own word that the calls are used up, for a PC without the pause file or with an old one.
+                    double reset;
+                    if (Header(head.Value, "x-ratelimit-remaining") == "0" && double.TryParse(Header(head.Value, "x-ratelimit-reset"), NumberStyles.None, CultureInfo.InvariantCulture, out reset) && J.Unix(reset) > now)
+                        lock (gate) ShortUntil = J.Unix(reset);
+                    return r;
+                }
+                list = J.Parse((r.Out ?? "").Substring(head.Length));
+                if (J.Get(list, "runners") == null) return new ProcResult { Exit = 0, Out = J.Write(list) };
+            }
+            string etag = head.Groups[1].Value == "304" ? J.Str(J.Get(had, "etag")) : Header(head.Value, "etag");
+            Dictionary<string, object> keep = new Dictionary<string, object>();
+            keep["at"] = now.ToString("o", CultureInfo.InvariantCulture); keep["etag"] = etag; keep["total_count"] = J.Get(list, "total_count");
+            keep["runners"] = Array.ConvertAll(J.Arr(J.Get(list, "runners")), delegate(object o)
+            {
+                Dictionary<string, object> x = new Dictionary<string, object>();
+                foreach (string k in new string[] { "name", "status", "busy" }) x[k] = J.Get(o, k);
+                return (object)x;
+            });
+            lock (gate) { saved[address] = keep; good.Add(address); }
+            return new ProcResult { Exit = 0, Out = J.Write(keep) };
+        }
+
+        static string Header(string head, string name) { return Regex.Match(head, "^" + name + @":[ \t]*(\S+)", RegexOptions.IgnoreCase | RegexOptions.Multiline).Groups[1].Value; }
+
+        // A missing or damaged file is no list; the next good read writes it again.
+        Dictionary<string, object> Load()
+        {
+            try { if (File.Exists(path)) return J.Parse(Log.ReadShared(path)) as Dictionary<string, object> ?? new Dictionary<string, object>(); }
+            catch (Exception e) { Log.Write("runners.json not read: " + e.Message); }
+            return new Dictionary<string, object>();
+        }
+
+        // Called under lock (gate). Only the sources config.json names now stay.
+        void Save(string[] sources)
+        {
+            foreach (string a in new List<string>(saved.Keys)) if (!Array.Exists(sources, x => a == Collector.RunnersOf(x))) saved.Remove(a);
+            try { Log.WriteAtomic(path, J.Write(saved)); }
+            catch (Exception e) { Log.Write("runners.json not saved: " + e.Message); }
+        }
     }
 
     // ------------------------------------------------------------------ the collector (background thread)
@@ -3158,7 +3268,7 @@ if (Test-Path -LiteralPath $p) {
                 });
             };
             tasks.Add(part("Olympus", delegate { try { hb = Olympus(); } catch (Exception e) { hbErr = Short(e); } }));
-            tasks.Add(part("runners", delegate { try { runners = Runners(cfg.RunnerSources); } catch { } }));
+            tasks.Add(part("runners", delegate { try { runners = Runners(cfg.RunnerSources, now); } catch { } }));
             string plan = null;   // the plan feed's text when its file is on this PC
             if (cfg.PlanPath.Length > 0 && cfg.PlanMachine.Length == 0) tasks.Add(part("plan feed", delegate { plan = ReadPlan(cfg.PlanPath); }));
             bool[] probeDone = new bool[snap.Machines.Count];
@@ -3195,8 +3305,10 @@ if (Test-Path -LiteralPath $p) {
             ApplyScores(snap.Machines, scoresOn, now);
             snap.OlympusOk = hb != null; snap.OlympusError = hbErr;
             if (hb != null) MergeHeartbeats(snap.Machines, hb);
-            snap.CiOk = runners != null;
-            if (runners != null) MergeRunners(snap.Machines, runners, runnersKeptAt, runnersPart);
+            // A list kept after a failed read is shown, but the read failed: status.json and the log still say so.
+            snap.CiOk = runners != null && (!runnerLists.KeptAt.HasValue || runnerLists.ShortUntil.HasValue);
+            if (runners != null) MergeRunners(snap.Machines, runners, runnerLists.KeptAt, runnerLists.Part);
+            snap.CallsShortUntil = runnerLists.ShortUntil;
             snap.At = DateTimeOffset.Now;
             ApplyFeed(snap, cfg, plan);
             DateTimeOffset? prevAt = prev == null ? (DateTimeOffset?)null : prev.At;
@@ -3205,6 +3317,7 @@ if (Test-Path -LiteralPath $p) {
                 Rules.PickHardware(m, snap.At);
                 Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return m.Is(x.Name); });
                 Rules.TrackHighCpu(m, old, prevAt, snap.At);
+                if (snap.CallsShortUntil.HasValue) Rules.SignInWhileShort(m, old);
                 Rules.Classify(m, snap.At);
             }
             snap.Seconds = sw.Elapsed.TotalSeconds;
@@ -3361,22 +3474,18 @@ if (Test-Path -LiteralPath $p) {
         }
 
         // ------------------------------------------------ GitHub runners (gh on this PC; skipped silently on failure)
-        static object[] Runners(string[] sources)
+        static readonly RunnerLists runnerLists = new RunnerLists(Path.Combine(Log.Dir, "runners.json"));
+
+        static object[] Runners(string[] sources, DateTimeOffset now)
         {
             string gh = Gh;
-            if (gh == null) return null;
-            // The runner lists config.json names ("runnerSources"); none = the CI line stays unknown.
-            if (sources == null || sources.Length == 0) return null;
-            runnersKeptAt = null; runnersPart = false;
-            if (GitHubPaused(PauseText(), DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
-            {
-                if (lastRunners != null) runnersKeptAt = lastRunnersAt;
-                return lastRunners;
-            }
-            object[] read = ReadRunners(sources, delegate(string a) { return Proc.Run(gh, "api \"" + a + "\"", null, 20000); }, out runnersPart);
-            if (read != null) { lastRunners = read; lastRunnersAt = DateTime.Now; }
-            return read;
+            DateTimeOffset? shortUntil = PauseEnd(PauseText(), now.ToUnixTimeSeconds());
+            // Without gh, or without the runner lists config.json names ("runnerSources"), the CI line stays unknown.
+            if (gh == null) sources = null;
+            return runnerLists.Read(sources, shortUntil, now, delegate(string a, string etag) { return Proc.Run(gh, RunnerLists.GhArgs(a, etag), null, 20000); });
         }
+
+        internal static string RunnersOf(string source) { return source + "/actions/runners?per_page=100"; }
 
         // The runners of every source, each once; null when no source answered. part: a source gave no whole list.
         internal static object[] ReadRunners(string[] sources, Func<string, ProcResult> ask, out bool part)
@@ -3388,7 +3497,7 @@ if (Test-Path -LiteralPath $p) {
             List<Task> calls = new List<Task>();
             foreach (string src in sources)
             {
-                string a = src + "/actions/runners?per_page=100";
+                string a = RunnersOf(src);
                 calls.Add(Proc.Spawn(delegate
                 {
                     ProcResult r = ask(a);
@@ -3406,19 +3515,20 @@ if (Test-Path -LiteralPath $p) {
             lock (gate) { part = whole < sources.Length; return any ? all.ToArray() : null; }
         }
 
-        // The last runner list read, shown with its time while GitHub is not asked.
-        static object[] lastRunners; static DateTime lastRunnersAt; static DateTime? runnersKeptAt; static bool runnersPart;
         internal const int PauseUnder = 1000;
 
         // The pause file every program of this PC shares: { remaining, realRemaining, reset (Unix seconds) }. A missing
         // or unreadable file, or a reset time that has passed, is no pause.
-        internal static bool GitHubPaused(string text, long now)
+        internal static bool GitHubPaused(string text, long now) { return PauseEnd(text, now).HasValue; }
+
+        // When the calls are back, while they are short; else null.
+        internal static DateTimeOffset? PauseEnd(string text, long now)
         {
-            if (string.IsNullOrEmpty(text)) return false;
-            object o; try { o = J.Parse(text); } catch { return false; }
+            if (string.IsNullOrEmpty(text)) return null;
+            object o; try { o = J.Parse(text); } catch { return null; }
             double? left = J.Num(J.Get(o, "remaining")), real = J.Num(J.Get(o, "realRemaining")), reset = J.Num(J.Get(o, "reset"));
             if (real.HasValue && (!left.HasValue || real.Value < left.Value)) left = real;
-            return left.HasValue && reset.HasValue && left.Value < PauseUnder && reset.Value > now;
+            return left.HasValue && reset.HasValue && left.Value < PauseUnder && reset.Value > now ? J.Unix(reset) : null;
         }
 
         static string PauseText()
@@ -4928,7 +5038,7 @@ if (Test-Path -LiteralPath $p) {
                 // Every running job with its checks; cut only when the screen is too short for all of them.
                 bool isRich = full && rich != null && mi < rich.Length && rich[mi];
                 JobRows(rows, m, cap);
-                if (!lean && m.CiBusyNames.Count > 0) { Row ci = new Row("text", "Busy runners: " + string.Join(", ", m.CiBusyNames.ToArray()), ""); ci.Muted = true; ci.Icon = IcRunner; rows.Add(ci); }
+                if (!lean && m.CiBusyNames.Count > 0) { Row ci = new Row("text", "Busy runners" + ReadAt(m.CiAt) + ": " + string.Join(", ", m.CiBusyNames.ToArray()), ""); ci.Muted = true; ci.Icon = IcRunner; rows.Add(ci); }
                 if (isRich) RichRows(rows, m, off);
                 rows.Add(new Row("tend", "", ""));
             }
@@ -4940,7 +5050,9 @@ if (Test-Path -LiteralPath $p) {
             string foot = (checking ? "Checking now… · last update " : "Updated ") + UsageInfo.Clock(s.At).ToString("HH:mm", CultureInfo.InvariantCulture)
                 + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · " + Collector.EveryText(Collector.IntervalSec) + " · sign-in every 10 min"
                 + (focus >= 0 ? " · point at a machine" : "") + " · click the pill again to close · right-click for the menu";
-            rows.Add(new Row("foot", foot, ""));
+            // The warning stands in the foot's line: a line of its own would take room from the machines.
+            if (s.CallsShortUntil.HasValue) { Row a = new Row("alert", CallsShort(s), foot); a.Level = "yellow"; rows.Add(a); }
+            else rows.Add(new Row("foot", foot, ""));
             return rows;
         }
 
@@ -4986,6 +5098,32 @@ if (Test-Path -LiteralPath $p) {
             if (m.IsAndroid) return;
             string gh = !m.GhExit.HasValue ? "not checked yet" : m.GhExit.Value == 0 ? "signed in" : m.GhExit.Value < 0 ? "not installed" : "signed out";
             Row si = new Row("text", ClaudeLine(m) + " · GitHub CLI (gh): " + gh, ""); si.Muted = true; si.Wrap = 2; rows.Add(si);
+        }
+
+        // Why the runner list is old or missing while GitHub's hourly calls are short, and when they are back; "" = they are not.
+        internal static string CallsShort(Snapshot s)
+        {
+            if (!s.CallsShortUntil.HasValue) return "";
+            Machine kept = s.Machines.Find(m => m.CiAt.HasValue);
+            return "GitHub's hourly calls are short until " + FeedJob.Clock(s.CallsShortUntil)
+                + (kept != null ? ": runners as of" + ReadAt(kept.CiAt).Substring(3) : s.Machines.Exists(m => !m.CiKnown && m.Runners != null && m.Runners.Length > 0) ? ": CI checks unknown" : "");
+        }
+
+        // A warning at the right end of the foot's line, before it as much of the foot (r.Right) as has room. On a narrow card the warning
+        // goes without what stands behind its colon, which the rows say too, before "Updated 06:00" goes; pointing at the line tells all of it.
+        static void FootAlert(Ctx c, Row r, float y, float rh)
+        {
+            float span = c.w - c.pad * 2, gap = 16 * c.scale; List<string> foot = new List<string>(r.Right.Split(new string[] { " \u00b7 " }, StringSplitOptions.None));
+            Func<string, float> wide = t => c.g.MeasureString(t, c.f).Width, band = t => wide(t) + 34 * c.scale;   // with the mark in front and Callout's edges
+            string say = r.Left; int colon = say.LastIndexOf(": ", StringComparison.Ordinal);
+            if (wide(foot[0]) + gap + band(say) > span && colon > 0) say = say.Substring(0, colon);
+            float bw = Math.Min(span, band(say));
+            while (foot.Count > 0 && wide(string.Join(" \u00b7 ", foot.ToArray())) + gap + bw > span) foot.RemoveAt(foot.Count - 1);
+            string left = string.Join(" \u00b7 ", foot.ToArray()); RectangleF at = new RectangleF(c.w - c.pad - bw, y, bw, rh), fr = new RectangleF(c.pad, y, left.Length > 0 ? wide(left) + 2 * c.scale : 0, rh);
+            if (left.Length > 0) c.g.DrawString(left, c.sf, c.mb, fr, c.one);
+            c.Note(null, "foot", r.Right, fr, left != r.Right);
+            Callout(c.g, r.Level, at, say, c.f, c.one, c.dark, c.scale);
+            c.Note(null, "alert", r.Left, at, say != r.Left || band(say) > span);
         }
 
         // " at 21:40" behind a runner count that is older than this round, else nothing.
@@ -5042,7 +5180,7 @@ if (Test-Path -LiteralPath $p) {
             r.Cells.Add(new string[] { "Docker", dv, dl });
             string cv, cl = "muted";
             if (!m.CiKnown) cv = "unknown";
-            else if (m.CiTotal == 0) cv = "none";
+            else if (m.CiTotal == 0) cv = m.CiPart ? "unknown" : "none";
             else { cv = m.CiOnline + "/" + m.CiTotal + " up · " + m.CiBusy + " busy" + ReadAt(m.CiAt); cl = m.CiOnline == m.CiTotal ? "green" : m.CiOnline == 0 ? "red" : "yellow"; }
             r.Cells.Add(new string[] { "CI", cv, cl });
             // An unused 5-hour limit: a small chip here instead of an empty bar.
@@ -5532,6 +5670,7 @@ if (Test-Path -LiteralPath $p) {
                 case "title": return R(36 * scale) + (r.Level == "chips" && !ChipsBeside(r, span, scale) ? ChipLines(r.Cells, span, scale) * R(30 * scale) : 0);
                 case "head": return R((tight ? 30 : 36) * scale);
                 case "sect": return R((tight ? 26 : 30) * scale);
+                case "alert": return Height(r.Right.Length > 0 ? "foot" : "alert", scale);
                 default: return Height(r.Kind, scale) + (WrapLines(r, span, scale) - 1) * LineStep(scale);
             }
         }
@@ -6191,7 +6330,8 @@ if (Test-Path -LiteralPath $p) {
                     Callout(g, r.Level, new RectangleF(ind - 6 * scale, y + 2 * scale, right - ind + 6 * scale, rh - 4 * scale), Math.Min(rh, Height("warn", scale)) - 4 * scale, r.Left, f, one, dark, scale);
                     break;
                 case "alert":
-                    Callout(g, r.Level, new RectangleF(pad, y + 2 * scale, w - pad * 2, rh - 6 * scale), r.Left, f, one, dark, scale);
+                    if (r.Right.Length > 0) FootAlert(k, r, y, rh);
+                    else Callout(g, r.Level, new RectangleF(pad, y + 2 * scale, w - pad * 2, rh - 6 * scale), r.Left, f, one, dark, scale);
                     break;
                 case "foot":
                 {
@@ -7743,7 +7883,8 @@ if (Test-Path -LiteralPath $p) {
             return "Machines · all work · " + (checking ? "checking now, last update " : "updated ") + UsageInfo.Clock(s.At).ToString("HH:mm", CultureInfo.InvariantCulture)
                 + (age >= Painter.StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "")
                 + (s.OlympusOk ? "" : " · Olympus not reached (" + (!string.IsNullOrEmpty(s.OlympusError) ? s.OlympusError : "no answer") + "): readings come from the widget's own check")
-                + (!string.IsNullOrEmpty(s.ConfigError) ? " · " + s.ConfigError : "");
+                + (!string.IsNullOrEmpty(s.ConfigError) ? " · " + s.ConfigError : "")
+                + (s.CallsShortUntil.HasValue ? " · " + Painter.CallsShort(s) : "");
         }
 
         public void Display(Snapshot s, bool dark, float scale, bool checking)
@@ -10642,6 +10783,165 @@ if (Test-Path -LiteralPath $p) {
                 Collector.MergeRunners(l, rs);
                 return old && Painter.Totals(ks).Exists(c => c[1] == "1/1 runners online");
             });
+            check("the last good runner list outlives a restart while calls are short, a failed read and a part read, with its time; over 60 min old it is dropped and the checks are unknown", delegate
+            {
+                string file = Path.Combine(Path.GetTempPath(), "mw-runners-test-" + Guid.NewGuid().ToString("N") + ".json");
+                string[] src = { "one", "two" }; string two = "good"; Machine a = null; List<string> got = new List<string>();
+                Func<string, string, ProcResult> ask = delegate(string call, string etag)
+                {
+                    bool first = call.StartsWith("one/", StringComparison.Ordinal);
+                    if (two == "down" || !first && two == "fails") return new ProcResult { Exit = 1 };
+                    return new ProcResult { Exit = 0, Out = "{\"total_count\":1,\"runners\":[{\"name\":\"" + (first ? "atlas-1" : "iris-1") + "\",\"status\":\"online\",\"busy\":" + (two == "busy" ? "true" : "false") + "}]}" };
+                };
+                // One round of a widget: what Iris's row says about its checks, then the CI line.
+                Action<RunnerLists, bool, double, string> round = delegate(RunnerLists rl, bool low, double min, string want)
+                {
+                    DateTimeOffset at = now.AddMinutes(min);
+                    a = new Machine { Name = "Iris", Kind = "unix", ProbeOk = true, RunningJobs = 0, Runners = new string[] { "iris-" }, Score = new DayScore { Value = 71 } };
+                    object[] rs = rl.Read(src, low ? now.AddMinutes(200) : (DateTimeOffset?)null, at, ask);
+                    if (rs != null) Collector.MergeRunners(new List<Machine> { a }, rs, rl.KeptAt, rl.Part);
+                    Rules.Classify(a, at);
+                    string is_ = Rules.Word(a) + " " + a.Score.Value + ": " + a.Reason + " | " + Painter.Facts(a, false).Cells.Find(c => c[0] == "CI")[1];
+                    if (is_ != want) got.Add((got.Count + 1) + ". at +" + min + " min: " + is_);
+                };
+                const string none = "idle 71: no running job or CI check | 1/1 up \u00b7 0 busy", kept = "idle 71: no running job, 0 runners busy at 06:00 | 1/1 up \u00b7 0 busy at ", lost = "idle 71: no running job, CI checks unknown | unknown";
+                try
+                {
+                    RunnerLists w = new RunnerLists(file);
+                    round(w, true, 0, lost);                                     // short from the start: nothing to show yet
+                    round(w, false, 0, none);
+                    round(w, true, 5, kept + "06:00");                           // short
+                    round(new RunnerLists(file), true, 10, kept + "06:00");      // short after a restart
+                    two = "down"; round(w, false, 15, kept + "06:00");           // a failed read
+                    round(new RunnerLists(file), false, 20, kept + "06:00");     // a failed read after a restart
+                    two = "fails"; round(w, false, 25, lost);                    // 1 of 2 lists fails: the other is of now, this row's is not known
+                    two = "down"; round(w, false, 30, kept + "06:00");           // and the good one is still there
+                    round(new RunnerLists(file), true, 60, kept + "06:00");
+                    round(w, true, 61, lost);                                    // too old
+                    round(new RunnerLists(file), true, 61, lost);
+                    two = "busy"; round(w, false, 70, "working 71:  | 1/1 up \u00b7 1 busy");   // calls back
+                    round(new RunnerLists(file), true, 40, lost);                // a time that is still to come is not believed
+                    src = new string[] { "three" }; round(new RunnerLists(file), true, 75, lost);   // another list than config.json names now
+                    foreach (string bad in new string[] { "{\"one/act", "[]", "{\"two/actions/runners?per_page=100\":7}" })
+                    { src = new string[] { "one", "two" }; File.WriteAllText(file, bad); round(new RunnerLists(file), true, 5, lost); }
+                    two = "good"; round(new RunnerLists(file), false, 80, none);
+                }
+                finally { if (File.Exists(file)) File.Delete(file); }
+                if (got.Count > 0) throw new Exception(string.Join(" ; ", got.ToArray()));
+                return true;
+            });
+            check("an unchanged runner list (HTTP 304, which costs no call) counts as read now, and gh's headers are not part of the list", delegate
+            {
+                string file = Path.Combine(Path.GetTempPath(), "mw-runners-test-" + Guid.NewGuid().ToString("N") + ".json"), tag = "W/\"0a1b\""; List<string> sent = new List<string>();
+                Func<string, string, ProcResult> ask = delegate(string call, string etag)
+                {
+                    sent.Add(etag);
+                    return etag == tag ? new ProcResult { Exit = 1, Out = "HTTP/2.0 304 Not Modified\nEtag: \"0a1b\"\r\n\r\n", Err = "gh: HTTP 304" }
+                        : new ProcResult { Exit = 0, Out = "HTTP/2.0 200 OK\nContent-Type: application/json\r\nEtag: " + tag + "\r\n\r\n{\"total_count\":1,\"runners\":[{\"name\":\"iris-1\",\"status\":\"online\",\"busy\":true}]}" };
+                };
+                try
+                {
+                    string[] src = { "one" }; bool ok = true;
+                    foreach (int min in new int[] { 0, 50, 100 })   // the 3rd after a restart
+                    {
+                        RunnerLists w = new RunnerLists(file); object[] rs = w.Read(src, null, now.AddMinutes(min), ask);
+                        ok &= rs != null && rs.Length == 1 && J.Str(J.Get(rs[0], "name")) == "iris-1" && J.Bool(J.Get(rs[0], "busy")) == true && !w.KeptAt.HasValue && !w.Part;
+                    }
+                    RunnerLists low = new RunnerLists(file);
+                    return ok && string.Join(",", sent.ToArray()) == "," + tag + "," + tag && low.Read(src, now.AddMinutes(200), now.AddMinutes(150), ask) != null && low.KeptAt == UsageInfo.Clock(now.AddMinutes(100)) && sent.Count == 3
+                        && RunnerLists.GhArgs("orgs/example-org/x", tag) == "api -i \"orgs/example-org/x\" -H \"If-None-Match: W/\\\"0a1b\\\"\"" && RunnerLists.GhArgs("orgs/example-org/x", "\" & calc") == "api -i \"orgs/example-org/x\"";
+                }
+                finally { if (File.Exists(file)) File.Delete(file); }
+            });
+            check("an answer of GitHub that the hourly calls are used up counts as short calls until its reset time; any other refusal does not", delegate
+            {
+                Func<string, string, DateTimeOffset?> until = delegate(string left, string reset)
+                {
+                    RunnerLists w = new RunnerLists(Path.Combine(Path.GetTempPath(), "mw-runners-test-none.json"));
+                    object[] rs = w.Read(new string[] { "one", "two" }, null, now, delegate { return new ProcResult { Exit = 1, Out = "HTTP/2.0 403 Forbidden\nX-Ratelimit-Remaining: " + left + "\r\nX-Ratelimit-Reset: " + reset + "\r\n\r\n{\"message\":\"no\"}" }; });
+                    return rs == null ? w.ShortUntil : DateTimeOffset.MaxValue;
+                };
+                long at = now.AddMinutes(20).ToUnixTimeSeconds();
+                return until("0", at.ToString(CultureInfo.InvariantCulture)) == now.AddMinutes(20) && !until("4000", at.ToString(CultureInfo.InvariantCulture)).HasValue
+                    && !until("0", (at - 3600).ToString(CultureInfo.InvariantCulture)).HasValue && !until("0", "soon").HasValue;
+            });
+            check("while GitHub's hourly calls are short the card and the title say so with the time they are back, never that gh is signed out when it was signed in", delegate
+            {
+                Func<bool, int?, string> gh = delegate(bool low, int? before)
+                {
+                    Machine a = new Machine { Name = "Atlas", Kind = "unix", ProbeOk = true, RunningJobs = 0, GhExit = 1 };
+                    if (low) Rules.SignInWhileShort(a, before.HasValue ? new Machine { GhExit = before } : null);
+                    Rules.Classify(a, now);
+                    return string.Join("; ", a.Problems.ToArray()) + "|" + Painter.GhLine(a);
+                };
+                Snapshot x = ShortSample(), y = Sample(); string say = "GitHub's hourly calls are short until 06:20: runners as of 05:38";
+                Func<Snapshot, string> alerts = v => string.Join("|", Painter.CardRows(v, new int[] { 9, 9, 9, 9 }, false, null, null, false, -1, false, v.At, "").FindAll(r => r.Kind == "alert").ConvertAll(r => r.Left).ToArray());
+                Snapshot z = ShortSample(); foreach (Machine m in z.Machines) { m.CiKnown = false; m.CiAt = null; }
+                return gh(true, 0) == "|gh: signed in" && gh(true, null) == "|gh: not checked yet"
+                    && gh(true, 1) == "GitHub CLI (gh) is signed out|gh: signed out" && gh(false, 0) == "GitHub CLI (gh) is signed out|gh: signed out"
+                    && alerts(x).Contains(say) && DetailsForm.Caption(x, false, x.At).Contains(" \u00b7 " + say) && alerts(z).Contains("GitHub's hourly calls are short until 06:20: CI checks unknown")
+                    && !alerts(y).Contains("GitHub") && !DetailsForm.Caption(y, false, y.At).Contains("GitHub")
+                    && Collector.PauseEnd("{\"remaining\":0,\"reset\":2000}", 1000) == DateTimeOffset.FromUnixTimeSeconds(2000) && !Collector.PauseEnd("{\"remaining\":4000,\"reset\":2000}", 1000).HasValue;
+            });
+            check("the warning that GitHub's hourly calls are short takes no room from the machines: every tile shows the same with it as without it, and the warning stands whole", delegate
+            {
+                List<string> got = new List<string>(); Snapshot pcs = Sample7(true); pcs.Register = SampleGrouped(false).Register;   // 6 PCs and 1 tablet
+                foreach (KeyValuePair<string, Snapshot> set in new Dictionary<string, Snapshot> { { "4 machines", Sample() }, { "7 machines", Sample7(true) }, { "6 PCs and 1 tablet", pcs }, { "grouped", SampleGrouped(true) } })
+                    foreach (string how in new string[] { "short", "old" })
+                    {
+                        Snapshot x = ShortSample(set.Value, how); DateTimeOffset? until = x.CallsShortUntil;
+                        foreach (int[] z in new int[][] { new int[] { 1920, 1080, 992, 100 }, new int[] { 1920, 1080, 948, 150 }, new int[] { 1080, 1920, 1848, 150 }, new int[] { 1080, 1920, 1824, 200 } })
+                            foreach (bool closed in new bool[] { true, false })
+                            {
+                                float sc = z[3] / 100f, k = sc * Painter.CardZoom; int w = Painter.CardWidth(z[0], z[0], sc), h = Painter.CardHeight(z[1], z[2], sc); string[] said = new string[2];
+                                for (int i = 0; i < 2; i++)
+                                {
+                                    x.CallsShortUntil = i == 0 ? null : until; Rectangle btn; Painter.CardFit fit;
+                                    bool[] open = closed ? new bool[x.Machines.Count] : Painter.OpenToFit(x, false, k, w, h, -1, false, x.At, "", null);
+                                    using (Bitmap b = Painter.Card(x, false, true, k, w, h, -1, false, x.At, "", open, out btn, out fit)) { }
+                                    said[i] = string.Join("\n", fit.Rows.GetRange(0, fit.Rows.FindLastIndex(r => r.Kind == "tend")).ConvertAll(r => r.Kind + " " + r.Left + " " + r.Right + " " + string.Join(" ", r.More.ToArray()) + " " + r.Wrap).ToArray())
+                                        + "\n" + string.Join(" ", Array.ConvertAll(fit.TileRects, t => t.ToString())) + "\ncut: " + string.Join(", ", fit.Cuts.ToArray()) + (fit.Height > h && z[0] == 1920 ? "\nTOO TALL" + i : "");
+                                    Painter.Part say = fit.Parts.Find(p => p.Kind == "alert"), foot = fit.Parts.Find(p => p.Kind == "foot");   // a narrow card may shorten the warning, the narrowest does
+                                    if (i == 0 ? say != null : say == null || say.Text != Painter.CallsShort(x) || say.Cut && z[0] == 1920 || !say.Cut && z[3] == 200 || !foot.Text.StartsWith("Updated 06:00", StringComparison.Ordinal) || foot.Rect.Width == 0 && z[0] == 1920 || foot.Rect.Right > say.Rect.X || say.Rect.Right > w || say.Rect.Bottom > Math.Max(h, fit.Height)) got.Add("warning: " + set.Key + " " + how + " " + z[0] + " at " + z[3] + "%: " + (say == null ? "none" : say.Rect + (say.Cut ? " cut" : "")) + ", foot " + (foot == null ? "none" : foot.Rect + "") + ", card " + w + "x" + h + " needs " + fit.Height);
+                                }
+                                if (said[0] != said[1]) got.Add(set.Key + " " + how + " " + z[0] + " at " + z[3] + "% " + (closed ? "closed" : "open"));
+                            }
+                    }
+                if (got.Count > 0) throw new Exception(string.Join(" ; ", got.ToArray()));
+                return true;
+            });
+            check("the busy runners of a kept list have the time of the list in front of their names; those read now have none", delegate
+            {
+                Func<Snapshot, string> busy = v => string.Join("|", Painter.CardRows(v, new int[] { 9, 9, 9, 9 }, false, null, null, false, -1, false, v.At, "").FindAll(r => r.Left.StartsWith("Busy runners", StringComparison.Ordinal)).ConvertAll(r => r.Left).ToArray());
+                string got = busy(ShortSample()) + " / " + busy(ShortSample(Sample(), "failed")) + " / " + busy(ShortSample(Sample(), "old")) + " / " + busy(Sample());
+                if (got != "Busy runners at 05:38: atlas-1 / Busy runners at 05:38: atlas-1 /  / Busy runners: runner-1") throw new Exception(got);
+                return true;
+            });
+            check("a row with a kept runner list says what the list had, with its time, and stays idle; only a dropped list is \"CI checks unknown\"", delegate
+            {
+                List<string> got = new List<string>(); Snapshot pcs = Sample7(true); pcs.Register = SampleGrouped(false).Register;
+                foreach (string how in new string[] { "short", "failed", "old" })
+                    foreach (Snapshot fleet in new Snapshot[] { Sample(), Sample7(true), pcs })
+                    {
+                        Snapshot x = ShortSample(fleet, how); Machine iris = Named(x.Machines, "Iris"), atlas = Named(x.Machines, "Atlas");
+                        string want = how == "old" ? "CI checks unknown" : "0 runners busy at 05:38", where = how + ", " + x.Machines.Count + (x.Register != null ? " grouped" : "") + ": ";
+                        if (iris.Level != "yellow" || iris.Reason != "no running job, " + want) got.Add(where + iris.Level + " " + iris.Reason);
+                        foreach (float sc in new float[] { 1f, 1.5f })
+                        {
+                            int w = Painter.CardWidth(1920, 1920, sc), h = Painter.CardHeight(1080, sc == 1f ? 992 : 948, sc); float k = sc * Painter.CardZoom; Rectangle btn; Painter.CardFit fit;
+                            using (Bitmap b = Painter.Card(x, false, true, k, w, h, -1, false, x.At, "", Painter.OpenToFit(x, false, k, w, h, -1, false, x.At, "", null), out btn, out fit)) { }
+                            int from = fit.Rows.FindIndex(r => r.Kind == "tstart" && r.M == iris); List<Row> tile = fit.Rows.GetRange(from, fit.Rows.FindIndex(from, r => r.Kind == "tend") - from);
+                            if (!tile.Exists(r => r.Kind == "text" && r.Left.Contains(want)) || fit.Parts.Exists(p => p.M == iris && p.Cut && p.Text.Contains(want))) got.Add(where + "not whole on the card at " + sc * 100 + "%");
+                            if (!string.Join(" ", Cards(x, sc, 1920, 1008).Said[x.Machines.IndexOf(iris)].ToArray()).Contains(want)) got.Add(where + "not in the details at " + sc * 100 + "%");
+                            if (how != "old" && fit.Rows.Exists(r => r.Left.IndexOf("CI checks unknown", StringComparison.OrdinalIgnoreCase) >= 0)) got.Add(where + "the card says unknown at " + sc * 100 + "%");
+                        }
+                        // Its list had 1 busy runner: with no job of its own the old list does not make it green.
+                        atlas.RunningJobs = 0; atlas.Headless = 0; Rules.Classify(atlas, x.At);
+                        if (atlas.Level != "yellow" || atlas.Reason != "no running job, " + (how == "old" ? want : "1 runner busy at 05:38")) got.Add(where + "Atlas " + atlas.Level + " " + atlas.Reason);
+                    }
+                if (got.Count > 0) throw new Exception(string.Join(" ; ", got.ToArray()));
+                return true;
+            });
             check("a runner list that did not answer or is longer than 1 page, or a busy runner that went offline, leaves the checks unknown; a busy runner online still counts", delegate
             {
                 Func<string, string> list = names => "{\"total_count\":" + (names == "long" ? 101 : 1) + ",\"runners\":[{\"name\":\"" + names + "-1\",\"status\":\"" + (names == "lost" ? "offline" : "online") + "\",\"busy\":" + (names == "busy" || names == "lost" ? "true" : "false") + "}]}";
@@ -11937,6 +12237,9 @@ if (Test-Path -LiteralPath $p) {
                     f.Close();
                 }
             }
+            // Just after a restart while GitHub's hourly calls are short (issue 337).
+            foreach (bool dark in new bool[] { true, false })
+                using (Bitmap b = Painter.Card(ShortSample(), false, dark, 1.25f, 1128)) b.Save(Path.Combine(dir, "calls-short-card-laptop-" + (dark ? "dark" : "light") + ".png"));
             // A config.json with 3 machines, one of them not built in (its badge is its first letter).
             {
                 Snapshot c3 = Sample3();
@@ -12038,6 +12341,34 @@ if (Test-Path -LiteralPath $p) {
                         }
                     }
             }
+        }
+
+        // The sample just after a restart while GitHub's hourly calls are short: its runner list was read at 05:38 by the widget before.
+        static Snapshot ShortSample() { return ShortSample(Sample(), "short"); }
+        // The same for any made-up fleet s. how: "short"; "old" = short, and the list is over 60 minutes old; "failed" = the calls are not
+        // short, but the read failed.
+        internal static Snapshot ShortSample(Snapshot s, string how)
+        {
+            s.OlympusOk = true; string file = Path.Combine(Path.GetTempPath(), "mw-runners-sample-" + Guid.NewGuid().ToString("N") + ".json");
+            const string list = "{\"total_count\":3,\"runners\":[{\"name\":\"atlas-1\",\"status\":\"online\",\"busy\":true},{\"name\":\"atlas-2\",\"status\":\"online\",\"busy\":false},{\"name\":\"iris-1\",\"status\":\"online\",\"busy\":false}]}";
+            RunnerLists after = new RunnerLists(file); object[] rs;
+            try
+            {
+                string[] src = { "orgs/example-org" };
+                new RunnerLists(file).Read(src, null, s.At.AddMinutes(how == "old" ? -61 : -22), delegate { return new ProcResult { Exit = 0, Out = list }; });
+                rs = after.Read(src, how == "failed" ? (DateTimeOffset?)null : s.At.AddMinutes(20), s.At, delegate { return new ProcResult { Exit = 1 }; });
+            }
+            finally { if (File.Exists(file)) File.Delete(file); }
+            s.CallsShortUntil = after.ShortUntil;
+            foreach (Machine m in s.Machines)
+            {
+                m.CiKnown = false; m.CiTotal = m.CiOnline = m.CiBusy = 0; m.CiBusyNames.Clear();
+                if (m.Name == "Atlas" || m.Name == "Iris") m.Runners = new string[] { m.Name.ToLowerInvariant() + "-" };
+            }
+            if (rs != null) Collector.MergeRunners(s.Machines, rs, after.KeptAt, after.Part);
+            // GitHub refused the sign-in check of Iris too, which was signed in before.
+            foreach (Machine m in s.Machines) { m.Problems.Clear(); Rules.SignInWhileShort(m, new Machine { GhExit = 0 }); Rules.Classify(m, s.At); }
+            return s;
         }
 
         // --render-sample <dir>: the same images from fixed sample data that shows every state: working (3 jobs and

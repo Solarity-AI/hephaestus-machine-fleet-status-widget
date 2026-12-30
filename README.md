@@ -75,7 +75,8 @@ in its state colour (an offline tile's stale numbers are dimmed):
   its passed checks with a progress bar ("3 of 5 checks")
 - gh signed in or out, Docker containers and runners (from the ssh probe's `docker ps` when Olympus has no Docker
   line), GitHub runners online and busy. While `~/.local/state/gh-calls/reserve.json` says that fewer than 1,000 GitHub
-  calls are left before the reset, the last runner list stays, with its time ("4/4 up · 1 busy at 21:40")
+  calls are left before the reset, and after a failed read, the last runner list stays up to 60 minutes, also after a restart, with its
+  time ("4/4 up · 1 busy at 21:40"); the last line of the card then says "GitHub's hourly calls are short until 22:10", and a failed gh sign-in check of that time is not believed
 - compute pool: the job it runs (repo#issue or idle), its pace against the target and its seat
 - a stale or missing heartbeat as 1 small badge in the head
 
@@ -272,7 +273,7 @@ A path may start with `~` (the home folder) and, on Windows, hold `%NAME%` varia
 Without the key the widget says "no plan feed"; with a file that cannot be read or is not a version 1 feed, or for a machine
 the feed does not list, it says "no data". Everything else works as before. A feed older than 15 minutes keeps its last rows, says
 "plan data is N min old" and no longer makes a machine count as working; a running CI check or `claude -p` run still does.
-A runner list that was not read now, or only in part, or a runner that went offline during a check, shows as "CI checks unknown" and never as "no CI check". While the feed's machine does not answer, the
+A runner list that was not read, or only in part, or a runner that went offline during a check, shows as "CI checks unknown" and never as "no CI check"; a kept list shows what it had, with its time ("0 runners busy at 21:40"), and never makes a machine green. While the feed's machine does not answer, the
 last feed stays and grows old.
 
 ## Data sources
@@ -297,7 +298,8 @@ held each probe's start up):
 5. **Sign-in state** every 10 minutes per machine (and on Refresh now): `gh auth status -h github.com` (exit 0 = signed
    in) and `claude auth status` (`loggedIn`).
 6. **GitHub runners**: `gh api` on this PC for the runner lists `config.json` names (`runnerSources`), mapped to
-   machines by name prefix. Skipped silently when it fails or none are listed.
+   machines by name prefix. When it fails, the last good list stays up to 60 minutes; none is read when none are listed.
+   An unchanged list (HTTP 304) costs no call.
 7. **Today's score** (optional) every 5 minutes: `GET` the `scoresUrl` from `config.json` (the company dashboard),
    matched to each machine by its `seat`, else its name. See
    [Today's score](#todays-score).
@@ -362,6 +364,7 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\uninstall.ps1"
 | --- | --- |
 | `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state (its words on screen, "no data" too), `idleReason` (null unless yellow), problems, hardware, `runningJobs` and `planWarning` (null: no fresh plan feed), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) and `claudeUsage` (5-hour and weekly limits, reset times, account, sync time) (no secrets) |
 | `%USERPROFILE%\.local\state\machines-widget\usage.json` | the last Claude Code usage reading per machine, so a restarted widget shows it at once |
+| `%USERPROFILE%\.local\state\machines-widget\runners.json` | the last good GitHub runner list of each of the `runnerSources` with its time (runner name, status and busy only), so a restarted widget still has it |
 | `%USERPROFILE%\.local\state\machines-widget\widget.log` | one line per refresh (changes in full, otherwise "unchanged"), plus a "slow round" line with each part's start and duration when a round takes over 15 s; rotates to `widget.log.1` at 512 KB |
 | `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position, the refresh interval, compact pill, every taskbar, alerts on or off, the alert time and the snooze end |
 | `%USERPROFILE%\.local\state\machines-widget\alerts.json` | when each machine went offline and which outages were already alerted, so a restart does not alert twice |
