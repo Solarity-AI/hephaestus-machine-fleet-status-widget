@@ -6,7 +6,7 @@ A narrow Windows 11 taskbar pill that shows the state of your computers, and wha
 
 ![The pill with 4 machines: Atlas with score 89, Iris with score 40, Selene and Nyx without a score](pill.png)
 
-Each cell is 1 machine: its name, its score for today and a bar in the color of its state. Green is working, yellow is idle, red is offline.
+Each cell is 1 machine: its name, its score for today and a bar in the color of its state. Green is working, yellow is idle or no data, red is offline.
 
 ## Show more details
 

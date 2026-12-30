@@ -4,6 +4,10 @@
 
 - A machine is now green when a job runs on it, when a continuous integration check runs on 1 of its runners, or when the plan feed says it wrote a plan draft in the last 15 minutes (new optional key `lastDraftAt`). Without a fresh plan feed, the `claude -p` runs its own check counts are its jobs.
 - An idle machine says why, on the card, in Show more details, in Show all machines and as `idleReason` in `status.json`: what does not run, what is unknown, or "Cooling, next check at HH:mm" (new optional plan feed keys `cooling` and `nextCheckAt`). A runner list that is old or was read only in part, or a runner that went offline during a check, shows as "checks unknown", never as "no check".
+- Every machine shows its score in the hover card and in Show more details at every width and text size ("Score –" when there is none): the heartbeat badge shrinks to a clock and the name ends in "…" before the score goes.
+- A machine that answers but that the plan feed says nothing current about says "no data" instead of "idle", also in the totals and as a State filter of Show all machines.
+- An idle machine says why it runs no job when the plan feed tells: "no job waiting", "sign-in needed" or "no AI account".
+- Point at a row that cuts or leaves out a text (the heartbeat, a long name, the reason, "seen …") to read all of it.
 
 ## 1.13.0 (2026-12-29)
 
