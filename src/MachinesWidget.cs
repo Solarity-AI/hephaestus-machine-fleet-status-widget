@@ -1959,7 +1959,8 @@ namespace MachinesWidget
             if (m.Cooling) say.Add("cooling" + (m.NextCheck > now ? ", next check at " + FeedJob.Clock(m.NextCheck) : ""));
             else if (no.Count > 0) say.Add("no " + (no.Count > 1 ? string.Join(", ", no.GetRange(0, no.Count - 1).ToArray()) + " or " : "") + no[no.Count - 1]);
             if (!job.HasValue && m.JobsText != "no data") say.Add(m.JobsText == "unknown" ? "running jobs unknown" : m.JobsText);   // "no data" is the state's word
-            if (runners && !check.HasValue) say.Add("CI checks unknown");
+            // A kept list says what it had, with its time; "unknown" is for a list that is not there, or that has none of this machine's runners.
+            if (runners && !check.HasValue) say.Add(m.CiKnown && m.CiAt.HasValue && (m.CiTotal > 0 || !m.CiPart) ? Painter.N(m.CiBusy, "runner busy", "runners busy") + Painter.ReadAt(m.CiAt) : "CI checks unknown");
             if (m.DraftUnread || m.LastDraft.HasValue && !draft.HasValue) say.Add("plan drafts unknown");
             return string.Join(", ", say.ToArray());
         }
@@ -5037,20 +5038,21 @@ if (Test-Path -LiteralPath $p) {
                 // Every running job with its checks; cut only when the screen is too short for all of them.
                 bool isRich = full && rich != null && mi < rich.Length && rich[mi];
                 JobRows(rows, m, cap);
-                if (!lean && m.CiBusyNames.Count > 0) { Row ci = new Row("text", "Busy runners: " + string.Join(", ", m.CiBusyNames.ToArray()), ""); ci.Muted = true; ci.Icon = IcRunner; rows.Add(ci); }
+                if (!lean && m.CiBusyNames.Count > 0) { Row ci = new Row("text", "Busy runners" + ReadAt(m.CiAt) + ": " + string.Join(", ", m.CiBusyNames.ToArray()), ""); ci.Muted = true; ci.Icon = IcRunner; rows.Add(ci); }
                 if (isRich) RichRows(rows, m, off);
                 rows.Add(new Row("tend", "", ""));
             }
             if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (!string.IsNullOrEmpty(s.OlympusError) ? s.OlympusError : "no answer") + "): readings come from the widget's own check", ""); a.Level = "yellow"; rows.Add(a); }
             if (!string.IsNullOrEmpty(s.ConfigError)) { Row a = new Row("alert", s.ConfigError, ""); a.Level = "yellow"; rows.Add(a); }
-            if (s.CallsShortUntil.HasValue) { Row a = new Row("alert", CallsShort(s), ""); a.Level = "yellow"; rows.Add(a); }
             if (!string.IsNullOrEmpty(notice)) { Row nr = new Row("text", notice, ""); nr.Muted = true; rows.Add(nr); }
             rows.Add(new Row("button", DetailsLabel, "all work on every machine"));
             double age = (now - s.At).TotalMinutes;
             string foot = (checking ? "Checking now… · last update " : "Updated ") + UsageInfo.Clock(s.At).ToString("HH:mm", CultureInfo.InvariantCulture)
                 + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · " + Collector.EveryText(Collector.IntervalSec) + " · sign-in every 10 min"
                 + (focus >= 0 ? " · point at a machine" : "") + " · click the pill again to close · right-click for the menu";
-            rows.Add(new Row("foot", foot, ""));
+            // The warning stands in the foot's line: a line of its own would take room from the machines.
+            if (s.CallsShortUntil.HasValue) { Row a = new Row("alert", CallsShort(s), foot); a.Level = "yellow"; rows.Add(a); }
+            else rows.Add(new Row("foot", foot, ""));
             return rows;
         }
 
@@ -5105,6 +5107,23 @@ if (Test-Path -LiteralPath $p) {
             Machine kept = s.Machines.Find(m => m.CiAt.HasValue);
             return "GitHub's hourly calls are short until " + FeedJob.Clock(s.CallsShortUntil)
                 + (kept != null ? ": runners as of" + ReadAt(kept.CiAt).Substring(3) : s.Machines.Exists(m => !m.CiKnown && m.Runners != null && m.Runners.Length > 0) ? ": CI checks unknown" : "");
+        }
+
+        // A warning at the right end of the foot's line, before it as much of the foot (r.Right) as has room. On a narrow card the warning
+        // goes without what stands behind its colon, which the rows say too, before "Updated 06:00" goes; pointing at the line tells all of it.
+        static void FootAlert(Ctx c, Row r, float y, float rh)
+        {
+            float span = c.w - c.pad * 2, gap = 16 * c.scale; List<string> foot = new List<string>(r.Right.Split(new string[] { " \u00b7 " }, StringSplitOptions.None));
+            Func<string, float> wide = t => c.g.MeasureString(t, c.f).Width, band = t => wide(t) + 34 * c.scale;   // with the mark in front and Callout's edges
+            string say = r.Left; int colon = say.LastIndexOf(": ", StringComparison.Ordinal);
+            if (wide(foot[0]) + gap + band(say) > span && colon > 0) say = say.Substring(0, colon);
+            float bw = Math.Min(span, band(say));
+            while (foot.Count > 0 && wide(string.Join(" \u00b7 ", foot.ToArray())) + gap + bw > span) foot.RemoveAt(foot.Count - 1);
+            string left = string.Join(" \u00b7 ", foot.ToArray()); RectangleF at = new RectangleF(c.w - c.pad - bw, y, bw, rh), fr = new RectangleF(c.pad, y, left.Length > 0 ? wide(left) + 2 * c.scale : 0, rh);
+            if (left.Length > 0) c.g.DrawString(left, c.sf, c.mb, fr, c.one);
+            c.Note(null, "foot", r.Right, fr, left != r.Right);
+            Callout(c.g, r.Level, at, say, c.f, c.one, c.dark, c.scale);
+            c.Note(null, "alert", r.Left, at, say != r.Left || band(say) > span);
         }
 
         // " at 21:40" behind a runner count that is older than this round, else nothing.
@@ -5651,6 +5670,7 @@ if (Test-Path -LiteralPath $p) {
                 case "title": return R(36 * scale) + (r.Level == "chips" && !ChipsBeside(r, span, scale) ? ChipLines(r.Cells, span, scale) * R(30 * scale) : 0);
                 case "head": return R((tight ? 30 : 36) * scale);
                 case "sect": return R((tight ? 26 : 30) * scale);
+                case "alert": return Height(r.Right.Length > 0 ? "foot" : "alert", scale);
                 default: return Height(r.Kind, scale) + (WrapLines(r, span, scale) - 1) * LineStep(scale);
             }
         }
@@ -6310,7 +6330,8 @@ if (Test-Path -LiteralPath $p) {
                     Callout(g, r.Level, new RectangleF(ind - 6 * scale, y + 2 * scale, right - ind + 6 * scale, rh - 4 * scale), Math.Min(rh, Height("warn", scale)) - 4 * scale, r.Left, f, one, dark, scale);
                     break;
                 case "alert":
-                    Callout(g, r.Level, new RectangleF(pad, y + 2 * scale, w - pad * 2, rh - 6 * scale), r.Left, f, one, dark, scale);
+                    if (r.Right.Length > 0) FootAlert(k, r, y, rh);
+                    else Callout(g, r.Level, new RectangleF(pad, y + 2 * scale, w - pad * 2, rh - 6 * scale), r.Left, f, one, dark, scale);
                     break;
                 case "foot":
                 {
@@ -10783,7 +10804,7 @@ if (Test-Path -LiteralPath $p) {
                     string is_ = Rules.Word(a) + " " + a.Score.Value + ": " + a.Reason + " | " + Painter.Facts(a, false).Cells.Find(c => c[0] == "CI")[1];
                     if (is_ != want) got.Add((got.Count + 1) + ". at +" + min + " min: " + is_);
                 };
-                const string none = "idle 71: no running job or CI check | 1/1 up \u00b7 0 busy", kept = "idle 71: no running job, CI checks unknown | 1/1 up \u00b7 0 busy at ", lost = "idle 71: no running job, CI checks unknown | unknown";
+                const string none = "idle 71: no running job or CI check | 1/1 up \u00b7 0 busy", kept = "idle 71: no running job, 0 runners busy at 06:00 | 1/1 up \u00b7 0 busy at ", lost = "idle 71: no running job, CI checks unknown | unknown";
                 try
                 {
                     RunnerLists w = new RunnerLists(file);
@@ -10861,6 +10882,65 @@ if (Test-Path -LiteralPath $p) {
                     && alerts(x).Contains(say) && DetailsForm.Caption(x, false, x.At).Contains(" \u00b7 " + say) && alerts(z).Contains("GitHub's hourly calls are short until 06:20: CI checks unknown")
                     && !alerts(y).Contains("GitHub") && !DetailsForm.Caption(y, false, y.At).Contains("GitHub")
                     && Collector.PauseEnd("{\"remaining\":0,\"reset\":2000}", 1000) == DateTimeOffset.FromUnixTimeSeconds(2000) && !Collector.PauseEnd("{\"remaining\":4000,\"reset\":2000}", 1000).HasValue;
+            });
+            check("the warning that GitHub's hourly calls are short takes no room from the machines: every tile shows the same with it as without it, and the warning stands whole", delegate
+            {
+                List<string> got = new List<string>(); Snapshot pcs = Sample7(true); pcs.Register = SampleGrouped(false).Register;   // 6 PCs and 1 tablet
+                foreach (KeyValuePair<string, Snapshot> set in new Dictionary<string, Snapshot> { { "4 machines", Sample() }, { "7 machines", Sample7(true) }, { "6 PCs and 1 tablet", pcs }, { "grouped", SampleGrouped(true) } })
+                    foreach (string how in new string[] { "short", "old" })
+                    {
+                        Snapshot x = ShortSample(set.Value, how); DateTimeOffset? until = x.CallsShortUntil;
+                        foreach (int[] z in new int[][] { new int[] { 1920, 1080, 992, 100 }, new int[] { 1920, 1080, 948, 150 }, new int[] { 1080, 1920, 1848, 150 }, new int[] { 1080, 1920, 1824, 200 } })
+                            foreach (bool closed in new bool[] { true, false })
+                            {
+                                float sc = z[3] / 100f, k = sc * Painter.CardZoom; int w = Painter.CardWidth(z[0], z[0], sc), h = Painter.CardHeight(z[1], z[2], sc); string[] said = new string[2];
+                                for (int i = 0; i < 2; i++)
+                                {
+                                    x.CallsShortUntil = i == 0 ? null : until; Rectangle btn; Painter.CardFit fit;
+                                    bool[] open = closed ? new bool[x.Machines.Count] : Painter.OpenToFit(x, false, k, w, h, -1, false, x.At, "", null);
+                                    using (Bitmap b = Painter.Card(x, false, true, k, w, h, -1, false, x.At, "", open, out btn, out fit)) { }
+                                    said[i] = string.Join("\n", fit.Rows.GetRange(0, fit.Rows.FindLastIndex(r => r.Kind == "tend")).ConvertAll(r => r.Kind + " " + r.Left + " " + r.Right + " " + string.Join(" ", r.More.ToArray()) + " " + r.Wrap).ToArray())
+                                        + "\n" + string.Join(" ", Array.ConvertAll(fit.TileRects, t => t.ToString())) + "\ncut: " + string.Join(", ", fit.Cuts.ToArray()) + (fit.Height > h && z[0] == 1920 ? "\nTOO TALL" + i : "");
+                                    Painter.Part say = fit.Parts.Find(p => p.Kind == "alert"), foot = fit.Parts.Find(p => p.Kind == "foot");   // a narrow card may shorten the warning, the narrowest does
+                                    if (i == 0 ? say != null : say == null || say.Text != Painter.CallsShort(x) || say.Cut && z[0] == 1920 || !say.Cut && z[3] == 200 || !foot.Text.StartsWith("Updated 06:00", StringComparison.Ordinal) || foot.Rect.Width == 0 && z[0] == 1920 || foot.Rect.Right > say.Rect.X || say.Rect.Right > w || say.Rect.Bottom > Math.Max(h, fit.Height)) got.Add("warning: " + set.Key + " " + how + " " + z[0] + " at " + z[3] + "%: " + (say == null ? "none" : say.Rect + (say.Cut ? " cut" : "")) + ", foot " + (foot == null ? "none" : foot.Rect + "") + ", card " + w + "x" + h + " needs " + fit.Height);
+                                }
+                                if (said[0] != said[1]) got.Add(set.Key + " " + how + " " + z[0] + " at " + z[3] + "% " + (closed ? "closed" : "open"));
+                            }
+                    }
+                if (got.Count > 0) throw new Exception(string.Join(" ; ", got.ToArray()));
+                return true;
+            });
+            check("the busy runners of a kept list have the time of the list in front of their names; those read now have none", delegate
+            {
+                Func<Snapshot, string> busy = v => string.Join("|", Painter.CardRows(v, new int[] { 9, 9, 9, 9 }, false, null, null, false, -1, false, v.At, "").FindAll(r => r.Left.StartsWith("Busy runners", StringComparison.Ordinal)).ConvertAll(r => r.Left).ToArray());
+                string got = busy(ShortSample()) + " / " + busy(ShortSample(Sample(), "failed")) + " / " + busy(ShortSample(Sample(), "old")) + " / " + busy(Sample());
+                if (got != "Busy runners at 05:38: atlas-1 / Busy runners at 05:38: atlas-1 /  / Busy runners: runner-1") throw new Exception(got);
+                return true;
+            });
+            check("a row with a kept runner list says what the list had, with its time, and stays idle; only a dropped list is \"CI checks unknown\"", delegate
+            {
+                List<string> got = new List<string>(); Snapshot pcs = Sample7(true); pcs.Register = SampleGrouped(false).Register;
+                foreach (string how in new string[] { "short", "failed", "old" })
+                    foreach (Snapshot fleet in new Snapshot[] { Sample(), Sample7(true), pcs })
+                    {
+                        Snapshot x = ShortSample(fleet, how); Machine iris = Named(x.Machines, "Iris"), atlas = Named(x.Machines, "Atlas");
+                        string want = how == "old" ? "CI checks unknown" : "0 runners busy at 05:38", where = how + ", " + x.Machines.Count + (x.Register != null ? " grouped" : "") + ": ";
+                        if (iris.Level != "yellow" || iris.Reason != "no running job, " + want) got.Add(where + iris.Level + " " + iris.Reason);
+                        foreach (float sc in new float[] { 1f, 1.5f })
+                        {
+                            int w = Painter.CardWidth(1920, 1920, sc), h = Painter.CardHeight(1080, sc == 1f ? 992 : 948, sc); float k = sc * Painter.CardZoom; Rectangle btn; Painter.CardFit fit;
+                            using (Bitmap b = Painter.Card(x, false, true, k, w, h, -1, false, x.At, "", Painter.OpenToFit(x, false, k, w, h, -1, false, x.At, "", null), out btn, out fit)) { }
+                            int from = fit.Rows.FindIndex(r => r.Kind == "tstart" && r.M == iris); List<Row> tile = fit.Rows.GetRange(from, fit.Rows.FindIndex(from, r => r.Kind == "tend") - from);
+                            if (!tile.Exists(r => r.Kind == "text" && r.Left.Contains(want)) || fit.Parts.Exists(p => p.M == iris && p.Cut && p.Text.Contains(want))) got.Add(where + "not whole on the card at " + sc * 100 + "%");
+                            if (!string.Join(" ", Cards(x, sc, 1920, 1008).Said[x.Machines.IndexOf(iris)].ToArray()).Contains(want)) got.Add(where + "not in the details at " + sc * 100 + "%");
+                            if (how != "old" && fit.Rows.Exists(r => r.Left.IndexOf("CI checks unknown", StringComparison.OrdinalIgnoreCase) >= 0)) got.Add(where + "the card says unknown at " + sc * 100 + "%");
+                        }
+                        // Its list had 1 busy runner: with no job of its own the old list does not make it green.
+                        atlas.RunningJobs = 0; atlas.Headless = 0; Rules.Classify(atlas, x.At);
+                        if (atlas.Level != "yellow" || atlas.Reason != "no running job, " + (how == "old" ? want : "1 runner busy at 05:38")) got.Add(where + "Atlas " + atlas.Level + " " + atlas.Reason);
+                    }
+                if (got.Count > 0) throw new Exception(string.Join(" ; ", got.ToArray()));
+                return true;
             });
             check("a runner list that did not answer or is longer than 1 page, or a busy runner that went offline, leaves the checks unknown; a busy runner online still counts", delegate
             {
@@ -12264,16 +12344,19 @@ if (Test-Path -LiteralPath $p) {
         }
 
         // The sample just after a restart while GitHub's hourly calls are short: its runner list was read at 05:38 by the widget before.
-        static Snapshot ShortSample()
+        static Snapshot ShortSample() { return ShortSample(Sample(), "short"); }
+        // The same for any made-up fleet s. how: "short"; "old" = short, and the list is over 60 minutes old; "failed" = the calls are not
+        // short, but the read failed.
+        internal static Snapshot ShortSample(Snapshot s, string how)
         {
-            Snapshot s = Sample(); s.OlympusOk = true; string file = Path.Combine(Path.GetTempPath(), "mw-runners-sample-" + Guid.NewGuid().ToString("N") + ".json");
+            s.OlympusOk = true; string file = Path.Combine(Path.GetTempPath(), "mw-runners-sample-" + Guid.NewGuid().ToString("N") + ".json");
             const string list = "{\"total_count\":3,\"runners\":[{\"name\":\"atlas-1\",\"status\":\"online\",\"busy\":true},{\"name\":\"atlas-2\",\"status\":\"online\",\"busy\":false},{\"name\":\"iris-1\",\"status\":\"online\",\"busy\":false}]}";
             RunnerLists after = new RunnerLists(file); object[] rs;
             try
             {
                 string[] src = { "orgs/example-org" };
-                new RunnerLists(file).Read(src, null, s.At.AddMinutes(-22), delegate { return new ProcResult { Exit = 0, Out = list }; });
-                rs = after.Read(src, s.At.AddMinutes(20), s.At, delegate { return new ProcResult { Exit = 1 }; });
+                new RunnerLists(file).Read(src, null, s.At.AddMinutes(how == "old" ? -61 : -22), delegate { return new ProcResult { Exit = 0, Out = list }; });
+                rs = after.Read(src, how == "failed" ? (DateTimeOffset?)null : s.At.AddMinutes(20), s.At, delegate { return new ProcResult { Exit = 1 }; });
             }
             finally { if (File.Exists(file)) File.Delete(file); }
             s.CallsShortUntil = after.ShortUntil;

@@ -76,7 +76,7 @@ in its state colour (an offline tile's stale numbers are dimmed):
 - gh signed in or out, Docker containers and runners (from the ssh probe's `docker ps` when Olympus has no Docker
   line), GitHub runners online and busy. While `~/.local/state/gh-calls/reserve.json` says that fewer than 1,000 GitHub
   calls are left before the reset, and after a failed read, the last runner list stays up to 60 minutes, also after a restart, with its
-  time ("4/4 up · 1 busy at 21:40"); the card then says "GitHub's hourly calls are short until 22:10", and a failed gh sign-in check of that time is not believed
+  time ("4/4 up · 1 busy at 21:40"); the last line of the card then says "GitHub's hourly calls are short until 22:10", and a failed gh sign-in check of that time is not believed
 - compute pool: the job it runs (repo#issue or idle), its pace against the target and its seat
 - a stale or missing heartbeat as 1 small badge in the head
 
@@ -273,7 +273,7 @@ A path may start with `~` (the home folder) and, on Windows, hold `%NAME%` varia
 Without the key the widget says "no plan feed"; with a file that cannot be read or is not a version 1 feed, or for a machine
 the feed does not list, it says "no data". Everything else works as before. A feed older than 15 minutes keeps its last rows, says
 "plan data is N min old" and no longer makes a machine count as working; a running CI check or `claude -p` run still does.
-A runner list that was not read now, or only in part, or a runner that went offline during a check, shows as "CI checks unknown" and never as "no CI check". While the feed's machine does not answer, the
+A runner list that was not read, or only in part, or a runner that went offline during a check, shows as "CI checks unknown" and never as "no CI check"; a kept list shows what it had, with its time ("0 runners busy at 21:40"), and never makes a machine green. While the feed's machine does not answer, the
 last feed stays and grows old.
 
 ## Data sources
