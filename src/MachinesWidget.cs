@@ -198,6 +198,15 @@ namespace MachinesWidget
             string t = tail ?? "";
             return max <= t.Length ? Head(t, max) : Head(s, max - t.Length) + t;
         }
+        // s when it fits in max characters, else as many of its whole words as do, then "…". A word longer than half of that (a path) ends
+        // at one of its own parts.
+        public static string Words(string s, int max)
+        {
+            if (s == null || s.Length <= max) return s;
+            int end = Math.Max(0, max - 1), at = s.LastIndexOf(' ', end);
+            if (at * 2 < end) for (at = end; at > 0 && (char.IsLetterOrDigit(s[at]) || !char.IsLetterOrDigit(s[at - 1])); at--) { }
+            return s.Substring(0, Math.Max(0, at)).TrimEnd(' ', ',', ';', ':', '.', '·', '-', '–') + "…";
+        }
         // The first whole character (both halves of an emoji), "" for an empty string.
         public static string First(string s)
         {
@@ -2063,7 +2072,7 @@ namespace MachinesWidget
             double overMin = (now - j.Eta.Value).TotalMinutes;
             if (double.IsNaN(overMin) || double.IsInfinity(overMin) || overMin < LateJobMinutes) return null;
             string over = overMin >= 48 * 60 ? ((long)(overMin / 1440)).ToString(CultureInfo.InvariantCulture) + " d" : ((long)(overMin / 60)).ToString(CultureInfo.InvariantCulture) + " h";
-            return "Job \"" + Text.Cut(PlanFeed.Known(j.Title), 60, "…") + "\" is " + over + " past ETA";
+            return "Job \"" + Text.Words(PlanFeed.Known(j.Title), 60) + "\" is " + over + " past ETA";
         }
 
         public static void Classify(Machine m, DateTimeOffset now)
@@ -4149,8 +4158,10 @@ if (Test-Path -LiteralPath $p) {
         // line). Problems take 2; a score part's reason, the containers line and an offline tile's line set their own.
         public int Wrap;
         // Parts: the words of a line that is only ever cut between parts (Painter.FitParts); Keep: how many stay; Shorten: the
-        // part that ends in "…" instead (an offline tile's reason; -1: none).
-        public List<string> Parts; public int Keep, Shorten = -1;
+        // part that ends in "…" instead (a task, an offline tile's reason; -1: none); Tail: that part's end, which stays (" +1").
+        public List<string> Parts; public int Keep, Shorten = -1; public string Tail = "";
+        // What the row's sign stands for, 1 text each: the parts its tile leaves out (Painter.Sign), the jobs behind "+1" and "+3 more".
+        public List<string> More = new List<string>();
         // A head row's score; what Painter.Settle finds room for there: the heartbeat's words (2: in their chip, 1: without it) and
         // the reason. What it moves out stands whole in the line below: Own, the line's parts without it, and Moved, those it added.
         public string Score = ""; public int Beat, Fixed; public bool Why; public List<string> Own, Moved;
@@ -4194,7 +4205,7 @@ if (Test-Path -LiteralPath $p) {
         public static float[] FontPx() { return new float[] { TitlePx, NamePx, TextPx }; }
 
         // 1 part of a machine's drawn head or line: its place, its whole text, the row it stands in and whether it was cut
-        // short or left out (Rect empty) there. The tests read them, and the tooltips.
+        // short or left out (Rect empty) there; Kind "sign": a drawn "…" or "+3 more", "more": what it stands for. The tests read them, and the tooltips.
         internal sealed class Part { public Machine M; public string Kind = "", Text = ""; public RectangleF Rect, Row; public bool Cut; }
 
         // The tooltip at p: the whole texts of what its row cuts or leaves out, 1 per line; "" = none.
@@ -4678,22 +4689,27 @@ if (Test-Path -LiteralPath $p) {
         }
 
         // A line of whole parts: as many as fits says, from the first on; keep stay (then the first goes before a reading is cut).
-        // "…" stands where a part is missing.
-        // shorten: the parts to keep stay and this one ends in "…", as late as fits says.
-        internal static string FitParts(List<string> parts, int keep, Func<string, bool> fits, int shorten = -1)
+        // shorten: the parts to keep stay and this one ends in "…" at a word end, as late as fits says; its tail (" +1") stays.
+        // more: how many parts its tile leaves out besides. No part goes without a sign: the line ends in "+3 more", which counts the parts
+        // the line dropped too, or in "…" where that has no room; "…" in front stands for the first parts, and for all where the end has no room.
+        internal static string FitParts(List<string> parts, int keep, Func<string, bool> fits, int shorten = -1, string tail = "", int more = 0)
         {
-            Func<int, int, string> join = (from, n) => string.Join(" · ", parts.GetRange(from, n - from).ToArray());
-            for (int n = parts.Count; n >= keep && n > 0; n--) { string t = join(0, n) + (n < parts.Count ? " …" : ""); if (fits(t)) return t; }
+            Func<List<string>, int, int, string> line = (l, from, n) =>
+            {
+                string t = (from > 0 ? "… " : "") + string.Join(" · ", l.GetRange(from, n - from).ToArray()), all = t + " · +" + (more + from + parts.Count - n).ToString(CultureInfo.InvariantCulture) + " more";
+                string dots = (n < parts.Count || more > 0) && !t.EndsWith("…", StringComparison.Ordinal) ? t + " …" : t;
+                return more > 0 && fits(all) ? all : fits(dots) ? dots : from > 0 && fits(t) ? t : null;
+            };
+            string s; keep = Math.Min(keep, parts.Count);
+            for (int n = parts.Count; n >= keep && n > 0; n--) if ((s = line(parts, 0, n)) != null) return s;
             if (shorten >= 0 && shorten < keep)
             {
-                List<string> l = parts.GetRange(0, keep); int lo = 1, hi = parts[shorten].Length - 1;
-                Func<int, string> cut = n => { l[shorten] = Text.Cut(parts[shorten], n, "…"); return string.Join(" · ", l.ToArray()) + (keep < parts.Count ? " …" : ""); };
-                while (lo < hi) { int mid = (lo + hi + 1) / 2; if (fits(cut(mid))) lo = mid; else hi = mid - 1; }
-                return cut(lo);
+                List<string> l = parts.GetRange(0, keep); string head = l[shorten].Substring(0, l[shorten].Length - tail.Length);
+                do { head = Text.Words(head, head.Length - 1); l[shorten] = head + tail; s = line(l, 0, keep); } while (s == null && head != "…");
+                return s ?? string.Join(" · ", l.ToArray());
             }
-            string rest = keep > 1 && keep <= parts.Count ? join(1, keep) : join(0, Math.Min(1, parts.Count));
-            string end = keep > 1 && keep < parts.Count ? " …" : "";
-            return parts.Count > 1 && fits("… " + rest + end) ? "… " + rest + end : parts.Count > 1 && fits("… " + rest) ? "… " + rest : rest;
+            for (int from = 1; from < keep; from++) if ((s = line(parts, from, keep)) != null) return s;
+            return keep > 1 ? "… " + parts[keep - 1] : parts.Count > 0 ? parts[0] : "";
         }
         static Row PartsRow(List<string> parts, int keep, int wrap)
         {
@@ -4829,15 +4845,10 @@ if (Test-Path -LiteralPath $p) {
             if (!bare) { rows.Add(sum); return; }
             if (m.Level != "green" || m.Runs.Length > 0) return;   // idle, or what it does stands beside its state
             // The others' limit and what they work on stay, so that working has its reason beside it: the pace goes 1st, then the end of the task.
-            List<string> say = new List<string>(); string pace = null; int task = 0, more = m.JobsNow.Count - 1;
-            foreach (string[] c in sum.Cells)
-            {
-                if (c[0] == "Pace") { pace = c[0] + " " + c[1]; continue; }
-                bool some = c[0] == "Task" && more > 0; string t = c[0] + " " + c[1]; task = say.Count;
-                say.Add(some ? t.Substring(0, t.LastIndexOf(" +", StringComparison.Ordinal)) : t); if (some) say.Add("+" + more.ToString(CultureInfo.InvariantCulture) + " more");
-            }
+            List<string> say = new List<string>(); string pace = null;
+            foreach (string[] c in sum.Cells) if (c[0] == "Pace") pace = c[0] + " " + c[1]; else say.Add(c[0] + " " + c[1]);
             int keep = say.Count; if (pace != null) say.Add(pace);
-            Row line = PartsRow(say, keep, 0); line.Shorten = task; line.Numbers = true; rows.Add(line);
+            Row line = PartsRow(say, keep, 0); line.Shorten = keep - 1; line.Tail = sum.Tail; line.More = sum.More; line.Numbers = true; rows.Add(line);
         }
 
         // Why an idle machine is not working, on its own line: the line above may be cut and leaves "seen" out beside a badge.
@@ -4942,12 +4953,14 @@ if (Test-Path -LiteralPath $p) {
             for (int i = 0; i < jobs.Count && i < cap; i++)
             {
                 FeedJob x = jobs[i];
-                Row jr = new Row("sess", PlanFeed.Known(x.Title) + (!string.IsNullOrEmpty(x.Repo) ? " · " + x.Repo : ""), (x.State == "running" ? "" : "late · ") + "ETA " + FeedJob.Clock(x.Eta));
+                Row jr = new Row("sess", JobName(x), (x.State == "running" ? "" : "late · ") + "ETA " + FeedJob.Clock(x.Eta));
+                jr.Parts = new List<string> { PlanFeed.Known(x.Title) }; if (!string.IsNullOrEmpty(x.Repo)) jr.Parts.Add(x.Repo); jr.Keep = 1; jr.Shorten = 0;   // the title stays, then its first words
                 jr.Level = x.State == "running" ? "green" : "yellow"; rows.Add(jr);
                 Row st = new Row("step", x.Who, x.Checks); st.Muted = true; st.Done = x.Passed ?? 0; st.Total = x.Total ?? 0; rows.Add(st);
             }
-            if (jobs.Count > cap) { Row more = new Row("sess", "+" + (jobs.Count - cap).ToString(CultureInfo.InvariantCulture) + " more", ""); more.Muted = true; rows.Add(more); }
+            if (jobs.Count > cap) { Row more = new Row("sess", "+" + (jobs.Count - cap).ToString(CultureInfo.InvariantCulture) + " more", ""); more.Muted = true; more.More = jobs.GetRange(cap, jobs.Count - cap).ConvertAll(x => JobName(x)); rows.Add(more); }
         }
+        static string JobName(FeedJob x) { return PlanFeed.Known(x.Title) + (!string.IsNullOrEmpty(x.Repo) ? " · " + x.Repo : ""); }
 
         // The extended view's lines a rich tile adds: open work-hours runs, the containers by status, the 15-day uptime
         // bars and the sign-in line.
@@ -5090,8 +5103,9 @@ if (Test-Path -LiteralPath $p) {
             List<FeedJob> jobs = m.JobsNow;
             if (jobs.Count > 0)
             {
-                FeedJob x = jobs[0];
-                r.Cells.Add(new string[] { "Task", Text.Cut(PlanFeed.Known(x.Title), 60, "…") + (jobs.Count > 1 ? " +" + (jobs.Count - 1).ToString(CultureInfo.InvariantCulture) : ""), x.State == "running" ? "green" : "yellow" });
+                FeedJob x = jobs[0]; if (jobs.Count > 1) r.Tail = " +" + (jobs.Count - 1).ToString(CultureInfo.InvariantCulture);
+                r.More = jobs.GetRange(1, jobs.Count - 1).ConvertAll(j => JobName(j));
+                r.Cells.Add(new string[] { "Task", Text.Words(PlanFeed.Known(x.Title), 60) + r.Tail, x.State == "running" ? "green" : "yellow" });
             }
             else if (m.PoolJobs.Count > 0) r.Cells.Add(new string[] { "Pool", PoolText(m), "green" });
             else r.Cells.Add(new string[] { "Jobs", m.RunningJobs.HasValue ? "none" : m.NoPlan, "muted" });
@@ -5326,7 +5340,7 @@ if (Test-Path -LiteralPath $p) {
             for (int k = 1; k <= all + 1; k++) steps.Add(new int[] { 1, 1, 99, 99, k });   // all + 1: without that line of text too, and a reason on 1 line
             foreach (int c in new int[] { 8, 6, 4, 3, 2, 1, 0 }) steps.Add(new int[] { 1, 1, c, focus >= 0 ? 99 : c, all + 1 });
             if (focus >= 0) foreach (int c in new int[] { 8, 6, 4, 3, 2, 1, 0 }) steps.Add(new int[] { 1, 1, 0, c, all + 1 });
-            CardFit fit = null;
+            CardFit fit = null; List<List<string[]>> parts = AllParts(s);
             int baseCols = Columns(width, scale);
             int[] colTries = s.Register != null && baseCols == 2 && width / scale >= 1000 ? new int[] { 2, 3 } : new int[] { baseCols };
             foreach (int tryCols in colTries)
@@ -5341,7 +5355,7 @@ if (Test-Path -LiteralPath $p) {
                     fit.Rows = CardRows(s, fit.Caps, fit.Lean, fit.Bare, open, pinned, focus, checking, now, notice);
                     if (st[4] > all) { fit.Rows.RemoveAll(r => r.Numbers); foreach (Row r in fit.Rows) if (r.Own != null) r.Wrap = 1; }
                     List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
-                    Split(fit.Rows, top, tiles, bottom);
+                    Split(fit.Rows, top, tiles, bottom); Sign(tiles, parts);
                     Grid g = Metrics(width, scale, fit.Tight, gap, tryCols);
                     fit.Columns = g.Cols;
                     fit.Height = (int)Math.Ceiling(Layout(top, tiles, bottom, width, scale, fit.Tight, g, s.Register));
@@ -5367,7 +5381,7 @@ if (Test-Path -LiteralPath $p) {
                         int[] caps = (int[])fit.Caps.Clone(); caps[i]++;
                         List<Row> rows = CardRows(s, caps, fit.Lean, fit.Bare, open, pinned, focus, checking, now, notice);
                         List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
-                        Split(rows, top, tiles, bottom);
+                        Split(rows, top, tiles, bottom); Sign(tiles, parts);
                         int h = (int)Math.Ceiling(Layout(top, tiles, bottom, width, scale, fit.Tight, Metrics(width, scale, fit.Tight, gap, fit.Columns), s.Register));
                         if (h > maxHeight) continue;
                         fit.Caps = caps; fit.Rows = rows; fit.Height = h; fit.Cut--; grew = true;
@@ -5389,7 +5403,7 @@ if (Test-Path -LiteralPath $p) {
                     bool[] rich = (bool[])fit.Rich.Clone(); rich[i] = true;
                     List<Row> rows = CardRows(s, fit.Caps, fit.Lean, fit.Bare, open, rich, pinned, focus, checking, now, notice);
                     List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
-                    Split(rows, top, tiles, bottom);
+                    Split(rows, top, tiles, bottom); Sign(tiles, parts);
                     int h = (int)Math.Ceiling(Layout(top, tiles, bottom, width, scale, fit.Tight, Metrics(width, scale, fit.Tight, gap, fit.Columns), s.Register));
                     if (h > maxHeight) continue;
                     fit.Rich = rich; fit.Rows = rows; fit.Height = h;
@@ -5443,6 +5457,62 @@ if (Test-Path -LiteralPath $p) {
         static int Lines(int n, int per) { return Math.Max(1, (n + per - 1) / per); }
         const float GaugeSlot = 96, LimitsTwo = 300;
 
+        // Each machine's parts: what its tile says when it is open with every line.
+        static List<List<string[]>> AllParts(Snapshot s)
+        {
+            List<Row> top = new List<Row>(), bottom = new List<Row>(); List<Tile> tiles = new List<Tile>();
+            Split(CardRows(s, s.Machines.ConvertAll(m => 99).ToArray(), false, null, null, s.Machines.ConvertAll(m => true).ToArray(), false, -1, false, s.At, ""), top, tiles, bottom);
+            return tiles.ConvertAll(t => { t.Rows.Add(Summary(t.M)); return Says(t.M, t.Rows); });
+        }
+
+        // The sign of what each tile leaves out hangs on the line under its name (FitParts), 1 for all of it, and names each part.
+        static void Sign(List<Tile> tiles, List<List<string[]>> all)
+        {
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                Row head = tiles[i].Rows.Find(r => r.Kind == "head"), line = tiles[i].Rows.Find(r => r.Parts != null); if (head == null || line == null) continue;
+                List<string[]> said = Says(tiles[i].M, tiles[i].Rows);
+                line.More = all[i].FindAll(p => !said.Exists(q => q[0] == p[0]) && !head.Right.Contains(p[1])).ConvertAll(p => p[1]);
+            }
+        }
+
+        // What a tile's rows say below its head, each part { what it is, its words }: the same part has the same name in every row that can
+        // show it. A value nobody read is a part too ("CI: unknown").
+        static List<string[]> Says(Machine m, List<Row> rows)
+        {
+            List<string[]> l = new List<string[]>(); List<FeedJob> jobs = m.JobsNow; string sect = "";
+            Action<string, string> add = (what, words) => { if (!l.Exists(p => p[0] == what)) l.Add(new string[] { what, words }); };
+            Action<string, string> value = (label, words) =>
+            {
+                string what = label.Split(' ')[0].ToLowerInvariant(); int disks = m.Disks.Count;
+                if (what == "task" || what == "jobs") { for (int i = 0; i < jobs.Count; i++) add("job " + i, JobName(jobs[i])); if (jobs.Count == 0) add("jobs", "Running jobs: " + m.JobsText); }   // its "+1" names the others
+                else if (disks > 1 && (what == "disk" || what == "disks" || what == "fullest"))   // each disk is a part: "Disk 2" is 1 of them, "fullest disk 80%" the one it shows, "Disks" and "disk" all
+                {
+                    double? most = MachineFilter.Disk(m); int no, at = what == "fullest" ? m.Disks.FindIndex(d => d != null && d.Length > 1 && d[0] / d[1] * 100 == most) : label.Length > 5 && int.TryParse(label.Substring(5), out no) ? no - 1 : -1;
+                    for (int i = 0; i < disks; i++) if (at < 0 || at == i) add("disk " + i, words);
+                }
+                else add(Array.IndexOf(new string[] { "cpu", "ram", "disk", "battery", "5-hour", "pace", "pool", "docker", "ci" }, what) >= 0 ? what : words, words);
+            };
+            foreach (Row r in rows)
+            {
+                foreach (string[] c in r.Cells) value(c[0], c[0] + (r.Kind == "kv" ? ": " : " ") + c[1] + (r.Kind == "bars" ? c[3] : ""));
+                if (r.Kind == "sect") sect = r.Left;
+                if (r.Kind == "warn") add(r.Left, r.Left);
+                else if (r.Kind == "text" && r.Parts != null) foreach (string t in r.Parts)
+                {
+                    string u = t == NoReading ? (m.IsAndroid ? "battery" : "CPU") + ", RAM and disk: " + NoReading : t; int none = u.IndexOf(": " + NoReading, StringComparison.Ordinal);
+                    if (m.Problems.Contains(t)) add(t, t); else if (none < 0) value(t, t);
+                    else foreach (string n in u.Substring(0, none).Split(new string[] { ", ", " and " }, StringSplitOptions.None)) value(n, n + ": " + NoReading);   // "CPU, RAM and disk: no reading" is 3 parts
+                }
+                else if (r.Kind == "text" && r.Own == null) add(r.Left.StartsWith("Containers:", StringComparison.Ordinal) ? "containers" : r.Left.StartsWith("Claude limits:", StringComparison.Ordinal) ? "5-hour" : r.Left, r.Left);
+                else if (r.Kind == "sess" && sect == "Work-hours runs") add(r.Left, r.Left + " · " + r.Right);
+                else if (r.Kind == "sect" && sect == "Running jobs") { value("Jobs", ""); if (m.Headless > 0) add("runs", N(m.Headless.Value, "claude -p run", "claude -p runs")); }
+                else if (r.Kind == "sect" && sect == "Containers") add("containers", "Containers: " + string.Join(", ", m.Work.Containers.ConvertAll(c => c == null || c.Length == 0 ? "" : c[0]).ToArray()));
+                else if (r.Kind == "sect" && sect.StartsWith("Uptime", StringComparison.Ordinal)) add("bars", sect + ": " + r.Right);
+            }
+            return l;
+        }
+
         // The space above a tile row that starts a group (the meters, the Docker and CI panels, the limits, the sessions):
         // 8 DIP, twice the gap inside a group, so the groups read apart; none on a tight card.
         static float Lead(Row r, float scale, bool tight)
@@ -5492,6 +5562,7 @@ if (Test-Path -LiteralPath $p) {
         internal static string WrapText(Graphics g, string text, Font f, float w)
         {
             text = (text ?? "").Replace(NoReading, NoReading.Replace(' ', '\u00A0'));   // stays in 1 piece
+            int sp = text.LastIndexOf(' '); if (sp > 0 && (text.EndsWith(" …", StringComparison.Ordinal) || text.EndsWith(" more", StringComparison.Ordinal))) text = text.Substring(0, sp) + '\u00A0' + text.Substring(sp + 1);   // and so does the sign
             if (text.IndexOf('-') < 0 || w <= 0) return text;
             StringBuilder sb = new StringBuilder(); string line = "";
             using (StringFormat nf = new StringFormat(StringFormatFlags.NoWrap))
@@ -5571,10 +5642,13 @@ if (Test-Path -LiteralPath $p) {
                 head.Beat = h.BeatW == 0 ? 0 : h.BeatW + 14 * scale + gap <= room ? 2 : h.BeatW + gap <= room ? 1 : 0;
                 if (head.Beat > 0) room -= h.BeatW + (head.Beat == 2 ? 14 * scale : 0) + gap; else if (h.BeatW > 0) out1.Add(h.Beat);
                 head.Why = h.WhyW > 0 && h.WhyW + gap <= room; if (h.WhyW > 0 && !head.Why) out1.Add(h.Why);
-                if (sub == null) return;   // offline: its line says when it was last seen
+                if (sub == null)   // offline: its line says when it was last seen, and its sign names what found no room
+                {
+                    Row line = at + 1 < rows.Count ? rows[at + 1] : head; line.More.RemoveAll(t => t == h.Beat || t == h.Why); line.More.AddRange(out1); return;
+                }
                 sub.Moved = new List<string>();
                 List<string> own = sub.Own.GetRange(0, Math.Min(sub.Fixed, sub.Own.Count)), tail = sub.Own.GetRange(own.Count, sub.Own.Count - own.Count), rest = new List<string>();
-                Func<int, string, bool> fits = (from, more) => g.MeasureString((from > 0 ? "… " : "") + string.Join(" · ", own.GetRange(from, own.Count - from).ToArray()) + " · " + more, f).Width <= span - 2 * scale;
+                Func<int, string, bool> fits = (from, more) => g.MeasureString((from > 0 ? "… " : "") + string.Join(" · ", own.GetRange(from, own.Count - from).ToArray()) + " · " + more + (from == 0 && tail.Count + sub.More.Count > 0 ? " …" : ""), f).Width <= span - 2 * scale;
                 // The system's name gives way only where everything has room then.
                 bool all = out1.Count > 0 && own.Count > 1 && own[0] == head.M.Os && fits(1, string.Join(" · ", out1.ToArray()));
                 foreach (string t in out1) if (all || rest.Count == 0 && fits(0, t)) { own.Add(t); sub.Moved.Add(t); } else rest.Add(t);
@@ -5590,7 +5664,8 @@ if (Test-Path -LiteralPath $p) {
         internal static int WrapLines(Row r, float span, float scale)
         {
             if (r.Wrap < 2 || r.Left.Length == 0 || (r.Kind != "text" && r.Kind != "sess" && r.Kind != "warn")) return 1;
-            string key = r.Kind + "|" + r.Wrap + "|" + r.Icon.Length + "|" + r.Right + "|" + span.ToString("0.0", CultureInfo.InvariantCulture) + "|" + scale.ToString("0.000", CultureInfo.InvariantCulture) + "|" + r.Left;
+            string text = r.Left + (r.More.Count > 0 ? " …" : "");   // with its sign; "+3 more" never takes a line of its own
+            string key = r.Kind + "|" + r.Wrap + "|" + r.Icon.Length + "|" + r.Right + "|" + span.ToString("0.0", CultureInfo.InvariantCulture) + "|" + scale.ToString("0.000", CultureInfo.InvariantCulture) + "|" + text;
             int n;
             lock (wrapCache) if (wrapCache.TryGetValue(key, out n)) return n;
             using (Bitmap probe = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(probe))
@@ -5602,7 +5677,7 @@ if (Test-Path -LiteralPath $p) {
                 if (w < 24 * scale) n = 1;
                 else
                 {
-                    float h = g.MeasureString(WrapText(g, r.Left, f, w), f, new SizeF(w, 100000f), wf).Height, lh = f.GetHeight(g);
+                    float h = g.MeasureString(WrapText(g, text, f, w), f, new SizeF(w, 100000f), wf).Height, lh = f.GetHeight(g);
                     n = Math.Max(1, Math.Min(r.Wrap, (int)Math.Ceiling(h / lh - 0.25f)));
                 }
             }
@@ -5927,6 +6002,29 @@ if (Test-Path -LiteralPath $p) {
             return b;
         }
 
+        // Notes what a drawn line holds: each sign where it stands, the facts the head had no room for, the line itself when it is a fact or a
+        // task (kind), its whole text when it is cut (else null) and what its sign stands for. text: before WrapText set its line breaks.
+        static void NoteLine(Ctx k, Row r, string kind, string text, string drawn, string whole, Font f, RectangleF box, StringFormat how)
+        {
+            float end = box.Right;
+            Action<string, int, int> spot = (what, at, length) =>
+            {
+                using (StringFormat sf = new StringFormat(how))
+                {
+                    sf.SetMeasurableCharacterRanges(new CharacterRange[] { new CharacterRange(at, length) });
+                    Region[] g = k.g.MeasureCharacterRanges(drawn, f, box, sf); RectangleF b = g[0].GetBounds(k.g); g[0].Dispose();
+                    k.Note(k.m, what, text.Substring(at, length), b, false); if (b.Width > 0) end = Math.Min(end, b.X);
+                }
+            };
+            foreach (Match t in Regex.Matches(text, "…|\\+\\d+ more$" + (r.Tail.Length > 0 ? "|" + Regex.Escape(r.Tail.Trim()) + "(?= |$)" : ""))) spot("sign", t.Index, t.Length);
+            string moved = r.Moved == null ? "" : string.Join(" · ", r.Moved.ToArray()); int from = moved.Length > 0 ? text.IndexOf(moved, StringComparison.Ordinal) : -1;
+            if (from >= 0) spot("fact", from, moved.Length);
+            RectangleF words = new RectangleF(box.X, box.Y, Math.Max(0, end - box.X), box.Height), none = new RectangleF(box.X, box.Y, 0, box.Height);
+            if (kind.Length > 0) k.Note(k.m, kind, text, words, false);
+            if (whole != null) k.Note(k.m, "line", whole, kind.Length > 0 ? none : words, true);
+            if (r.More.Count > 0) k.Note(k.m, "more", string.Join("\n", r.More.ToArray()), none, true);
+        }
+
         // The track of a value that was not read: only an outline, so it never looks like 0%.
         internal static void NoTrack(Graphics g, RectangleF r, bool dark, float scale)
         {
@@ -6152,8 +6250,11 @@ if (Test-Path -LiteralPath $p) {
                         float lx = pr.X + (ic.Length > 0 ? 6 + KvIcon + 6 : 8) * scale;
                         float lw = g.MeasureString(c0[0], usf).Width;
                         g.DrawString(c0[0], usf, mb, new RectangleF(lx, pr.Y, lw + 2, pr.Height), one);
-                        using (SolidBrush vb = new SolidBrush(lv == "muted" ? text : Palette.Ink(lv, dark)))
-                            g.DrawString(c0[1], chf, vb, new RectangleF(lx + lw, pr.Y, Math.Max(1, pr.Right - lx - lw - 4 * scale), pr.Height), one);
+                        // A value that is too long ends at a word; a task keeps its "+1", and its tooltip has the whole title.
+                        RectangleF box = new RectangleF(lx + lw, pr.Y, Math.Max(1, pr.Right - lx - lw - 4 * scale), pr.Height); bool task = c0[0] == "Task";
+                        string whole = task ? PlanFeed.Known(r.M.JobsNow[0].Title) + r.Tail : c0[1], said = FitParts(new List<string> { c0[1] }, 1, t => g.MeasureString(t, chf).Width <= box.Width, 0, task ? r.Tail : "");
+                        using (SolidBrush vb = new SolidBrush(lv == "muted" ? text : Palette.Ink(lv, dark))) g.DrawString(said, chf, vb, box, one);
+                        if (task || said != whole) NoteLine(k, task ? r : new Row("kv", "", ""), task ? "task" : "", said, said, said == whole ? null : c0[0] + " " + whole, chf, box, one);
                         x += ws[i] + gapx;
                     }
                     break;
@@ -6273,28 +6374,24 @@ if (Test-Path -LiteralPath $p) {
                     else if (r.Kind == "sess" && r.Level.Length > 0) Dot(g, r.Level, x - 8 * scale, y + rh / 2f, 6 * scale, scale);
                     // A text row with an icon (busy runners, Claude limits not read): the icon in the sub-text colour first.
                     if (r.Icon.Length > 0) { Icon(g, r.Icon, muted, new RectangleF(x - 2 * scale, y, 16 * scale, rh), 14 * scale); x += 20 * scale; }
-                    string left = r.Kind == "step" && r.Right.Length > 0 ? "→ " + r.Left : r.Left;
+                    string left = r.Kind == "step" && r.Right.Length > 0 ? "→ " + r.Left : r.Left, whole = null;
                     if (r.Parts != null)
                     {
-                        // Whole parts only: what does not fit goes from the line's end, or from an offline tile's reason.
-                        float room = right - rw - x, span = right - cx;
-                        Func<string, bool> fits = t => r.Wrap > 1 ? WrapLines(new Row("text", t, "") { Wrap = 99 }, span, scale) <= r.Wrap : g.MeasureString(t, font).Width <= room;
+                        // Whole parts only: what does not fit goes from the line's end, or from the end of a task or an offline tile's reason.
+                        float room = right - rw - x, span = right - cx; int lines = WrapLines(r, span, scale);
+                        Func<string, bool> fits = t => r.Wrap > 1 ? WrapLines(new Row("text", t, "") { Wrap = 99 }, span, scale) <= lines : g.MeasureString(t, font).Width <= room;
                         string all = string.Join(" · ", r.Parts.ToArray());
-                        left = FitParts(r.Parts, r.Keep, fits, r.Shorten);
+                        left = FitParts(r.Parts, r.Keep, fits, r.Shorten, r.Tail, r.Tail.Length > 0 ? 0 : r.More.Count);
                         if (!fits(left)) k.cuts.Add(left);
-                        // The facts the head had no room for, and where they stand.
-                        string moved = r.Moved == null ? "" : string.Join(" · ", r.Moved.ToArray()); int from = moved.Length > 0 ? left.IndexOf(moved, StringComparison.Ordinal) : -1;
-                        float mx = from > 0 ? g.MeasureString(left.Substring(0, from), font).Width : 0;
-                        if (from >= 0) k.Note(k.m, "fact", moved, new RectangleF(x + mx, y, Math.Min(room - mx, g.MeasureString(moved, font).Width), full), false);
-                        if (r.Numbers) k.Note(k.m, "fact", left, new RectangleF(x, y, room, full), false);
-                        if (left != all || !fits(left)) k.Note(k.m, "line", all, new RectangleF(x, y, r.Numbers ? 0 : from >= 0 ? mx : room, full), true);
+                        if (!left.StartsWith(all, StringComparison.Ordinal) || !fits(left)) whole = all;
                     }
-                    if (wrapped)
+                    using (StringFormat wf = wrapped ? WrapFormat() : new StringFormat(one))
                     {
-                        float top = (rh - LineStep(scale)) / 2;
-                        using (StringFormat wf = WrapFormat()) g.DrawString(WrapText(g, left, font, right - rw - x), font, r.Muted ? mb : tb, new RectangleF(x, y + top, right - rw - x, full - top), wf);
+                        float top = wrapped ? (rh - LineStep(scale)) / 2 : 0;
+                        RectangleF box = new RectangleF(x, y + top, right - rw - x - (bar > 0 ? bar + 8 * scale : 0), (wrapped ? full : rh) - top); string drawn = wrapped ? WrapText(g, left, font, box.Width) : left;
+                        g.DrawString(drawn, font, r.Muted ? mb : tb, box, wf);
+                        if (r.Parts != null || r.More.Count > 0) NoteLine(k, r, r.Numbers ? "fact" : r.Kind == "sess" && r.Parts != null ? "task" : "", left, drawn, whole, font, box, wf);
                     }
-                    else g.DrawString(left, font, r.Muted ? mb : tb, new RectangleF(x, y, right - rw - bar - x - (bar > 0 ? 8 * scale : 0), rh), one);
                     if (rw > 0 && r.RightLevel.Length > 0)
                         using (SolidBrush lb = new SolidBrush(Palette.Ink(r.RightLevel, dark))) g.DrawString(r.Right, sf, lb, new RectangleF(right - rw, y, rw, rh), far);
                     else if (rw > 0) g.DrawString(r.Right, sf, mb, new RectangleF(right - rw, y, rw, rh), far);
@@ -9704,7 +9801,7 @@ if (Test-Path -LiteralPath $p) {
             }
             SevenTests(sb);
             RowTests(sb);
-            FactTests(sb);
+            FactTests(sb); SignTests(sb, 0);
             // The footer's clock time depends on this PC's time zone.
             File.WriteAllText(outPath, Regex.Replace(sb.ToString(), "\\b\\d\\d:\\d\\d\\b", "hh:mm"), new UTF8Encoding(false));
             return 0;
@@ -9980,7 +10077,7 @@ if (Test-Path -LiteralPath $p) {
             DayView wv = Cards(wide, 1f, 3000, 2400);
             foreach (Machine m in wide.Machines)
             {
-                Func<List<Painter.Part>, string> said = parts => string.Join(" | ", parts.FindAll(p => p.M == m && p.Kind != "name" && p.Kind != "line").ConvertAll(p => p.Text).ToArray());
+                Func<List<Painter.Part>, string> said = parts => string.Join(" | ", parts.FindAll(p => p.M == m && p.Kind != "name" && p.Kind != "line" && p.Kind != "sign" && p.Kind != "more" && p.Kind != "task").ConvertAll(p => p.Text).ToArray());
                 sb.Append(m.Name + ", card: " + said(wf.Parts) + "; extended view: " + said(wv.Parts) + "\n");
             }
             sb.Append("header: " + string.Join(", ", Painter.Totals(wide).ConvertAll(c => c[1]).ToArray()) + "\n");
@@ -10085,6 +10182,72 @@ if (Test-Path -LiteralPath $p) {
             }
             List<string> parts = new List<string> { "Windows 11 Pro", "CPU 23%", "RAM 50%", "Disk 93%", "okeanos@ seat" };
             foreach (int n in new int[] { 70, 50, 40, 31, 28 }) sb.Append("line in " + n + " characters: " + Painter.FitParts(parts, 4, t => t.Length <= n) + "\n");
+            foreach (int n in new int[] { 60, 50, 43, 33, 31 }) sb.Append("line in " + n + " characters, 2 parts not shown: " + Painter.FitParts(parts.GetRange(0, 4), 4, t => t.Length <= n, -1, "", 2) + "\n");
+        }
+
+        // Issue 333: no part of a machine leaves its tile on the card without a sign that names it, and no task ends inside a word: every
+        // sample fleet on 6 card sizes, its tiles closed, opened as the room allows, with 1 in focus, or all open. A size takes 1 of these 4,
+        // the next fleet the next 1; turn 0 to 3 together are all of them (40 s).
+        static void SignTests(StringBuilder sb, int turn)
+        {
+            sb.Append("## every part that is left out has a sign\n"); string[] ways = { "closed", "as the room allows", "1 in focus", "open" };
+            foreach (KeyValuePair<string, Snapshot> set in new Dictionary<string, Snapshot> { { "4 machines", Sample() }, { "busy", HeavySample() }, { "2 of 7 not read", Sample7(false) }, { "lost network", Lost7() }, { "grouped", SampleGrouped(true) },
+                { "7 machines", Sample7(true) }, { "long names", SampleRows(true, false, true, 0) }, { "full tiles", SampleRows(false, true, true, 4) }, { "working rule", SampleRule() }, { "long tasks", LongTasks() }, { "first run", Widget.Placeholder(true) } })
+            {
+                Snapshot s = set.Value; List<string> lost = new List<string>(), cut = new List<string>(); int tiles = 0, signs = 0, tasks = 0; Action<List<string>, string> add = (l, t) => { if (!l.Contains(t)) l.Add(t); };
+                // { screen in pixels, its height without the taskbar (0: the card itself is this large), text scale }
+                int nth = turn++; foreach (int[] z in new int[][] { new int[] { 1920, 1200, 1090, 125 }, new int[] { 1920, 1080, 948, 150 }, new int[] { 1920, 1080, 984, 200 }, new int[] { 2560, 1440, 1352, 100 }, new int[] { 1000, 1440, 1352, 100 }, new int[] { 1920, 640, 0, 125 } })
+                    {
+                        string way = ways[nth++ % 4];
+                        float sc = z[3] / 100f, zoom = z[2] == 0 ? sc : sc * Painter.CardZoom; int w = z[2] == 0 ? z[0] : Painter.CardWidth(z[0], z[0], sc), h = z[2] == 0 ? z[1] : Painter.CardHeight(z[1], z[2], sc), focus = way == "1 in focus" ? 5 % s.Machines.Count : -1; Rectangle btn; Painter.CardFit fit;
+                        bool[] open = way == "closed" ? new bool[s.Machines.Count] : way == "open" ? Only(s, "*") : Painter.OpenToFit(s, false, zoom, w, h, focus, false, s.At, "", null);
+                        using (Bitmap b = Painter.Card(s, false, true, zoom, w, h, focus, false, s.At, "", open, out btn, out fit)) { }
+                        for (int i = 0; i < s.Machines.Count; i++)
+                        {
+                            Machine m = s.Machines[i]; List<Painter.Part> mine = fit.Parts.FindAll(p => p.M == m); int from = fit.Rows.FindIndex(r => r.Kind == "tstart" && r.M == m); List<Row> tile = fit.Rows.GetRange(from, fit.Rows.FindIndex(from, r => r.Kind == "tend") - from); tiles++;
+                            // What its rows show, and what their signs name.
+                            string said = string.Join("\n", tile.ConvertAll(r => r.Left + " " + r.Right + " " + string.Join(" ", r.Cells.ConvertAll(c => c[0] + " " + c[1]).ToArray())).ToArray()) + "\n" + string.Join("\n", mine.ConvertAll(p => p.Text).ToArray());
+                            foreach (string[] k in Known(m)) if (!Regex.IsMatch(said, k[1])) add(lost, m.Code + " " + k[0]);
+                            foreach (Painter.Part p in mine)
+                            {
+                                if (p.Kind != "more" && p.Kind != "line") continue;
+                                Painter.Part sign = mine.Find(q => q.Kind == "sign" && q.Row == p.Row && q.Rect.Width > 1 && ((RectangleF)fit.TileRects[i]).Contains(q.Rect)); Match n = Regex.Match(sign == null ? "" : sign.Text, "\\+(\\d+)");
+                                if (sign == null) add(lost, m.Code + " has no sign at \"" + p.Text.Replace("\n", " | ") + "\""); else signs++;
+                                // "+3 more" names 3 parts; a line that is cut too counts those it dropped.
+                                if (p.Kind == "more" && n.Success) { int parts = p.Text.Split('\n').Length, say = int.Parse(n.Groups[1].Value); if (say < parts || say > parts && !mine.Exists(q => q.Kind == "line" && q.Row == p.Row)) add(lost, m.Code + " says +" + say + " for " + parts); }
+                            }
+                            // Every task that is drawn: a closed tile's number, its line of text, an open tile's list.
+                            List<string> drawn = mine.FindAll(p => p.Kind == "task").ConvertAll(p => p.Text);
+                            foreach (Painter.Part p in mine) { Match t = Regex.Match(p.Text, "(?:^| )Task (.+)$"); if (p.Kind == "fact" && t.Success) drawn.Add(t.Groups[1].Value); }
+                            if (drawn.Count < tile.FindAll(r => r.Numbers && r.Left.Contains("Task ") || r.Cells.Exists(c => c[0] == "Task") || r.Kind == "sess" && r.Right.Contains("ETA ")).Count) add(cut, m.Code + " has a task that no test can read");
+                            foreach (string t in drawn)
+                            {
+                                int end = t.IndexOf('…'); string head = end < 0 ? t : t.Substring(0, end).TrimEnd(); tasks++;
+                                if (!m.JobsNow.Exists(j => t == j.Title || t.StartsWith(j.Title + " ", StringComparison.Ordinal) || end >= 0 && j.Title.StartsWith(head, StringComparison.Ordinal) && (head.Length == 0 || head.Length < j.Title.Length && !char.IsLetterOrDigit(j.Title[head.Length])))) add(cut, m.Code + " \"" + t + "\"");
+                            }
+                        }
+                    }
+                Func<List<string>, string> list = l => l.Count == 0 ? "none" : string.Join(", ", l.ToArray());
+                sb.Append(set.Key + ", " + tiles + " tiles" + (signs == 0 ? ", NO SIGN" : "") + (tasks == 0 && s.Machines.Exists(m => m.JobsNow.Count > 0) ? ", NO TASK" : "") + ": parts without a sign " + list(lost) + "; tasks cut inside a word " + list(cut) + "\n");
+            }
+        }
+
+        // What is known about a machine, each { what, a pattern of its words }: read from the machine, not from the rows that show it. A
+        // value nobody read is a part of it too; an offline machine has no Docker, CI and limit when nothing is known about them, a tablet has none of a PC's rows.
+        static List<string[]> Known(Machine m)
+        {
+            List<string[]> l = new List<string[]>(); Action<bool, string, string> add = (known, what, words) => { if (known) l.Add(new string[] { what, words }); }; Func<string, string> e = t => Regex.Escape(t);
+            bool pc = !m.IsAndroid, beat = m.Hb && !string.IsNullOrEmpty(m.DockerState), facts = pc && (m.Level != "red" || m.Hb && (beat || m.ProbeDocker.Length > 0 || m.CiKnown)); string state = m.State ?? ""; int dot = state.IndexOf(" · ", StringComparison.Ordinal);
+            add(!string.IsNullOrEmpty(m.Os), "system", e(m.Os ?? "")); add(pc || m.OnAc.HasValue, "power", (pc ? "AC power|battery" : "charging|on battery") + "|power: no reading"); add(true, "uptime", "\\bup \\d|uptime: no reading"); add(m.Seat.Length > 0, "seat", e(m.Seat + "@ seat"));
+            add(dot > 0 && m.HbBadge.Length == 0, "last seen", e(state.Substring(Math.Max(0, dot)).Replace(" · ", ""))); add(m.Kind == "local", "this PC", "this PC"); add(m.HbBadge.Length > 0, "heartbeat", e(m.HbBadge));
+            foreach (string t in Rules.Why(m).Split(new string[] { ", " }, StringSplitOptions.RemoveEmptyEntries)) add(true, "reason", "(?i)" + e(t)); foreach (string t in m.Problems) add(true, "problem", e(t));
+            string unread = "|(?m:^|· )no reading(?m: ·| ?$)"; add(true, pc ? "CPU" : "battery", (pc ? "CPU" : "[Bb]attery") + unread); add(true, "RAM", "RAM" + unread); add(m.Disks.Count < 2, "disk", "[Dd]isk" + unread);
+            Func<double[], double> full = d => d != null && d.Length > 1 && d[1] > 0 ? d[0] / d[1] : -1;   // of several disks each is a part, and "fullest disk 80%" shows 1 of them
+            for (int i = 0; i < m.Disks.Count; i++) { double own = full(m.Disks[i]); add(m.Disks.Count > 1, "disk " + (i + 1), "Disk " + (i + 1) + " (?!is )|Disks no reading|disk: no reading" + unread + (m.Disks.TrueForAll(d => full(d) <= own) ? "|fullest disk" : "")); }
+            add(facts, "Docker", "Docker:? "); add(facts, "CI", "\\bCI:? (?!checks)"); if (!beat || m.DockerState == "running") foreach (string t in m.DockNames) add(true, "container", e(t)); foreach (string t in m.CiBusyNames) add(true, "busy runner", e(t));
+            add(m.PoolKnown, "pool", "Pool:? "); add(m.PacePct.HasValue, "pace", "Pace"); add(m.Usage != null && m.Usage.Ok || pc && m.Level != "red", "5-hour limit", "5-hour|Claude limits"); add(m.JobsNow.Count == 0, "jobs", "Running jobs|Jobs "); foreach (FeedJob j in m.JobsNow) add(true, "job", e(j.Title.Substring(0, Math.Min(12, j.Title.Length)))); add(m.Headless > 0, "claude -p runs", "claude -p run");
+            if (m.Work != null && m.Work.Ok) { foreach (WorkRun r in m.Work.Runs) add(true, "work-hours run", e("work-hours run " + r.Id)); foreach (string[] c in m.Work.Containers) if (c != null && c.Length > 1) add(true, "container", e(c[0] ?? "")); } add(m.UptimeDays != null, "uptime bars", "Uptime, last 15 days"); add(pc, "sign-in", "Claude Code: .*GitHub CLI");
+            return l;
         }
 
         // The machines whose box in 2 pictures of the same size is the same to the pixel: the 1 thing that differs is not shown.
@@ -11614,6 +11777,15 @@ if (Test-Path -LiteralPath $p) {
             Snapshot s = Sample7(true);
             string why = Proc.FirstLine("ssh: connect to host sample-host.example port 22: Connection timed out, a made-up reason that is just as long as the longest one the widget keeps");
             foreach (Machine m in s.Machines) if (m.Kind != "local") { m.ProbeOk = false; m.ProbeError = why; Rules.Classify(m, s.At); }
+            return s;
+        }
+
+        // The 7 with long tasks: 1 of over 60 characters, and 1 that is a single word with no room anywhere.
+        static Snapshot LongTasks()
+        {
+            Snapshot s = Sample7(true); string[] more = { "iris|Compare every sample invoice of the last 3 quarters with its order, its payment and its refund|demo-api|A|Opus 5.6|high|05:10|08:20||running|1/3|",
+                "echo|samples/pages/landing/compare-the-old-and-the-new-version-of-the-page-with-each-other-and-again|website|A|Opus 5.6|high|05:15|08:25||running|1/3|" };
+            PlanFeed.Apply(s.Machines, PlanFeed.Parse(SampleFeedJson(s.At.AddMinutes(-3), more)), s.At); foreach (Machine m in s.Machines) Rules.Classify(m, s.At);
             return s;
         }
 

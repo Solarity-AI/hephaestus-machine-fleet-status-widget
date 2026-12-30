@@ -10,6 +10,7 @@
 - A machine that answers but that the plan feed says nothing current about says "no data" instead of "idle", also in the totals and as a State filter of Show all machines.
 - An idle machine says why it runs no job when the plan feed tells: "no job waiting", "sign-in needed" or "no AI account".
 - Point at a row that cuts or leaves out a text (the heartbeat, a long name, the reason, "seen …") to read all of it.
+- No part of a machine leaves its card tile without a sign: the line under its name ends in "+3 more" (where that has no room, "…" stands at its end or its start), and pointing at that line lists what the tile does not show, each of several disks too. A task on the card ends after a whole word and keeps its "+1".
 
 ## 1.13.0 (2026-12-29)
 

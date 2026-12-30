@@ -551,8 +551,8 @@ list row, 2 not read: Android | Echo | offline · via Atlas |  | Android 16 |  |
 filter os android: Echo, saved and read back android; cpu order FG RH AT IR SE NY EC
 battery gauge: 95 % plain, 30 % plain, 29 % yellow, 0 % yellow, no reading plain
 offline line in 72 characters: seen 2 min ago · Offline: a reason that is too long · CPU 23% · Disk 30%
-offline line in 60 characters: seen 2 min ago · Offline: a reason tha… · CPU 23% · Disk 30%
-offline line in 40 characters: seen 2 min ago · O… · CPU 23% · Disk 30%
+offline line in 60 characters: seen 2 min ago · Offline: a reason… · CPU 23% · Disk 30%
+offline line in 40 characters: seen 2 min ago · … · CPU 23% · Disk 30%
 offline line in 10 characters: seen 2 min ago · … · CPU 23% · Disk 30%
 3 disks, closed tile: Windows 11 Home · CPU 23% · RAM 50% · fullest disk 80% · pallas@ seat · seen 2 min ago · this PC
 ## every row shows its score
@@ -622,4 +622,21 @@ line in 70 characters: Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · okean
 line in 50 characters: Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% …
 line in 40 characters: … CPU 23% · RAM 50% · Disk 93% …
 line in 31 characters: … CPU 23% · RAM 50% · Disk 93%
-line in 28 characters: CPU 23% · RAM 50% · Disk 93%
+line in 28 characters: … RAM 50% · Disk 93% …
+line in 60 characters, 2 parts not shown: Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · +2 more
+line in 50 characters, 2 parts not shown: Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% …
+line in 43 characters, 2 parts not shown: … CPU 23% · RAM 50% · Disk 93% · +3 more
+line in 33 characters, 2 parts not shown: … CPU 23% · RAM 50% · Disk 93% …
+line in 31 characters, 2 parts not shown: … CPU 23% · RAM 50% · Disk 93%
+## every part that is left out has a sign
+4 machines, 24 tiles: parts without a sign none; tasks cut inside a word none
+busy, 24 tiles: parts without a sign none; tasks cut inside a word none
+2 of 7 not read, 42 tiles: parts without a sign none; tasks cut inside a word none
+lost network, 42 tiles: parts without a sign none; tasks cut inside a word none
+grouped, 48 tiles: parts without a sign none; tasks cut inside a word none
+7 machines, 42 tiles: parts without a sign none; tasks cut inside a word none
+long names, 48 tiles: parts without a sign none; tasks cut inside a word none
+full tiles, 48 tiles: parts without a sign none; tasks cut inside a word none
+working rule, 42 tiles: parts without a sign none; tasks cut inside a word none
+long tasks, 42 tiles: parts without a sign none; tasks cut inside a word none
+first run, 24 tiles: parts without a sign none; tasks cut inside a word none

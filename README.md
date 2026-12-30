@@ -58,7 +58,8 @@ because the heartbeat counts the file cache as used memory.
 
 The card opens when you click the pill (never on hover) on the machine you clicked; while it is open it follows the
 machine under the pointer: that machine is shown in full, with every running job, and the others show only their name line, any problems and
-their first running job ("+2 more" when there are others).
+their first running job ("+2" when there are others). What a tile has no room for is counted at the end of the line under its
+name ("+3 more"; on a narrow tile "…" at its end or its start); point at that line to read it.
 Click the pill again, or anywhere outside the card, to close it.
 
 A title row with the count per state and a strip with one segment per machine, then one tile per machine, with a rail
