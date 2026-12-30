@@ -2,12 +2,15 @@
 
 ## Unreleased
 
+- A machine is now green when a job runs on it, when a continuous integration check runs on 1 of its runners, or when the plan feed says it wrote a plan draft in the last 15 minutes (new optional key `lastDraftAt`). Without a fresh plan feed, the `claude -p` runs its own check counts are its jobs. A green machine without a listed job says what it does, such as "1 CI check running" or "plan draft 6 min ago".
+- An idle machine says why, on the card, in Show more details, in Show all machines and as `idleReason` in `status.json`: what does not run, what is unknown, or "Cooling, next check at HH:mm" (new optional plan feed keys `cooling` and `nextCheckAt`). A runner list that is old or was read only in part, or a runner that went offline during a check, shows as "CI checks unknown", never as "no CI check".
 - Every machine shows its score in the hover card and in Show more details at every width and text size ("Score –" when there is none), and Show all machines has a Score column. Nothing gives way to it without a sign: the heartbeat and the reason move into the line below, and "…" stands where a text is missing.
 - A working machine on a short card keeps its 5-hour limit and its task as 1 line, and the details of a small screen say the reason, "seen …" and every reading in words.
 - 1 state has 1 word in every view: "no data" when the plan feed does not know a machine, "no plan feed" when none is set up, and "not checked yet" in grey, no longer "offline", until the first check.
 - A machine that answers but that the plan feed says nothing current about says "no data" instead of "idle", also in the totals and as a State filter of Show all machines.
 - An idle machine says why it runs no job when the plan feed tells: "no job waiting", "sign-in needed" or "no AI account".
 - Point at a row that cuts or leaves out a text (the heartbeat, a long name, the reason, "seen …") to read all of it.
+- No part of a machine leaves its card tile without a sign: the line under its name ends in "+3 more" (where that has no room, "…" stands at its end or its start), and pointing at that line lists what the tile does not show, each of several disks too. A task on the card ends after a whole word and keeps its "+1".
 
 ## 1.13.0 (2026-12-29)
 

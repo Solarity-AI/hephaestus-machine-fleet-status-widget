@@ -44,12 +44,12 @@ mark. Offline has a dashed mark and a dimmed name.
 
 | Colour | State | Meaning |
 | --- | --- | --- |
-| green | working | reachable, and at least 1 job runs there now in a [plan feed](#plan-feed) at most 15 min old |
-| yellow | idle | reachable, with no running job; beside it why, when the plan feed tells ("no job waiting", "sign-in needed", "no AI account") |
-| yellow | no data | reachable, but the plan feed says nothing current about it (without a `planFeed` it says idle) |
-| red | offline | ssh fails, the check did not answer within the 45 s round, a [tablet](#a-tablet)'s debug bridge does not reach it, or it has not been checked yet |
+| green | working | reachable, and at least 1 of these: a job runs there now (a [plan feed](#plan-feed) at most 15 min old says so, or without one the check itself counts a `claude -p` run), a continuous integration check runs on 1 of its runners, or it wrote a plan draft in the last 15 min; without a listed job the reason stands beside the state, such as "1 CI check running" or "plan draft 6 min ago" |
+| yellow | idle | reachable, and none of the 3 is known; the reason stands under its name, such as "No running job or CI check", "No running job, CI checks unknown" or "Cooling, next check at 22:40", and beside the state why no job runs, when the plan feed tells ("no job waiting", "sign-in needed", "no AI account") |
+| yellow | no data | reachable, none of the 3 is known and the plan feed says nothing current about it (without a `planFeed` it says idle) |
+| red | offline | ssh fails, the check did not answer within the 45 s round, or a [tablet](#a-tablet)'s debug bridge does not reach it |
 
-The `local` machine is this PC, so it is never red. Show more details draws a machine no check has reached yet in grey.
+The `local` machine is this PC, so it is never red. A machine no check has reached yet says "not checked yet", in grey.
 Problems (gh or Claude Code signed out, a disk or memory at 90 % or more, CPU at 90 % or more for 5 min, a running job 2 h or more past its ETA, battery under 30 % off AC) are listed in the card and marked by an amber dot on the pill without changing the state colour (a heartbeat more than 6 min old shows its own badge in the card). Busy GitHub Actions runners are shown in the card and
 do not count as working. On a Mac the memory rule uses macOS's own free-memory level (`kern.memorystatus_level`),
 because the heartbeat counts the file cache as used memory.
@@ -58,7 +58,8 @@ because the heartbeat counts the file cache as used memory.
 
 The card opens when you click the pill (never on hover) on the machine you clicked; while it is open it follows the
 machine under the pointer: that machine is shown in full, with every running job, and the others show only their name line, any problems and
-their first running job ("+2 more" when there are others).
+their first running job ("+2" when there are others). What a tile has no room for is counted at the end of the line under its
+name ("+3 more"; on a narrow tile "…" at its end or its start); point at that line to read it.
 Click the pill again, or anywhere outside the card, to close it.
 
 A title row with the count per state and a strip with one segment per machine, then one tile per machine, with a rail
@@ -236,6 +237,8 @@ A path may start with `~` (the home folder) and, on Windows, hold `%NAME%` varia
   "machines": [
     {
       "id": "atlas",
+      "lastDraftAt": "2026-11-22T05:50:00-06:00",
+      "cooling": false, "nextCheckAt": null,
       "accounts": [ { "name": "Account A", "ready": true, "active": true } ],
       "jobs": [
         { "id": "J1", "title": "Plain words, at most 60 characters", "repo": "demo-app",
@@ -253,6 +256,10 @@ A path may start with `~` (the home folder) and, on Windows, hold `%NAME%` varia
 - `id`: the feed machine is the one whose `id`, `name` or `host` in `config.json` is the same, upper or lower case (its
   ssh alias counts as its host).
 - `accounts`: `ready` = the account can start a job on that machine now; `active` = it runs at least 1 job there now.
+- `lastDraftAt` (optional): when the machine wrote its last plan draft. At most 15 minutes ago, it counts as working. Without
+  the key the widget says nothing about drafts; a text that is no time, or a time still to come, shows as "plan drafts unknown".
+- `cooling` (optional): `true` while the machine gets no new work because it is hot; `nextCheckAt` (optional): when it is looked
+  at again. An idle machine then says "Cooling, next check at HH:mm", or "Cooling" without a time or with one that has passed.
 - `state` is 1 of `waiting`, `running`, `succeeded` and `failed`. The feed decides it and the widget shows it as it is:
   - succeeded: every acceptance check passed and `end` is at or before `eta`;
   - failed: a check failed, the job ended blocked or in error, or `eta` passed before every check passed. A job that passes
@@ -264,7 +271,8 @@ A path may start with `~` (the home folder) and, on Windows, hold `%NAME%` varia
 
 Without the key the widget says "no plan feed"; with a file that cannot be read or is not a version 1 feed, or for a machine
 the feed does not list, it says "no data". Everything else works as before. A feed older than 15 minutes keeps its last rows, says
-"plan data is N min old" and no longer makes a machine count as working. While the feed's machine does not answer, the
+"plan data is N min old" and no longer makes a machine count as working; a running CI check or `claude -p` run still does.
+A runner list that was not read now, or only in part, or a runner that went offline during a check, shows as "CI checks unknown" and never as "no CI check". While the feed's machine does not answer, the
 last feed stays and grows old.
 
 ## Data sources
@@ -352,7 +360,7 @@ powershell -ExecutionPolicy Bypass -File "<repo folder>\uninstall.ps1"
 
 | File | What |
 | --- | --- |
-| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state (its words on screen, "no data" too), problems, hardware, `runningJobs` and `planWarning` (null: no fresh plan feed), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) and `claudeUsage` (5-hour and weekly limits, reset times, account, sync time) (no secrets) |
+| `%USERPROFILE%\.local\state\machines-widget\status.json` | the last result: every machine's level (green, yellow or red), status (working, idle or offline), state (its words on screen, "no data" too), `idleReason` (null unless yellow), problems, hardware, `runningJobs` and `planWarning` (null: no fresh plan feed), sign-in and runners, and `work` (work-hours runs, `claude -p` run minutes, containers; null while the extended view is closed) and `claudeUsage` (5-hour and weekly limits, reset times, account, sync time) (no secrets) |
 | `%USERPROFILE%\.local\state\machines-widget\usage.json` | the last Claude Code usage reading per machine, so a restarted widget shows it at once |
 | `%USERPROFILE%\.local\state\machines-widget\widget.log` | one line per refresh (changes in full, otherwise "unchanged"), plus a "slow round" line with each part's start and duration when a round takes over 15 s; rotates to `widget.log.1` at 512 KB |
 | `%USERPROFILE%\.local\state\machines-widget\settings.txt` | the dragged position, the refresh interval, compact pill, every taskbar, alerts on or off, the alert time and the snooze end |

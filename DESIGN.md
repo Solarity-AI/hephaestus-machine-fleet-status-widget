@@ -63,7 +63,7 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   and its hardware in words ("Windows 11 Home · CPU 12% · RAM 41% · Disk 63%") and 2 to 4 numbers (the 5-hour limit as
   "5-hour 0%", the pool's pace, the running job); a click on the tile opens or closes it. An
   offline machine is its name over 1 line ("seen …", why, its last readings), which wraps on a narrow tile, to at most 4 lines
-  (2 when the card is short of room); a longer reason ends in "…", the readings stay.
+  (2 when the card is short of room); a longer reason ends in "…" after a whole word, the readings stay.
   Long text never ends in "…" when it fits in 2 or 3 lines: problems, and
   the Containers line to 2 (issue 162). The card opens tiles to fill its room in this order: the
   machine in focus and the user's clicks, then working machines, then idle ones, each kept open only if the card still
@@ -78,14 +78,19 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   Where the value came from (a heartbeat or the widget's own check) is not shown: it changes nothing the owner would do.
 - **The line under a name:** system, readings, seat, "seen …", "this PC". A tile too narrow for it drops whole parts from its end,
   never a reading and never half a word. A closed tile names the fullest of several disks ("fullest disk 80%").
+- **Nothing leaves a tile without a sign:** what a tile leaves out in any row (a disk, a panel, the containers, a job) is counted at
+  the end of the line under its name ("+3 more", or "…" where that has no room; a line that already starts with "…" may have room for
+  neither), and the tooltip of that line lists it. A value nobody read counts too ("CI: unknown"). A task ends in "…" after a whole
+  word and keeps its count ("Build the nightly… +1").
 - **Tablet:** its gauges are battery, RAM and disk; charging and uptime stand in the line under its name. It has no CPU, limit,
   Docker, CI or sign-in rows, not even empty ones. Its state names the computer it is reached through ("idle · via Atlas").
 - **Heartbeat badge:** a stale or missing Olympus heartbeat is 1 small chip in the tile's head ("heartbeat 9 min old",
   "no heartbeat"), not a problem line.
 - **A row's head, what gives way:** the state chip and the score ("Score 86", "Score –") are always whole. The rest leaves the head
   in this order: the reason beside the state ("no job waiting"), the heartbeat's words, the end of the name ("…"). The reason and the
-  heartbeat then stand whole in the line below, or in 1 of their own. "…" stands where a part is missing; the tooltip of the row has it.
-- **A short working tile** keeps its 5-hour limit and its task as 1 line of text, so green has its reason beside it.
+  heartbeat then stand whole in the line below, in the line that says why a machine is idle, or in 1 of their own. "…" stands where a part is missing; the tooltip of the row has it.
+- **A short working tile** keeps its 5-hour limit and its task as 1 line of text, so green has its reason beside it. A working
+  machine that lists no job says what it does beside its state ("1 CI check running", "plan draft 6 min ago").
 - **1 state, 1 word:** "no data" (the plan feed does not know the machine), "no plan feed" (none is set up), "not checked yet"
   (grey, never "offline"). The words are the same on the card, in the extended view and in Show all machines.
 - **Where the score stands:** in the head of the card, first in the "Today:" line of the extended view, a column of its own in Show all machines.
@@ -105,7 +110,7 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   chevron on the footer button.
 - **Groups inside a tile:** the meters, the Docker and CI panels, the limit and the running jobs each start 8 DIP below
   the row before (none on a tight card), twice the gap inside a group.
-- **Tile, top to bottom:** name and state chip (the verdict first); OS, power, uptime and when it was seen; problems
+- **Tile, top to bottom:** name and state chip (the verdict first); OS, power, uptime and when it was seen; why it is idle; problems
   (yellow, red when offline); CPU, RAM and every disk as meters (label and value over a bar); Docker and CI runners as
   small panels; the Claude Code 5-hour limit with 70% and 90% marks; every running job with its
   ETA and passed checks, the claude -p run count on the Running jobs line.

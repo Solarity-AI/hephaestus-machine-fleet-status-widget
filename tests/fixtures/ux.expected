@@ -2,7 +2,7 @@ pill font: {{Segoe UI Variable Display|Segoe UI}}
 ## focus Kronos
 title | Machines | 2 working · 2 idle · 1 offline · 5 jobs running
 head | Atlas | working
-text | Windows 11 Home · power: no reading · uptime: no reading · kronos@ seat · seen just now · this PC
+text | Windows 11 Home · power: no reading · uptime: no reading · pallas@ seat · seen just now · this PC
 bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
@@ -25,18 +25,20 @@ sess | Check the sample backups · demo-api | ETA hh:mm
 step | Account D · Opus 5.6 · high | 1 of 2 checks
 head | Iris | idle
 text | Windows 11 Pro · power: no reading · uptime: no reading · okeanos@ seat · seen just now
+text | No running job, CI checks unknown
 warn | GitHub CLI (gh) is signed out
 bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
 sect | Running jobs | none
 head | Selene | offline
-text | macOS (M4) · power: no reading · uptime: no reading · hyperion@ seat · seen just now
+text | macOS (M4) · power: no reading · uptime: no reading · eurybia@ seat · seen just now
 warn | Offline: ssh failed (Connection timed out)
 bars | CPU no reading · RAM no reading · Disk no reading
 sect | Running jobs | none
 head | Nyx | idle · no job waiting
 text | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · seen just now
+text | No running job, CI checks unknown
 bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
@@ -46,7 +48,7 @@ foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine
 ## focus Okeanos, pinned
 title | Machines | 2 working · 2 idle · 1 offline · 5 jobs running
 head | Atlas | working
-text | Windows 11 Home · power: no reading · uptime: no reading · kronos@ seat · seen just now · this PC
+text | Windows 11 Home · power: no reading · uptime: no reading · pallas@ seat · seen just now · this PC
 bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
@@ -69,18 +71,20 @@ sess | Check the sample backups · demo-api | ETA hh:mm
 step | Account D · Opus 5.6 · high | 1 of 2 checks
 head | Iris | idle
 text | Windows 11 Pro · power: no reading · uptime: no reading · okeanos@ seat · seen just now
+text | No running job, CI checks unknown
 warn | GitHub CLI (gh) is signed out
 bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
 sect | Running jobs | none
 head | Selene | offline
-text | macOS (M4) · power: no reading · uptime: no reading · hyperion@ seat · seen just now
+text | macOS (M4) · power: no reading · uptime: no reading · eurybia@ seat · seen just now
 warn | Offline: ssh failed (Connection timed out)
 bars | CPU no reading · RAM no reading · Disk no reading
 sect | Running jobs | none
 head | Nyx | idle · no job waiting
 text | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · seen just now
+text | No running job, CI checks unknown
 bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
@@ -90,7 +94,7 @@ foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine
 ## all, cap 2
 title | Machines | 2 working · 2 idle · 1 offline · 5 jobs running
 head | Atlas | working
-text | Windows 11 Home · power: no reading · uptime: no reading · kronos@ seat · seen just now · this PC
+text | Windows 11 Home · power: no reading · uptime: no reading · pallas@ seat · seen just now · this PC
 bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
@@ -112,18 +116,20 @@ sess | Check the sample backups · demo-api | ETA hh:mm
 step | Account D · Opus 5.6 · high | 1 of 2 checks
 head | Iris | idle
 text | Windows 11 Pro · power: no reading · uptime: no reading · okeanos@ seat · seen just now
+text | No running job, CI checks unknown
 warn | GitHub CLI (gh) is signed out
 bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
 sect | Running jobs | none
 head | Selene | offline
-text | macOS (M4) · power: no reading · uptime: no reading · hyperion@ seat · seen just now
+text | macOS (M4) · power: no reading · uptime: no reading · eurybia@ seat · seen just now
 warn | Offline: ssh failed (Connection timed out)
 bars | CPU no reading · RAM no reading · Disk no reading
 sect | Running jobs | none
 head | Nyx | idle · no job waiting
 text | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · seen just now
+text | No running job, CI checks unknown
 bars | CPU no reading · RAM no reading · Disk no reading
 kv | Docker: unknown · CI: unknown
 text | Claude limits: checking…
@@ -226,7 +232,7 @@ view of 5 machines at 1920x1080, 100%: 16,16 936x338 | 968,16 936x338 | 16,371 9
   the first 4 equal, the last spans its row, bands 16 16 16 16, gaps 16 17 px (gutter 16), no scroll bar, smallest text 14.7 px, texts cut: none, jobs behind +N more: 5 0 0 0 0
 card Atlas: Atlas | Working · seen 2 min ago | Windows 11 Home · this PC · AC, battery 80% · up 2 d | CPU | 23% | RAM | 50% |  of 32 GB | Disk | 30% |  of 931 GB | 5-hour limit | 18% | 100% up, 15 days | 5-hour limit resets hh:mm · Docker 5 up · CI 4/4 up · 1 busy · pool demo-app#147 · 1 claude -p run | AI accounts · 3 of 6 active | Account A · 1 | Account B · 1 | Account C · 1 late | Account D | Account E · sign-in needed | Account F | Today: | Score 89 | 3 succeeded | 2 failed | 2 running | 3 waiting | Show how the score was made | Last 24 h: | 7 of 9 succeeded (78%) | 2 failed (22%) | Day plan | Account | Model | Effort | ETA | Result | Make the landing page faster |  · website | Account B | Opus 5.6 | high | hh:mm | 1 of 4 checks | Run the sample checks |  · demo-app | Account A | Opus 5.6 | max | hh:mm | 3 of 5 checks | Write the release notes |  · demo-app | Account A | Sonnet 5.6 | max | hh:mm | not started | Update the sample pictures |  · docs-site | Account D | Haiku 5.5 | medium | hh:mm | not started | Draw the sample chart |  · demo-app | Account B | Opus 5.6 | max | hh:mm | not started | Check the sample links |  · website | Account B | Haiku 5.5 | medium | hh:mm | failed: passed late hh:mm | Move the sample data to the new tables |  · demo-api | Account C | Sonnet 5.6 | max | hh:mm | failed: late, still running | Fix the sample typos |  · docs-site | Account A | Haiku 5.5 | low | hh:mm | passed hh:mm | +2 more: 2 succeeded
   rows: 3 succeeded, 2 failed, 2 running, 3 waiting
-card Iris: Iris | Idle · seen 9 min ago | Windows 11 Pro · AC power · up 2 d | GitHub CLI (gh) is signed out · Disk is 93% full | CPU | 23% | RAM | 50% |  of 32 GB | Disk | 93% |  of 931 GB | 5-hour limit | 0% | 93.5% up, 15 days | 5-hour limit resets hh:mm · Docker 6 up · CI unknown | AI accounts · 0 of 3 active | Account A | Account B | Account F · sign-in needed | Today: | Score 40 | 2 succeeded | 1 failed | 0 running | 1 waiting | Show how the score was made | Last 24 h: | 2 of 3 succeeded (67%) | 1 failed (33%) | Day plan | Account | Model | Effort | ETA | Result | Write the sample report |  · docs-site | Account A | Opus 5.6 | high | hh:mm | not started | Publish the sample package |  · demo-api | Account A | Sonnet 5.6 | max | hh:mm | failed: the package name is taken | Translate the sample page |  · website | Account B | Haiku 5.5 | medium | hh:mm | passed hh:mm | Test the sample form |  · website | Account B | Opus 5.6 | max | hh:mm | passed hh:mm
+card Iris: Iris | Idle · no running job, CI checks unknown · seen 9 min ago | Windows 11 Pro · AC power · up 2 d | GitHub CLI (gh) is signed out · Disk is 93% full | CPU | 23% | RAM | 50% |  of 32 GB | Disk | 93% |  of 931 GB | 5-hour limit | 0% | 93.5% up, 15 days | 5-hour limit resets hh:mm · Docker 6 up · CI unknown | AI accounts · 0 of 3 active | Account A | Account B | Account F · sign-in needed | Today: | Score 40 | 2 succeeded | 1 failed | 0 running | 1 waiting | Show how the score was made | Last 24 h: | 2 of 3 succeeded (67%) | 1 failed (33%) | Day plan | Account | Model | Effort | ETA | Result | Write the sample report |  · docs-site | Account A | Opus 5.6 | high | hh:mm | not started | Publish the sample package |  · demo-api | Account A | Sonnet 5.6 | max | hh:mm | failed: the package name is taken | Translate the sample page |  · website | Account B | Haiku 5.5 | medium | hh:mm | passed hh:mm | Test the sample form |  · website | Account B | Opus 5.6 | max | hh:mm | passed hh:mm
   rows: 2 succeeded, 1 failed, 0 running, 1 waiting
 card Selene: Selene | Offline · seen 2 min ago | macOS (M4) · AC power · up 2 d | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | CPU | 23% | RAM | no reading | Disk | 30% |  of 931 GB | 5-hour limit | checking | 99% up, 15 days | score no reading (no score yet today) · Docker not installed · CI unknown | AI accounts · 0 of 2 active | Account A | Account B | Today: | Score – | 1 succeeded | 0 failed | 0 running | 1 waiting | Show how the score was made | Last 24 h: | 1 of 1 succeeded (100%) | 0 failed (0%) | Day plan | Account | Model | Effort | ETA | Result | Build the sample Mac app |  · demo-app | Account B | Sonnet 5.6 | high | hh:mm | not started | Record the sample demo |  · demo-app | Account A | Opus 5.6 | max | hh:mm | passed hh:mm
   rows: 1 succeeded, 0 failed, 0 running, 1 waiting
@@ -235,17 +241,17 @@ card Nyx: Nyx | Not checked yet · Olympus not reached | Windows 10 Pro · power
 card Forge: Forge | Working · seen 1 min ago | Ubuntu 22.04 · AC power · up 21 d | CPU | 61% | RAM | 44% |  of 64 GB | Disk | 35% |  of 1.8 TB | 5-hour limit | 42% | no history yet | 5-hour limit resets hh:mm · Docker 3 up · CI unknown | AI accounts · 1 of 3 active | Account A | Account B | Account D · 2 | Today: | Score – | 3 succeeded | 1 failed | 2 running | 3 waiting | Last 24 h: | 4 of 5 succeeded (80%) | 1 failed (20%) | Day plan | Account | Model | Effort | ETA | Result | Build the nightly sample |  · demo-app | Account D | Opus 5.6 | max | hh:mm | 2 of 3 checks | Check the sample backups |  · demo-api | Account D | Opus 5.6 | high | hh:mm | 1 of 2 checks | Sort the sample photos |  · website | Account A | Haiku 5.5 | low | hh:mm | not started | Compare the sample prices |  · website | Account B | Sonnet 5.6 | medium | hh:mm | not started | Clean the sample cache |  · demo-app | Account A | Haiku 5.5 | low | hh:mm | not started | Day plan, continued | Account | Model | Effort | ETA | Result | Load test the sample API |  · demo-api | Account B | Sonnet 5.6 | high | hh:mm | failed: 3 checks failed | Import the sample orders |  · demo-api | Account D | Opus 5.6 | max | hh:mm | passed hh:mm | Shrink the sample images |  · website | Account A | Haiku 5.5 | medium | hh:mm | passed hh:mm | Rename the sample tables |  · demo-api | Account B | Sonnet 5.6 | high | hh:mm | passed hh:mm
   rows: 3 succeeded, 1 failed, 2 running, 3 waiting
 low card: Atlas | Working · seen 2 min ago | CPU | 23% | RAM | 50% | Disk | 30% | 5-h limit | 18% | AI accounts · 3 of 6 active
-low card: Iris | Idle · seen 9 min ago | CPU | 23% | RAM | 50% | Disk | 93% | 5-h limit | 0% | GitHub CLI (gh) is signed out · Disk is 93% full | AI accounts · 0 of 3 active
+low card: Iris | Idle · no running job, CI checks unknown | CPU | 23% | RAM | 50% | Disk | 93% | 5-h limit | 0% | GitHub CLI (gh) is signed out · Disk is 93% full | AI accounts · 0 of 3 active
 low card: Selene | Offline · seen 2 min ago | CPU | 23% | RAM | no reading | Disk | 30% | 5-h limit | checking | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | AI accounts · 0 of 2 active
 low card: Nyx | Not checked yet | CPU | no reading | RAM | no reading | Disk | no reading | 5-h limit | checking | AI accounts · 0 of 1 active
 low card: Forge | Working · seen 1 min ago | CPU | 61% | RAM | 44% | Disk | 35% | 5-h limit | 42% | AI accounts · 1 of 3 active
 busy view: cards 930x510, all equal, no scroll bar, hidden 10 2 0 0, rows to click 2: +10 more: 2 running · 3 waiting · 2 failed · 3 succeeded
 busy view, Atlas opened: cards 930x873, all equal, scrolls, hidden 0 0 0 0, rows to click 1: Show fewer
-card, no feed: no data · seen 2 min ago | AI accounts: | no data | Today: | Score 89 | no data | Show how the score was made | Last 24 h: | no data | Day plan: | no data
-card, broken feed: no data · seen 2 min ago | AI accounts: | no data | Today: | Score 89 | no data | Show how the score was made | Last 24 h: | no data | Day plan: | no data
-card, not in the feed: no data · seen 2 min ago | AI accounts: | no data | Today: | Score 89 | no data | Show how the score was made | Last 24 h: | no data | Day plan: | no data
-card, 42 min old: no data · seen 2 min ago | AI accounts · 3 of 6 active | plan data is 42 min old | Account A · 1 | Account B · 1 | Account C · 1 late | Account D | Account E · sign-in needed | Account F | Today: | Score 89 | 3 succeeded | 2 failed | 2 running | 3 waiting | Show how the score was made | Last 24 h: | 7 of 9 succeeded (78%) | 2 failed (22%) | Day plan | Account | Model | Effort | ETA | Result | Make the landing | page faster | website | Account B | Opus 5.6 | high | hh:mm | 1 of 4 checks | Run the sample | checks | demo-app | Account A | Opus 5.6 | max | hh:mm | 3 of 5 checks | Write the release | notes |  · demo-app | Account A | Sonnet 5.6 | max | hh:mm | not started | Update the | sample pictures | docs-site | Account D | Haiku 5.5 | medium | hh:mm | not started | Draw the sample | chart |  · demo-app | Account B | Opus 5.6 | max | hh:mm | not started | Day plan, continued | Account | Model | Effort | ETA | Result | Check the sample | links |  · website | Account B | Haiku 5.5 | medium | hh:mm | failed: passed | late hh:mm | Move the sample | data to the new | tables |  · demo-api | Account C | Sonnet 5.6 | max | hh:mm | failed: late, still | running | Fix the sample | typos |  · docs-site | Account A | Haiku 5.5 | low | hh:mm | passed hh:mm | Add a search box | to the docs | docs-site | Account D | Opus 5.6 | high | hh:mm | passed hh:mm | Upgrade the | sample packages | demo-api | Account A | Sonnet 5.6 | max | hh:mm | passed hh:mm
-card, parts missing: idle · seen 2 min ago | AI accounts · unknown of 2 active | Account A · unknown | Account B | Today: | Score 89 | unknown succeeded | 1 failed | unknown running | unknown waiting | Show how the score was made | Last 24 h: | unknown | Day plan | Account | Model | Effort | ETA | Result | Only a title | unknown | unknown | unknown | unknown | unknown
+card, no feed: working · seen 2 min ago | AI accounts: | no data | Today: | Score 89 | no data | Show how the score was made | Last 24 h: | no data | Day plan: | no data
+card, broken feed: working · seen 2 min ago | AI accounts: | no data | Today: | Score 89 | no data | Show how the score was made | Last 24 h: | no data | Day plan: | no data
+card, not in the feed: working · seen 2 min ago | AI accounts: | no data | Today: | Score 89 | no data | Show how the score was made | Last 24 h: | no data | Day plan: | no data
+card, 42 min old: working · seen 2 min ago | AI accounts · 3 of 6 active | plan data is 42 min old | Account A · 1 | Account B · 1 | Account C · 1 late | Account D | Account E · sign-in needed | Account F | Today: | Score 89 | 3 succeeded | 2 failed | 2 running | 3 waiting | Show how the score was made | Last 24 h: | 7 of 9 succeeded (78%) | 2 failed (22%) | Day plan | Account | Model | Effort | ETA | Result | Make the landing | page faster | website | Account B | Opus 5.6 | high | hh:mm | 1 of 4 checks | Run the sample | checks | demo-app | Account A | Opus 5.6 | max | hh:mm | 3 of 5 checks | Write the release | notes |  · demo-app | Account A | Sonnet 5.6 | max | hh:mm | not started | Update the | sample pictures | docs-site | Account D | Haiku 5.5 | medium | hh:mm | not started | Draw the sample | chart |  · demo-app | Account B | Opus 5.6 | max | hh:mm | not started | Day plan, continued | Account | Model | Effort | ETA | Result | Check the sample | links |  · website | Account B | Haiku 5.5 | medium | hh:mm | failed: passed | late hh:mm | Move the sample | data to the new | tables |  · demo-api | Account C | Sonnet 5.6 | max | hh:mm | failed: late, still | running | Fix the sample | typos |  · docs-site | Account A | Haiku 5.5 | low | hh:mm | passed hh:mm | Add a search box | to the docs | docs-site | Account D | Opus 5.6 | high | hh:mm | passed hh:mm | Upgrade the | sample packages | demo-api | Account A | Sonnet 5.6 | max | hh:mm | passed hh:mm
+card, parts missing: working · seen 2 min ago | AI accounts · unknown of 2 active | Account A · unknown | Account B | Today: | Score 89 | unknown succeeded | 1 failed | unknown running | unknown waiting | Show how the score was made | Last 24 h: | unknown | Day plan | Account | Model | Effort | ETA | Result | Only a title | unknown | unknown | unknown | unknown | unknown
 chips: A · active | B · 1 + 1 late | C · 1 late | D · sign-in needed | E · unknown
 5-hour reset: "16.20", "05.00", "00.05", "Nov 22, 4.20pm (Europe/Rome)", ""
 last 24 h, 0 and 0: no finished job yet
@@ -380,9 +386,9 @@ sort cpu: AT IR SE NY
 sort disk: IR AT SE NY
 sort uptime: IR SE AT NY
 filter offline windows: NY
-list row AT: Atlas (this PC) | working · seen 2 min ago | 89 | Windows 11 Home | 2 min ago | 3 | 23 % | 30 % | 100 % | 
-list row IR: Iris | idle · seen 9 min ago | 40 | Windows 11 Pro | 9 min ago | 0 | 23 % | 93 % | 93.5 % | Heartbeat 9 min old; GitHub CLI (gh) is signed out; Disk is 93 % full
-list row SE: Selene | offline · seen 2 min ago | – | macOS (M4) | 2 min ago | 0 | 23 % | 30 % | 99 % | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
+list row AT: Atlas (this PC) | working | 89 | Windows 11 Home | 2 min ago | 3 | 23 % | 30 % | 100 % | 
+list row IR: Iris | idle · no running job, CI checks unknown | 40 | Windows 11 Pro | 9 min ago | 0 | 23 % | 93 % | 93.5 % | Heartbeat 9 min old; GitHub CLI (gh) is signed out; Disk is 93 % full
+list row SE: Selene | offline | – | macOS (M4) | 2 min ago | 0 | 23 % | 30 % | 99 % | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
 list row NY: Nyx | not checked yet · Olympus not reached | – | Windows 10 Pro | no heartbeat | 0 | no reading | no reading | no history yet | 
 view settings: search 'demo = api', state offline, os macos, sort cpu, alerts False, round trip True
 view settings damaged: state '', os '', sort '', search 200 characters
@@ -401,9 +407,9 @@ TC-88 limits read 2880 min ago => lims: 5-hour 95% used (resets Nov 20, 1:59pm) 
 TC-88 limits read 2 min ago, last check failed => lims: 5-hour 95% used (resets Nov 20, 1:59pm) | text: Claude limits from 2 min ago · last check failed
 TC-93 disk, memory 89.6 %, battery 29.6 % => Disk is 90 % full / Memory is 90 % used
 TC-98 long prompt with an emoji at the cut => 299 chars, half an emoji left False
-name map: Atlas AT, seat kronos, was Kronos, ssh (this PC), icon bolt
+name map: Atlas AT, seat pallas, was Kronos, ssh (this PC), icon bolt
 name map: Iris IR, seat okeanos, was Okeanos, ssh okeanos, icon prongs
-name map: Selene SE, seat hyperion, was Hyperion, ssh hyperion, icon sun
+name map: Selene SE, seat eurybia, was Hyperion, ssh hyperion, icon sun
 name map: Nyx NY, seat krios, was Krios, ssh krios, icon sword
 canonical: kronos -> Atlas, OKEANOS -> Iris, Talos -> Talos, Box -> Box
 heartbeat Atlas: 2 min old, cpu 12, badge '', problems 0
@@ -419,7 +425,7 @@ worker.json current: "current": { "repo": "Example/api", "issue": 9 } => api#9, 
 ## closed tiles, Atlas open (sample)
 title | Machines | 1 working · 1 idle · 1 offline · 1 not checked yet · 4/4 runners online · 3 jobs running · 1 claude -p run
 head | Atlas | working
-text | Windows 11 Home · AC, battery 80 % · up 2 d · kronos@ seat · seen 2 min ago · this PC
+text | Windows 11 Home · AC, battery 80 % · up 2 d · pallas@ seat · seen 2 min ago · this PC
 bars | CPU 23 % · RAM 50 % of 32 GB · Disk 30 % of 931 GB
 kv | Docker: 5 up · CI: 4/4 up · 1 busy
 kv | Pool: demo-app#147 · Pace: 64% · target 70%
@@ -434,6 +440,7 @@ step | Account C · Sonnet 5.6 · max | 2 of 6 checks
 text | Busy runners: runner-1
 head | Iris | idle
 text | Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · okeanos@ seat
+text | No running job, CI checks unknown
 warn | GitHub CLI (gh) is signed out
 warn | Disk is 93 % full
 kv | 5-hour: 0% · Pace: 31% · target 80% · Jobs: none
@@ -493,14 +500,14 @@ pill at 1.5: at most 420 px wide yes, 7 cells, codes AT IR SE NY FG RH EC
 1000x1440 px at 100%, all read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
 1000x1440 px at 100%, 2 not read: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
 1000x1440 px at 100%, 6 offline: all closed, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0; as it opens, fits yes, tiles inside yes, names and readings whole yes, readings on every tile yes, jobs cut 0
-all read, Atlas closed: Atlas > working | Windows 11 Home · CPU 23% · RAM 50% · Disk 30% · kronos@ seat · seen 2 min ago · this PC | 5-hour: 18% · Pace: 64% · target 70% · Task: Make the landing page faster +2
-all read, Atlas open: Atlas > working | Windows 11 Home · AC, battery 80 % · up 2 d · kronos@ seat · seen 2 min ago · this PC | CPU 23 % · RAM 50 % of 32 GB · Disk 30 % of 931 GB | Docker: 5 up · CI: 4/4 up · 1 busy | Pool: demo-app#147 · Pace: 64% · target 70% | 5-hour 18% used (resets Nov 22, 4:20pm) | Running jobs > 3 · 1 claude -p run | Make the landing page faster · website > ETA hh:mm | Account B · Opus 5.6 · high > 1 of 4 checks | Run the sample checks · demo-app > ETA hh:mm | Account A · Opus 5.6 · max > 3 of 5 checks | Move the sample data to the new tables · demo-api > late · ETA hh:mm | Account C · Sonnet 5.6 · max > 2 of 6 checks | Busy runners: runner-1 | Containers > 5 containers running | runner-1 > Up 5 hours | runner-2 > Up 5 hours | runner-3 > Up 5 hours | cache > Up 2 days | db > Up 2 days | Uptime, last 15 days > 100 % up | Nov 8 > Today | Claude Code: signed in · 3 running jobs · 1 claude -p run · 4 processes · GitHub CLI (gh): signed in
+all read, Atlas closed: Atlas > working | Windows 11 Home · CPU 23% · RAM 50% · Disk 30% · pallas@ seat · seen 2 min ago · this PC | 5-hour: 18% · Pace: 64% · target 70% · Task: Make the landing page faster +2
+all read, Atlas open: Atlas > working | Windows 11 Home · AC, battery 80 % · up 2 d · pallas@ seat · seen 2 min ago · this PC | CPU 23 % · RAM 50 % of 32 GB · Disk 30 % of 931 GB | Docker: 5 up · CI: 4/4 up · 1 busy | Pool: demo-app#147 · Pace: 64% · target 70% | 5-hour 18% used (resets Nov 22, 4:20pm) | Running jobs > 3 · 1 claude -p run | Make the landing page faster · website > ETA hh:mm | Account B · Opus 5.6 · high > 1 of 4 checks | Run the sample checks · demo-app > ETA hh:mm | Account A · Opus 5.6 · max > 3 of 5 checks | Move the sample data to the new tables · demo-api > late · ETA hh:mm | Account C · Sonnet 5.6 · max > 2 of 6 checks | Busy runners: runner-1 | Containers > 5 containers running | runner-1 > Up 5 hours | runner-2 > Up 5 hours | runner-3 > Up 5 hours | cache > Up 2 days | db > Up 2 days | Uptime, last 15 days > 100 % up | Nov 8 > Today | Claude Code: signed in · 3 running jobs · 1 claude -p run · 4 processes · GitHub CLI (gh): signed in
 all read, Atlas extended: Atlas | Working · seen 2 min ago | CPU | 23% | RAM | 50% | Disk | 30% | 5-h limit | 18% | AI accounts · 3 of 6 active | Account A · 1 | Account B · 1 | Account C · 1 late | Account D | Account E · sign-in needed | Account F | Today: | Score 89 | 3 succeeded |  ·  | 2 failed |  ·  | 2 running |  ·  | 3 waiting | Show how the score was made | Last 24 h: | 7 of 9 succeeded (78%) |  ·  | 2 failed (22%) | Day plan | Account | Model | Effort | ETA | Result | Make the landing page faster |  · website | Account B | Opus 5.6 | high | hh:mm | 1 of 4 checks | Run the sample checks |  · demo-app | Account A | Opus 5.6 | max | hh:mm | 3 of 5 checks | Write the release notes |  · demo-app | Account A | Sonnet 5.6 | max | hh:mm | not started | Update the sample pictures |  · docs-site | Account D | Haiku 5.5 | medium | hh:mm | not started | Draw the sample chart |  · demo-app | Account B | Opus 5.6 | max | hh:mm | not started | Check the sample links |  · website | Account B | Haiku 5.5 | medium | hh:mm | failed: passed late hh:mm | +4 more: 1 failed · 3 succeeded
-all read, Iris closed: Iris > idle | Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · okeanos@ seat | GitHub CLI (gh) is signed out | Disk is 93 % full | 5-hour: 0% · Pace: 31% · target 80% · Jobs: none
-all read, Iris open: Iris > idle | Windows 11 Pro · AC power · up 2 d · okeanos@ seat | GitHub CLI (gh) is signed out | Disk is 93 % full | CPU 23 % · RAM 50 % of 32 GB · Disk 93 % of 931 GB | Docker: 6 up · CI: unknown · 5-hour: 0% | Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, postgres-dev, redis-queue | Pool: idle · Pace: 31% · target 80% | Running jobs > none | Uptime, last 15 days > 93.5 % up | Nov 8 > Today | Claude Code: signed in · no running job · 1 process · GitHub CLI (gh): signed out
-all read, Iris extended: Iris | Idle · seen 9 min ago | CPU | 23% | RAM | 50% | Disk | 93% | 5-h limit | 0% | GitHub CLI (gh) is signed out · Disk is 93% full | AI accounts · 0 of 3 active | Account A | Account B | Account F · sign-in needed | Today: | Score 40 | 2 succeeded |  ·  | 1 failed |  ·  | 0 running |  ·  | 1 waiting | Show how the score was made | Last 24 h: | 2 of 3 succeeded (67%) |  ·  | 1 failed (33%) | Day plan | Account | Model | Effort | ETA | Result | Write the sample report |  · docs-site | Account A | Opus 5.6 | high | hh:mm | not started | Publish the sample package |  · demo-api | Account A | Sonnet 5.6 | max | hh:mm | failed: the package name is taken | Translate the sample page |  · website | Account B | Haiku 5.5 | medium | hh:mm | passed hh:mm | Test the sample form |  · website | Account B | Opus 5.6 | max | hh:mm | passed hh:mm
+all read, Iris closed: Iris > idle | Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · okeanos@ seat | No running job, CI checks unknown | GitHub CLI (gh) is signed out | Disk is 93 % full | 5-hour: 0% · Pace: 31% · target 80% · Jobs: none
+all read, Iris open: Iris > idle | Windows 11 Pro · AC power · up 2 d · okeanos@ seat | No running job, CI checks unknown | GitHub CLI (gh) is signed out | Disk is 93 % full | CPU 23 % · RAM 50 % of 32 GB · Disk 93 % of 931 GB | Docker: 6 up · CI: unknown · 5-hour: 0% | Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, postgres-dev, redis-queue | Pool: idle · Pace: 31% · target 80% | Running jobs > none | Uptime, last 15 days > 93.5 % up | Nov 8 > Today | Claude Code: signed in · no running job · 1 process · GitHub CLI (gh): signed out
+all read, Iris extended: Iris | Idle · no running job, CI checks unknown · seen 9 min ago | CPU | 23% | RAM | 50% | Disk | 93% | 5-h limit | 0% | GitHub CLI (gh) is signed out · Disk is 93% full | AI accounts · 0 of 3 active | Account A | Account B | Account F · sign-in needed | Today: | Score 40 | 2 succeeded |  ·  | 1 failed |  ·  | 0 running |  ·  | 1 waiting | Show how the score was made | Last 24 h: | 2 of 3 succeeded (67%) |  ·  | 1 failed (33%) | Day plan | Account | Model | Effort | ETA | Result | Write the sample report |  · docs-site | Account A | Opus 5.6 | high | hh:mm | not started | Publish the sample package |  · demo-api | Account A | Sonnet 5.6 | max | hh:mm | failed: the package name is taken | Translate the sample page |  · website | Account B | Haiku 5.5 | medium | hh:mm | passed hh:mm | Test the sample form |  · website | Account B | Opus 5.6 | max | hh:mm | passed hh:mm
 all read, Selene closed: Selene > offline | seen 2 min ago · Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) · CPU 23% · RAM no reading · Disk 30%
-all read, Selene open: Selene > offline | macOS (M4) · AC power · up 2 d · hyperion@ seat · seen 2 min ago | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | CPU 23 % · RAM no reading · Disk 30 % of 931 GB | Docker: not installed · CI: unknown | Running jobs > none | Uptime, last 15 days > 99 % up | Nov 8 > Today | Claude Code: signed in · no running job · GitHub CLI (gh): signed in
+all read, Selene open: Selene > offline | macOS (M4) · AC power · up 2 d · eurybia@ seat · seen 2 min ago | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | CPU 23 % · RAM no reading · Disk 30 % of 931 GB | Docker: not installed · CI: unknown | Running jobs > none | Uptime, last 15 days > 99 % up | Nov 8 > Today | Claude Code: signed in · no running job · GitHub CLI (gh): signed in
 all read, Selene extended: Selene | Offline · seen 2 min ago | CPU | 23% | RAM | no reading | Disk | 30% | 5-h limit | checking | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | AI accounts · 0 of 2 active | Account A | Account B | Today: | Score – | 1 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 1 waiting | Show how the score was made | Last 24 h: | 1 of 1 succeeded (100%) |  ·  | 0 failed (0%) | Day plan | Account | Model | Effort | ETA | Result | Build the sample Mac app |  · demo-app | Account B | Sonnet 5.6 | high | hh:mm | not started | Record the sample demo |  · demo-app | Account A | Opus 5.6 | max | hh:mm | passed hh:mm
 all read, Nyx closed: Nyx > not checked yet | Olympus not reached · CPU, RAM and disk: no reading
 all read, Nyx open: Nyx > not checked yet | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · Olympus not reached | CPU no reading · RAM no reading · Disk no reading | Running jobs > none | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: sign-in not checked yet · no running job · GitHub CLI (gh): not checked yet
@@ -511,17 +518,17 @@ all read, Forge extended: Forge | Working · seen 1 min ago | CPU | 61% | RAM | 
 all read, Rhea closed: Rhea > working | Windows 11 Pro · CPU 34% · RAM 62% · Disk 41% · rhea@ seat | 5-hour: 7% · Task: Build the sample tablet app
 all read, Rhea open: Rhea > working | Windows 11 Pro · AC power · up 3 d · rhea@ seat | CPU 34 % · RAM 62 % of 32 GB · Disk 41 % of 931 GB | Docker: not installed · CI: unknown | 5-hour 7% used (resets Nov 22, 6pm) | Running jobs > 1 | Build the sample tablet app · demo-app > ETA hh:mm | Account B · Opus 5.6 · high > 2 of 4 checks | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: signed in · 1 running job · 1 process · GitHub CLI (gh): signed in
 all read, Rhea extended: Rhea | Working · no heartbeat on record | CPU | 34% | RAM | 62% | Disk | 41% | 5-h limit | 7% | AI accounts · 1 of 1 active | Account B · 1 | Today: | Score – | 0 succeeded |  ·  | 0 failed |  ·  | 1 running |  ·  | 0 waiting | Last 24 h: | 1 of 1 succeeded (100%) |  ·  | 0 failed (0%) | Day plan | Account | Model | Effort | ETA | Result | Build the sample tablet app |  · demo-app | Account B | Opus 5.6 | high | hh:mm | 2 of 4 checks
-all read, Echo closed: Echo > idle · no job waiting | Android 16 · battery 84% · RAM 59% · Disk 30% · via Atlas | Jobs: none
-all read, Echo open: Echo > idle · no job waiting | Android 16 · charging · up 3 d · via Atlas | Battery 84 % · RAM 59 % of 11 GB · Disk 30 % of 224 GB | Running jobs > none | Uptime, last 15 days > no history yet | Nov 8 > Today
-all read, Echo extended: Echo | Idle · no job waiting · via Atlas | Battery | 84% | RAM | 59% | Disk | 30% | AI accounts · 0 of 1 active | Account A | Today: | Score – | 0 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 0 waiting | Last 24 h: | no finished job yet | Day plan: | no job today
-2 not read, Atlas closed: Atlas > working | Windows 11 Home · CPU 23% · RAM 50% · Disk 30% · kronos@ seat · seen 2 min ago · this PC | 5-hour: 18% · Pace: 64% · target 70% · Task: Make the landing page faster +2
-2 not read, Atlas open: Atlas > working | Windows 11 Home · AC, battery 80 % · up 2 d · kronos@ seat · seen 2 min ago · this PC | CPU 23 % · RAM 50 % of 32 GB · Disk 30 % of 931 GB | Docker: 5 up · CI: 4/4 up · 1 busy | Pool: demo-app#147 · Pace: 64% · target 70% | 5-hour 18% used (resets Nov 22, 4:20pm) | Running jobs > 3 · 1 claude -p run | Make the landing page faster · website > ETA hh:mm | Account B · Opus 5.6 · high > 1 of 4 checks | Run the sample checks · demo-app > ETA hh:mm | Account A · Opus 5.6 · max > 3 of 5 checks | Move the sample data to the new tables · demo-api > late · ETA hh:mm | Account C · Sonnet 5.6 · max > 2 of 6 checks | Busy runners: runner-1 | Containers > 5 containers running | runner-1 > Up 5 hours | runner-2 > Up 5 hours | runner-3 > Up 5 hours | cache > Up 2 days | db > Up 2 days | Uptime, last 15 days > 100 % up | Nov 8 > Today | Claude Code: signed in · 3 running jobs · 1 claude -p run · 4 processes · GitHub CLI (gh): signed in
+all read, Echo closed: Echo > idle · no job waiting | Android 16 · battery 84% · RAM 59% · Disk 30% · via Atlas | No running job | Jobs: none
+all read, Echo open: Echo > idle · no job waiting | Android 16 · charging · up 3 d · via Atlas | No running job | Battery 84 % · RAM 59 % of 11 GB · Disk 30 % of 224 GB | Running jobs > none | Uptime, last 15 days > no history yet | Nov 8 > Today
+all read, Echo extended: Echo | Idle · no running job, no job waiting · via Atlas | Battery | 84% | RAM | 59% | Disk | 30% | AI accounts · 0 of 1 active | Account A | Today: | Score – | 0 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 0 waiting | Last 24 h: | no finished job yet | Day plan: | no job today
+2 not read, Atlas closed: Atlas > working | Windows 11 Home · CPU 23% · RAM 50% · Disk 30% · pallas@ seat · seen 2 min ago · this PC | 5-hour: 18% · Pace: 64% · target 70% · Task: Make the landing page faster +2
+2 not read, Atlas open: Atlas > working | Windows 11 Home · AC, battery 80 % · up 2 d · pallas@ seat · seen 2 min ago · this PC | CPU 23 % · RAM 50 % of 32 GB · Disk 30 % of 931 GB | Docker: 5 up · CI: 4/4 up · 1 busy | Pool: demo-app#147 · Pace: 64% · target 70% | 5-hour 18% used (resets Nov 22, 4:20pm) | Running jobs > 3 · 1 claude -p run | Make the landing page faster · website > ETA hh:mm | Account B · Opus 5.6 · high > 1 of 4 checks | Run the sample checks · demo-app > ETA hh:mm | Account A · Opus 5.6 · max > 3 of 5 checks | Move the sample data to the new tables · demo-api > late · ETA hh:mm | Account C · Sonnet 5.6 · max > 2 of 6 checks | Busy runners: runner-1 | Containers > 5 containers running | runner-1 > Up 5 hours | runner-2 > Up 5 hours | runner-3 > Up 5 hours | cache > Up 2 days | db > Up 2 days | Uptime, last 15 days > 100 % up | Nov 8 > Today | Claude Code: signed in · 3 running jobs · 1 claude -p run · 4 processes · GitHub CLI (gh): signed in
 2 not read, Atlas extended: Atlas | Working · seen 2 min ago | CPU | 23% | RAM | 50% | Disk | 30% | 5-h limit | 18% | AI accounts · 3 of 6 active | Account A · 1 | Account B · 1 | Account C · 1 late | Account D | Account E · sign-in needed | Account F | Today: | Score 89 | 3 succeeded |  ·  | 2 failed |  ·  | 2 running |  ·  | 3 waiting | Show how the score was made | Last 24 h: | 7 of 9 succeeded (78%) |  ·  | 2 failed (22%) | Day plan | Account | Model | Effort | ETA | Result | Make the landing page faster |  · website | Account B | Opus 5.6 | high | hh:mm | 1 of 4 checks | Run the sample checks |  · demo-app | Account A | Opus 5.6 | max | hh:mm | 3 of 5 checks | Write the release notes |  · demo-app | Account A | Sonnet 5.6 | max | hh:mm | not started | Update the sample pictures |  · docs-site | Account D | Haiku 5.5 | medium | hh:mm | not started | Draw the sample chart |  · demo-app | Account B | Opus 5.6 | max | hh:mm | not started | Check the sample links |  · website | Account B | Haiku 5.5 | medium | hh:mm | failed: passed late hh:mm | +4 more: 1 failed · 3 succeeded
-2 not read, Iris closed: Iris > idle | Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · okeanos@ seat | GitHub CLI (gh) is signed out | Disk is 93 % full | 5-hour: 0% · Pace: 31% · target 80% · Jobs: none
-2 not read, Iris open: Iris > idle | Windows 11 Pro · AC power · up 2 d · okeanos@ seat | GitHub CLI (gh) is signed out | Disk is 93 % full | CPU 23 % · RAM 50 % of 32 GB · Disk 93 % of 931 GB | Docker: 6 up · CI: unknown · 5-hour: 0% | Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, postgres-dev, redis-queue | Pool: idle · Pace: 31% · target 80% | Running jobs > none | Uptime, last 15 days > 93.5 % up | Nov 8 > Today | Claude Code: signed in · no running job · 1 process · GitHub CLI (gh): signed out
-2 not read, Iris extended: Iris | Idle · seen 9 min ago | CPU | 23% | RAM | 50% | Disk | 93% | 5-h limit | 0% | GitHub CLI (gh) is signed out · Disk is 93% full | AI accounts · 0 of 3 active | Account A | Account B | Account F · sign-in needed | Today: | Score 40 | 2 succeeded |  ·  | 1 failed |  ·  | 0 running |  ·  | 1 waiting | Show how the score was made | Last 24 h: | 2 of 3 succeeded (67%) |  ·  | 1 failed (33%) | Day plan | Account | Model | Effort | ETA | Result | Write the sample report |  · docs-site | Account A | Opus 5.6 | high | hh:mm | not started | Publish the sample package |  · demo-api | Account A | Sonnet 5.6 | max | hh:mm | failed: the package name is taken | Translate the sample page |  · website | Account B | Haiku 5.5 | medium | hh:mm | passed hh:mm | Test the sample form |  · website | Account B | Opus 5.6 | max | hh:mm | passed hh:mm
+2 not read, Iris closed: Iris > idle | Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · okeanos@ seat | No running job, CI checks unknown | GitHub CLI (gh) is signed out | Disk is 93 % full | 5-hour: 0% · Pace: 31% · target 80% · Jobs: none
+2 not read, Iris open: Iris > idle | Windows 11 Pro · AC power · up 2 d · okeanos@ seat | No running job, CI checks unknown | GitHub CLI (gh) is signed out | Disk is 93 % full | CPU 23 % · RAM 50 % of 32 GB · Disk 93 % of 931 GB | Docker: 6 up · CI: unknown · 5-hour: 0% | Containers: build-runner-1, build-runner-2, build-runner-3, buildkit-cache, postgres-dev, redis-queue | Pool: idle · Pace: 31% · target 80% | Running jobs > none | Uptime, last 15 days > 93.5 % up | Nov 8 > Today | Claude Code: signed in · no running job · 1 process · GitHub CLI (gh): signed out
+2 not read, Iris extended: Iris | Idle · no running job, CI checks unknown · seen 9 min ago | CPU | 23% | RAM | 50% | Disk | 93% | 5-h limit | 0% | GitHub CLI (gh) is signed out · Disk is 93% full | AI accounts · 0 of 3 active | Account A | Account B | Account F · sign-in needed | Today: | Score 40 | 2 succeeded |  ·  | 1 failed |  ·  | 0 running |  ·  | 1 waiting | Show how the score was made | Last 24 h: | 2 of 3 succeeded (67%) |  ·  | 1 failed (33%) | Day plan | Account | Model | Effort | ETA | Result | Write the sample report |  · docs-site | Account A | Opus 5.6 | high | hh:mm | not started | Publish the sample package |  · demo-api | Account A | Sonnet 5.6 | max | hh:mm | failed: the package name is taken | Translate the sample page |  · website | Account B | Haiku 5.5 | medium | hh:mm | passed hh:mm | Test the sample form |  · website | Account B | Opus 5.6 | max | hh:mm | passed hh:mm
 2 not read, Selene closed: Selene > offline | seen 2 min ago · Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) · CPU 23% · RAM no reading · Disk 30%
-2 not read, Selene open: Selene > offline | macOS (M4) · AC power · up 2 d · hyperion@ seat · seen 2 min ago | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | CPU 23 % · RAM no reading · Disk 30 % of 931 GB | Docker: not installed · CI: unknown | Running jobs > none | Uptime, last 15 days > 99 % up | Nov 8 > Today | Claude Code: signed in · no running job · GitHub CLI (gh): signed in
+2 not read, Selene open: Selene > offline | macOS (M4) · AC power · up 2 d · eurybia@ seat · seen 2 min ago | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | CPU 23 % · RAM no reading · Disk 30 % of 931 GB | Docker: not installed · CI: unknown | Running jobs > none | Uptime, last 15 days > 99 % up | Nov 8 > Today | Claude Code: signed in · no running job · GitHub CLI (gh): signed in
 2 not read, Selene extended: Selene | Offline · seen 2 min ago | CPU | 23% | RAM | no reading | Disk | 30% | 5-h limit | checking | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | AI accounts · 0 of 2 active | Account A | Account B | Today: | Score – | 1 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 1 waiting | Show how the score was made | Last 24 h: | 1 of 1 succeeded (100%) |  ·  | 0 failed (0%) | Day plan | Account | Model | Effort | ETA | Result | Build the sample Mac app |  · demo-app | Account B | Sonnet 5.6 | high | hh:mm | not started | Record the sample demo |  · demo-app | Account A | Opus 5.6 | max | hh:mm | passed hh:mm
 2 not read, Nyx closed: Nyx > not checked yet | Olympus not reached · CPU, RAM and disk: no reading
 2 not read, Nyx open: Nyx > not checked yet | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · Olympus not reached | CPU no reading · RAM no reading · Disk no reading | Running jobs > none | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: sign-in not checked yet · no running job · GitHub CLI (gh): not checked yet
@@ -538,16 +545,16 @@ all read, Echo extended: Echo | Idle · no job waiting · via Atlas | Battery | 
 not read, Rhea: closed tile says no reading yes, open tile for each value yes, extended card for each value yes, a value that starts with 0 none
 not read, Echo: closed tile says no reading yes, open tile for each value yes, extended card for each value yes, a value that starts with 0 none
 list row, all read: Windows | Rhea | working · no heartbeat on record |  | Windows 11 Pro | no heartbeat | 1 | 34 % | 41 % | no history yet | No heartbeat
-list row, all read: Android | Echo | idle · via Atlas |  | Android 16 |  | 0 |  | 30 % | no history yet | 
+list row, all read: Android | Echo | idle · no running job, no job waiting · via Atlas |  | Android 16 |  | 0 |  | 30 % | no history yet | 
 list row, 2 not read: Windows | Rhea | working · no heartbeat on record |  | Windows 11 Pro | no heartbeat | 1 | no reading | no reading | no history yet | No heartbeat
 list row, 2 not read: Android | Echo | offline · via Atlas |  | Android 16 |  | 0 |  | no reading | no history yet | Offline: not connected to the debug bridge on Atlas
 filter os android: Echo, saved and read back android; cpu order FG RH AT IR SE NY EC
 battery gauge: 95 % plain, 30 % plain, 29 % yellow, 0 % yellow, no reading plain
 offline line in 72 characters: seen 2 min ago · Offline: a reason that is too long · CPU 23% · Disk 30%
-offline line in 60 characters: seen 2 min ago · Offline: a reason tha… · CPU 23% · Disk 30%
-offline line in 40 characters: seen 2 min ago · O… · CPU 23% · Disk 30%
+offline line in 60 characters: seen 2 min ago · Offline: a reason… · CPU 23% · Disk 30%
+offline line in 40 characters: seen 2 min ago · … · CPU 23% · Disk 30%
 offline line in 10 characters: seen 2 min ago · … · CPU 23% · Disk 30%
-3 disks, closed tile: Windows 11 Home · CPU 23% · RAM 50% · fullest disk 80% · kronos@ seat · seen 2 min ago · this PC
+3 disks, closed tile: Windows 11 Home · CPU 23% · RAM 50% · fullest disk 80% · pallas@ seat · seen 2 min ago · this PC
 ## every row shows its score
 card, 1920x1080 px at 100%: scores missing none, parts over each other none, cut without a tooltip none
 extended view, 1920x1080 px at 100%: scores missing none, parts over each other none, cut without a tooltip none
@@ -572,8 +579,8 @@ another score is seen at 100%, card: on every machine; extended view: on every m
 another score is seen at 200%, card: on every machine; extended view: on every machine; pill: on every machine
 PC 1, card: Working | Score 96; extended view: Working | seen 2 min ago | Score 96
 PC 2, card: Working | no heartbeat | Score 100; extended view: Working | no heartbeat on record | Score 100
-PC 3, card: Idle | no job waiting | Score 71; extended view: Idle | no job waiting · seen 2 min ago | Score 71
-PC 4, card: Idle | sign-in needed | no heartbeat | Score 88; extended view: Idle | sign-in needed · no heartbeat on record | Score 88
+PC 3, card: Idle | no job waiting | Score 71; extended view: Idle | no running job, no job waiting · seen 2 min ago | Score 71
+PC 4, card: Idle | sign-in needed | no heartbeat | Score 88; extended view: Idle | no running job, sign-in needed · no heartbeat on record | Score 88
 PC 5, card: No data | Score 83; extended view: No data | seen 2 min ago | Score 83
 PC 6, card: No data | no heartbeat | Score –; extended view: No data | no heartbeat on record | Score –
 PC 7, card: Offline | Score 35; extended view: Offline | seen 2 min ago | Score 35
@@ -599,16 +606,37 @@ grouped at 100%, fits yes, not in words: heartbeat none, reason none, limit and 
 grouped at 150%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
 long names at 100%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
 long names at 150%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
+working rule at 100%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
+working rule at 150%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
 state, plan data: Atlas working, Iris idle, Selene offline, Nyx not checked yet
-state, no plan data: Atlas no data, Iris no data, Selene offline, Nyx not checked yet
-state, old plan data: Atlas no data, Iris no data, Selene offline, Nyx not checked yet
+state, no plan data: Atlas working, Iris no data, Selene offline, Nyx not checked yet
+state, old plan data: Atlas working, Iris no data, Selene offline, Nyx not checked yet
 state, a machine that is not in it: Atlas working, Iris idle, Build box no data
 state, a phone that is not in it: Atlas working, Iris idle, Selene offline, Nyx not checked yet, Forge working, Rhea working, Echo idle, Lyra no data
 state, first run: Atlas not checked yet, Iris not checked yet, Selene not checked yet, Nyx not checked yet
 first run, score: Score –, Score –, Score –, Score –
 list, score: Atlas 89, Iris 40, Selene –, Nyx –
+list, state: Atlas working, Iris idle · no running job, CI checks unknown, Selene working · 1 CI check running, Nyx offline · Olympus not reached, Forge idle · cooling, next check at hh:mm, CI checks unknown, Rhea working · 2 claude -p runs · no heartbeat on record, Echo working · plan draft 6 min ago · via Atlas
+list, state cut: none
 line in 70 characters: Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · okeanos@ seat
 line in 50 characters: Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% …
 line in 40 characters: … CPU 23% · RAM 50% · Disk 93% …
 line in 31 characters: … CPU 23% · RAM 50% · Disk 93%
-line in 28 characters: CPU 23% · RAM 50% · Disk 93%
+line in 28 characters: … RAM 50% · Disk 93% …
+line in 60 characters, 2 parts not shown: Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · +2 more
+line in 50 characters, 2 parts not shown: Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% …
+line in 43 characters, 2 parts not shown: … CPU 23% · RAM 50% · Disk 93% · +3 more
+line in 33 characters, 2 parts not shown: … CPU 23% · RAM 50% · Disk 93% …
+line in 31 characters, 2 parts not shown: … CPU 23% · RAM 50% · Disk 93%
+## every part that is left out has a sign
+4 machines, 24 tiles: parts without a sign none; tasks cut inside a word none
+busy, 24 tiles: parts without a sign none; tasks cut inside a word none
+2 of 7 not read, 42 tiles: parts without a sign none; tasks cut inside a word none
+lost network, 42 tiles: parts without a sign none; tasks cut inside a word none
+grouped, 48 tiles: parts without a sign none; tasks cut inside a word none
+7 machines, 42 tiles: parts without a sign none; tasks cut inside a word none
+long names, 48 tiles: parts without a sign none; tasks cut inside a word none
+full tiles, 48 tiles: parts without a sign none; tasks cut inside a word none
+working rule, 42 tiles: parts without a sign none; tasks cut inside a word none
+long tasks, 42 tiles: parts without a sign none; tasks cut inside a word none
+first run, 24 tiles: parts without a sign none; tasks cut inside a word none
