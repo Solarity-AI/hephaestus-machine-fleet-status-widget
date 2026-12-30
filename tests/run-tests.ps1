@@ -9,15 +9,18 @@
 # One section while you work (the full run is still the check before a pull request):
 #       powershell -ExecutionPolicy Bypass -File tests/run-tests.ps1 -Only levels
 #       (plan, levels, probe, ux, strip, render, install, package, agents; several as -Only plan,ux)
+# The install section has 2 parts that also run alone (-Only install/swap or install/updater). For a pull request,
+# tests/pick-tests.mjs picks the names: it holds which file each of them reads, so keep it in step with this file.
 param([string[]]$Only = @())
 $ErrorActionPreference = 'Stop'
 $sections = 'plan', 'levels', 'probe', 'ux', 'strip', 'render', 'install', 'package', 'agents'
+$parts = 'install/swap', 'install/updater'
 # powershell -File passes "-Only plan,ux" as 1 string: split it here.
 $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
 foreach ($s in $Only) {
-    if ($sections -notcontains $s) { Write-Host "X unknown section '$s': use $($sections -join ', ')" -ForegroundColor Red; exit 1 }
+    if (($sections + $parts) -notcontains $s) { Write-Host "X unknown section '$s': use $(($sections + $parts) -join ', ')" -ForegroundColor Red; exit 1 }
 }
-function Test-Section([string]$name) { return $Only.Count -eq 0 -or $Only -contains $name }
+function Test-Section([string]$name) { return $Only.Count -eq 0 -or $Only -contains $name -or $Only -contains ($name -split '/')[0] }
 
 $root = Split-Path $PSScriptRoot -Parent
 $fx = Join-Path $PSScriptRoot 'fixtures'
@@ -249,14 +252,20 @@ if (Test-Section 'render') {
     Write-Result (($st.machines | Where-Object { $_.uptimeDailyPercent.Count -eq 15 }).Count -eq 4 -and $st.PSObject.Properties.Name -contains 'configError') 'status.json has 15 days of uptime per machine and configError' ''
 }
 
-if (Test-Section 'install') {
+if ((Test-Section 'install/swap') -or (Test-Section 'install/updater')) {
+    # What both parts of the install section use: a scratch folder, install.ps1's text and its release check call.
+    $tmp = Join-Path $out 'install'
+    if (Test-Path $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+    New-Item -ItemType Directory -Force $tmp | Out-Null
+    $text = [IO.File]::ReadAllText((Join-Path $root 'install.ps1'))
+    $iRu = $text.IndexOf('Register-ReleaseUpdate -Updater')
+}
+
+if (Test-Section 'install/swap') {
     Write-Host ''
     Write-Host 'Installer self-test gate and safe swap' -ForegroundColor Cyan
     # The real install.ps1 is never run here: its swap functions run on stub files in a scratch folder.
     . (Join-Path $root 'tools\install-swap.ps1')
-    $tmp = Join-Path $out 'install'
-    if (Test-Path $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
-    New-Item -ItemType Directory -Force $tmp | Out-Null
     $report = Join-Path $tmp 'selftest.txt'
     Write-Result (Invoke-SelfTest $exe $report) 'the new build passes --selftest' ("(report: " + $(if (Test-Path $report) { (Get-Content $report -Encoding UTF8) -join ' | ' } else { 'none' }) + ")")
     $lastLine = if (Test-Path $report) { @(Get-Content $report -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })[-1] } else { '' }
@@ -278,7 +287,7 @@ if (Test-Section 'install') {
     [void](Backup-Exe $inst); Remove-OldExe $inst
     Write-Result (-not (Test-Path $old)) 'a passing install removes the kept copy' ''
     # install.ps1 itself: it parses, and runs the self-test gate before it backs up and replaces the installed exe.
-    $errs = $null; $text = [IO.File]::ReadAllText((Join-Path $root 'install.ps1'))
+    $errs = $null
     [void][System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$errs)
     Write-Result ($errs.Count -eq 0) 'install.ps1 parses' (($errs | ForEach-Object { $_.Message }) -join ' | ')
     $iGate = $text.IndexOf('Invoke-SelfTest $new'); $iBackup = $text.IndexOf('Backup-Exe $exe'); $iUndo = $text.IndexOf('Undo-Install "')
@@ -299,9 +308,11 @@ if (Test-Section 'install') {
     Write-Result ($stopFn -match 'taskkill\.exe.*\/T \/F') 'install.ps1 Stop-Widget terminates the full widget process tree' ''
     Write-Result ($text -match '(?s)Register-ScheduledTask.*?Start-ScheduledTask.*?catch\s*\{\s*Undo-Install') 'install.ps1 rolls back via Undo-Install if scheduled task registration or start fails' ''
     # The hourly release check is turned on last, after the new version runs, and a failure there never stops it.
-    $iOld = $text.IndexOf('Remove-OldExe $exe'); $iRu = $text.IndexOf('Register-ReleaseUpdate -Updater')
+    $iOld = $text.IndexOf('Remove-OldExe $exe')
     Write-Result ($iOld -gt 0 -and $iRu -gt $iOld -and $text.Substring($iRu) -notmatch 'throw|Undo-Install') 'install.ps1 turns on the release check only after a good install, and never fails on it' "(reported in $iOld, release check $iRu)"
+}
 
+if (Test-Section 'install/updater') {
     Write-Host ''
     Write-Host 'Hourly release check (widget-release-update.ps1)' -ForegroundColor Cyan
     . (Join-Path $root 'tools\release-update.ps1')
