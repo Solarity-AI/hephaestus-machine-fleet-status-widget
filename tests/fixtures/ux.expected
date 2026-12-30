@@ -186,21 +186,21 @@ work parse cut off: ok False, runs 1, error the work check's answer was cut off
 feed, 4 machines: AT 3 (working), IR none (idle), SE none (idle), NY none (idle)
 feed, 5 machines: AT 3 (working), FG 2 (working), IR none (idle), SE none (idle), NY none (idle)
 feed with a byte order mark and other keys: AT 3 (working), IR none (idle), SE none (idle), NY none (idle)
-feed refused, no file: AT no plan data (no data), IR no plan data (no data), SE no plan data (no data), NY no plan data (no data)
-feed refused, : AT no plan data (no data), IR no plan data (no data), SE no plan data (no data), NY no plan data (no data)
-feed refused, not json: AT no plan data (no data), IR no plan data (no data), SE no plan data (no data), NY no plan data (no data)
-feed refused, []: AT no plan data (no data), IR no plan data (no data), SE no plan data (no data), NY no plan data (no data)
-feed refused, {"schema":1,"machines":[: AT no plan data (no data), IR no plan data (no data), SE no plan data (no data), NY no plan data (no data)
-feed refused, {"schema":2,"machines":[]}: AT no plan data (no data), IR no plan data (no data), SE no plan data (no data), NY no plan data (no data)
-feed refused, {"machines":[]}: AT no plan data (no data), IR no plan data (no data), SE no plan data (no data), NY no plan data (no data)
-feed without a machine: AT none (idle), IR no plan data (no data), SE no plan data (no data), NY no plan data (no data)
+feed refused, no file: AT no data (no data), IR no data (no data), SE no data (no data), NY no data (no data)
+feed refused, : AT no data (no data), IR no data (no data), SE no data (no data), NY no data (no data)
+feed refused, not json: AT no data (no data), IR no data (no data), SE no data (no data), NY no data (no data)
+feed refused, []: AT no data (no data), IR no data (no data), SE no data (no data), NY no data (no data)
+feed refused, {"schema":1,"machines":[: AT no data (no data), IR no data (no data), SE no data (no data), NY no data (no data)
+feed refused, {"schema":2,"machines":[]}: AT no data (no data), IR no data (no data), SE no data (no data), NY no data (no data)
+feed refused, {"machines":[]}: AT no data (no data), IR no data (no data), SE no data (no data), NY no data (no data)
+feed without a machine: AT none (idle), IR no data (no data), SE no data (no data), NY no data (no data)
 feed 15 min old: AT 3 (working)
 feed 15.9 min old: AT plan data is 15 min old (no data)
 feed 16 min old: AT plan data is 16 min old (no data)
 feed 90 min old: AT plan data is 90 min old (no data)
 feed -30 min old: AT plan data is dated in the future (no data)
 feed without its time: AT plan data has no time (no data)
-feed ids: ON 1 (working), MA 1 (working), TH 1 (working), FO 1 (working), M2 no plan data (no data)
+feed ids: ON 1 (working), MA 1 (working), TH 1 (working), FO 1 (working), M2 no data (no data)
 job Past its ETA: failed, late, still running, ETA hh:mm, end unknown, 2 of 5 checks, unknown · unknown · unknown, runs now True
 job After its ETA: failed, passed late hh:mm, ETA hh:mm, end hh:mm, 5 of 5 checks, unknown · unknown · unknown, runs now False
 job On time: succeeded, ETA hh:mm, end hh:mm, 5 of 5 checks, unknown · unknown · unknown, runs now False
@@ -241,9 +241,9 @@ low card: Nyx | Not checked yet | CPU | no reading | RAM | no reading | Disk | n
 low card: Forge | Working · seen 1 min ago | CPU | 61% | RAM | 44% | Disk | 35% | 5-h limit | 42% | AI accounts · 1 of 3 active
 busy view: cards 930x510, all equal, no scroll bar, hidden 10 2 0 0, rows to click 2: +10 more: 2 running · 3 waiting · 2 failed · 3 succeeded
 busy view, Atlas opened: cards 930x873, all equal, scrolls, hidden 0 0 0 0, rows to click 1: Show fewer
-card, no feed: no data · seen 2 min ago | AI accounts: | No plan data | Today: | Score 89 | No plan data | Show how the score was made | Last 24 h: | No plan data | Day plan: | No plan data
-card, broken feed: no data · seen 2 min ago | AI accounts: | No plan data | Today: | Score 89 | No plan data | Show how the score was made | Last 24 h: | No plan data | Day plan: | No plan data
-card, not in the feed: no data · seen 2 min ago | AI accounts: | No plan data | Today: | Score 89 | No plan data | Show how the score was made | Last 24 h: | No plan data | Day plan: | No plan data
+card, no feed: no data · seen 2 min ago | AI accounts: | no data | Today: | Score 89 | no data | Show how the score was made | Last 24 h: | no data | Day plan: | no data
+card, broken feed: no data · seen 2 min ago | AI accounts: | no data | Today: | Score 89 | no data | Show how the score was made | Last 24 h: | no data | Day plan: | no data
+card, not in the feed: no data · seen 2 min ago | AI accounts: | no data | Today: | Score 89 | no data | Show how the score was made | Last 24 h: | no data | Day plan: | no data
 card, 42 min old: no data · seen 2 min ago | AI accounts · 3 of 6 active | plan data is 42 min old | Account A · 1 | Account B · 1 | Account C · 1 late | Account D | Account E · sign-in needed | Account F | Today: | Score 89 | 3 succeeded | 2 failed | 2 running | 3 waiting | Show how the score was made | Last 24 h: | 7 of 9 succeeded (78%) | 2 failed (22%) | Day plan | Account | Model | Effort | ETA | Result | Make the landing | page faster | website | Account B | Opus 5.6 | high | hh:mm | 1 of 4 checks | Run the sample | checks | demo-app | Account A | Opus 5.6 | max | hh:mm | 3 of 5 checks | Write the release | notes |  · demo-app | Account A | Sonnet 5.6 | max | hh:mm | not started | Update the | sample pictures | docs-site | Account D | Haiku 5.5 | medium | hh:mm | not started | Draw the sample | chart |  · demo-app | Account B | Opus 5.6 | max | hh:mm | not started | Day plan, continued | Account | Model | Effort | ETA | Result | Check the sample | links |  · website | Account B | Haiku 5.5 | medium | hh:mm | failed: passed | late hh:mm | Move the sample | data to the new | tables |  · demo-api | Account C | Sonnet 5.6 | max | hh:mm | failed: late, still | running | Fix the sample | typos |  · docs-site | Account A | Haiku 5.5 | low | hh:mm | passed hh:mm | Add a search box | to the docs | docs-site | Account D | Opus 5.6 | high | hh:mm | passed hh:mm | Upgrade the | sample packages | demo-api | Account A | Sonnet 5.6 | max | hh:mm | passed hh:mm
 card, parts missing: idle · seen 2 min ago | AI accounts · unknown of 2 active | Account A · unknown | Account B | Today: | Score 89 | unknown succeeded | 1 failed | unknown running | unknown waiting | Show how the score was made | Last 24 h: | unknown | Day plan | Account | Model | Effort | ETA | Result | Only a title | unknown | unknown | unknown | unknown | unknown
 chips: A · active | B · 1 + 1 late | C · 1 late | D · sign-in needed | E · unknown
@@ -267,7 +267,7 @@ score detail, 6 texts of 400 characters, 4 machines at 2560x1387, 100%: whole Tr
 score detail, 6 texts of 400 characters, 5 machines at 2560x1387, 100%: whole True, texts cut 0, every plan row inside its card True, no job lost True
 score detail, 6 texts of 400 characters, 4 machines at 700x700, 100%: whole True, texts cut 0, every plan row inside its card True, no job lost True
 score detail, 6 texts of 400 characters, 5 machines at 700x700, 100%: whole True, texts cut 0, every plan row inside its card True, no job lost True
-words of every view: over 1000 texts, 0 with a removed word
+words of every view: over 1000 texts, 0 with a removed word, 0 with another word for no data
 details button at 1.25: inside the card
 details window at 1.25: as wide as the window, taller, scrolls, the gutter all around; after a resize: as wide as the window, taller, scrolls, the gutter all around
 details window, larger: as wide as the window, as tall, no scroll bar, the gutter all around; Atlas opened: as wide as the window, taller, scrolls, the gutter all around; closed again: as wide as the window, as tall, no scroll bar, the gutter all around
@@ -372,6 +372,7 @@ filter os linux: none
 filter os macos: SE
 sort name: AT IR NY SE
 sort state: AT IR SE NY
+sort score: AT IR SE NY
 sort os: SE NY AT IR
 sort seen: AT SE IR NY
 sort jobs: AT IR SE NY
@@ -379,10 +380,10 @@ sort cpu: AT IR SE NY
 sort disk: IR AT SE NY
 sort uptime: IR SE AT NY
 filter offline windows: NY
-list row AT: Atlas (this PC) | working · seen 2 min ago | Windows 11 Home | 2 min ago | 3 | 23 % | 30 % | 100 % | 
-list row IR: Iris | idle · seen 9 min ago | Windows 11 Pro | 9 min ago | 0 | 23 % | 93 % | 93.5 % | Heartbeat 9 min old; GitHub CLI (gh) is signed out; Disk is 93 % full
-list row SE: Selene | offline · seen 2 min ago | macOS (M4) | 2 min ago | 0 | 23 % | 30 % | 99 % | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
-list row NY: Nyx | offline · Olympus not reached | Windows 10 Pro | no heartbeat | 0 | no reading | no reading | no history yet | Offline: not checked yet
+list row AT: Atlas (this PC) | working · seen 2 min ago | 89 | Windows 11 Home | 2 min ago | 3 | 23 % | 30 % | 100 % | 
+list row IR: Iris | idle · seen 9 min ago | 40 | Windows 11 Pro | 9 min ago | 0 | 23 % | 93 % | 93.5 % | Heartbeat 9 min old; GitHub CLI (gh) is signed out; Disk is 93 % full
+list row SE: Selene | offline · seen 2 min ago | – | macOS (M4) | 2 min ago | 0 | 23 % | 30 % | 99 % | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer)
+list row NY: Nyx | not checked yet · Olympus not reached | – | Windows 10 Pro | no heartbeat | 0 | no reading | no reading | no history yet | 
 view settings: search 'demo = api', state offline, os macos, sort cpu, alerts False, round trip True
 view settings damaged: state '', os '', sort '', search 200 characters
 card alert: Olympus not reached (timed out): readings come from the widget's own check
@@ -416,7 +417,7 @@ probe extras: docker up, containers runner-a,db, pool known True, jobs demo-app#
 probe extras without a pool: docker none, pool known False, pool text idle, pace cell none
 worker.json current: "current": { "repo": "Example/api", "issue": 9 } => api#9, idle ''
 ## closed tiles, Atlas open (sample)
-title | Machines | 1 working · 1 idle · 2 offline · 4/4 runners online · 3 jobs running · 1 claude -p run
+title | Machines | 1 working · 1 idle · 1 offline · 1 not checked yet · 4/4 runners online · 3 jobs running · 1 claude -p run
 head | Atlas | working
 text | Windows 11 Home · AC, battery 80 % · up 2 d · kronos@ seat · seen 2 min ago · this PC
 bars | CPU 23 % · RAM 50 % of 32 GB · Disk 30 % of 931 GB
@@ -438,8 +439,8 @@ warn | Disk is 93 % full
 kv | 5-hour: 0% · Pace: 31% · target 80% · Jobs: none
 head | Selene | offline
 text | seen 2 min ago · Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) · CPU 23% · RAM no reading · Disk 30%
-head | Nyx | offline
-text | Olympus not reached · Offline: not checked yet · CPU, RAM and disk: no reading
+head | Nyx | not checked yet
+text | Olympus not reached · CPU, RAM and disk: no reading
 alert | Olympus not reached (timed out): readings come from the widget's own check
 button | Show more details | all work on every machine
 foot | Updated hh:mm · every 60 s · sign-in every 10 min · point at a machine · click the pill again to close · right-click for the menu
@@ -501,8 +502,8 @@ all read, Iris extended: Iris | Idle · seen 9 min ago | CPU | 23% | RAM | 50% |
 all read, Selene closed: Selene > offline | seen 2 min ago · Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) · CPU 23% · RAM no reading · Disk 30%
 all read, Selene open: Selene > offline | macOS (M4) · AC power · up 2 d · hyperion@ seat · seen 2 min ago | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | CPU 23 % · RAM no reading · Disk 30 % of 931 GB | Docker: not installed · CI: unknown | Running jobs > none | Uptime, last 15 days > 99 % up | Nov 8 > Today | Claude Code: signed in · no running job · GitHub CLI (gh): signed in
 all read, Selene extended: Selene | Offline · seen 2 min ago | CPU | 23% | RAM | no reading | Disk | 30% | 5-h limit | checking | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | AI accounts · 0 of 2 active | Account A | Account B | Today: | Score – | 1 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 1 waiting | Show how the score was made | Last 24 h: | 1 of 1 succeeded (100%) |  ·  | 0 failed (0%) | Day plan | Account | Model | Effort | ETA | Result | Build the sample Mac app |  · demo-app | Account B | Sonnet 5.6 | high | hh:mm | not started | Record the sample demo |  · demo-app | Account A | Opus 5.6 | max | hh:mm | passed hh:mm
-all read, Nyx closed: Nyx > offline | Olympus not reached · Offline: not checked yet · CPU, RAM and disk: no reading
-all read, Nyx open: Nyx > offline | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · Olympus not reached | Offline: not checked yet | CPU no reading · RAM no reading · Disk no reading | Running jobs > none | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: sign-in not checked yet · no running job · GitHub CLI (gh): not checked yet
+all read, Nyx closed: Nyx > not checked yet | Olympus not reached · CPU, RAM and disk: no reading
+all read, Nyx open: Nyx > not checked yet | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · Olympus not reached | CPU no reading · RAM no reading · Disk no reading | Running jobs > none | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: sign-in not checked yet · no running job · GitHub CLI (gh): not checked yet
 all read, Nyx extended: Nyx | Not checked yet · Olympus not reached | CPU | no reading | RAM | no reading | Disk | no reading | 5-h limit | checking | AI accounts · 0 of 1 active | Account A | Today: | Score – | 0 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 0 waiting | Last 24 h: | no finished job yet | Day plan: | no job today
 all read, Forge closed: Forge > working | Ubuntu 22.04 · CPU 61% · RAM 44% · Disk 35% · forge@ seat · seen 1 min ago | 5-hour: 42% · Task: Build the nightly sample +1
 all read, Forge open: Forge > working | Ubuntu 22.04 · AC power · up 21 d · forge@ seat · seen 1 min ago | CPU 61 % · RAM 44 % of 64 GB · Disk 35 % of 1.8 TB | Docker: 3 up · CI: unknown | 5-hour 42% used (resets Nov 22, 3:10pm) | Running jobs > 2 | Build the nightly sample · demo-app > ETA hh:mm | Account D · Opus 5.6 · max > 2 of 3 checks | Check the sample backups · demo-api > ETA hh:mm | Account D · Opus 5.6 · high > 1 of 2 checks | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: signed in · 2 running jobs · 2 processes · GitHub CLI (gh): signed in
@@ -522,8 +523,8 @@ all read, Echo extended: Echo | Idle · no job waiting · via Atlas | Battery | 
 2 not read, Selene closed: Selene > offline | seen 2 min ago · Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) · CPU 23% · RAM no reading · Disk 30%
 2 not read, Selene open: Selene > offline | macOS (M4) · AC power · up 2 d · hyperion@ seat · seen 2 min ago | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | CPU 23 % · RAM no reading · Disk 30 % of 931 GB | Docker: not installed · CI: unknown | Running jobs > none | Uptime, last 15 days > 99 % up | Nov 8 > Today | Claude Code: signed in · no running job · GitHub CLI (gh): signed in
 2 not read, Selene extended: Selene | Offline · seen 2 min ago | CPU | 23% | RAM | no reading | Disk | 30% | 5-h limit | checking | Offline: ssh failed (kex_exchange_identification: read: Connection reset by peer) | AI accounts · 0 of 2 active | Account A | Account B | Today: | Score – | 1 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 1 waiting | Show how the score was made | Last 24 h: | 1 of 1 succeeded (100%) |  ·  | 0 failed (0%) | Day plan | Account | Model | Effort | ETA | Result | Build the sample Mac app |  · demo-app | Account B | Sonnet 5.6 | high | hh:mm | not started | Record the sample demo |  · demo-app | Account A | Opus 5.6 | max | hh:mm | passed hh:mm
-2 not read, Nyx closed: Nyx > offline | Olympus not reached · Offline: not checked yet · CPU, RAM and disk: no reading
-2 not read, Nyx open: Nyx > offline | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · Olympus not reached | Offline: not checked yet | CPU no reading · RAM no reading · Disk no reading | Running jobs > none | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: sign-in not checked yet · no running job · GitHub CLI (gh): not checked yet
+2 not read, Nyx closed: Nyx > not checked yet | Olympus not reached · CPU, RAM and disk: no reading
+2 not read, Nyx open: Nyx > not checked yet | Windows 10 Pro · power: no reading · uptime: no reading · krios@ seat · Olympus not reached | CPU no reading · RAM no reading · Disk no reading | Running jobs > none | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: sign-in not checked yet · no running job · GitHub CLI (gh): not checked yet
 2 not read, Nyx extended: Nyx | Not checked yet · Olympus not reached | CPU | no reading | RAM | no reading | Disk | no reading | 5-h limit | checking | AI accounts · 0 of 1 active | Account A | Today: | Score – | 0 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 0 waiting | Last 24 h: | no finished job yet | Day plan: | no job today
 2 not read, Forge closed: Forge > working | Ubuntu 22.04 · CPU 61% · RAM 44% · Disk 35% · forge@ seat · seen 1 min ago | 5-hour: 42% · Task: Build the nightly sample +1
 2 not read, Forge open: Forge > working | Ubuntu 22.04 · AC power · up 21 d · forge@ seat · seen 1 min ago | CPU 61 % · RAM 44 % of 64 GB · Disk 35 % of 1.8 TB | Docker: 3 up · CI: unknown | 5-hour 42% used (resets Nov 22, 3:10pm) | Running jobs > 2 | Build the nightly sample · demo-app > ETA hh:mm | Account D · Opus 5.6 · max > 2 of 3 checks | Check the sample backups · demo-api > ETA hh:mm | Account D · Opus 5.6 · high > 1 of 2 checks | Uptime, last 15 days > no history yet | Nov 8 > Today | Claude Code: signed in · 2 running jobs · 2 processes · GitHub CLI (gh): signed in
@@ -536,10 +537,10 @@ all read, Echo extended: Echo | Idle · no job waiting · via Atlas | Battery | 
 2 not read, Echo extended: Echo | Offline · via Atlas | Battery | no reading | RAM | no reading | Disk | no reading | Offline: not connected to the debug bridge on Atlas | AI accounts · 0 of 1 active | Account A | Today: | Score – | 0 succeeded |  ·  | 0 failed |  ·  | 0 running |  ·  | 0 waiting | Last 24 h: | no finished job yet | Day plan: | no job today
 not read, Rhea: closed tile says no reading yes, open tile for each value yes, extended card for each value yes, a value that starts with 0 none
 not read, Echo: closed tile says no reading yes, open tile for each value yes, extended card for each value yes, a value that starts with 0 none
-list row, all read: Windows | Rhea | working · no heartbeat on record | Windows 11 Pro | no heartbeat | 1 | 34 % | 41 % | no history yet | No heartbeat
-list row, all read: Android | Echo | idle · via Atlas | Android 16 |  | 0 |  | 30 % | no history yet | 
-list row, 2 not read: Windows | Rhea | working · no heartbeat on record | Windows 11 Pro | no heartbeat | 1 | no reading | no reading | no history yet | No heartbeat
-list row, 2 not read: Android | Echo | offline · via Atlas | Android 16 |  | 0 |  | no reading | no history yet | Offline: not connected to the debug bridge on Atlas
+list row, all read: Windows | Rhea | working · no heartbeat on record |  | Windows 11 Pro | no heartbeat | 1 | 34 % | 41 % | no history yet | No heartbeat
+list row, all read: Android | Echo | idle · via Atlas |  | Android 16 |  | 0 |  | 30 % | no history yet | 
+list row, 2 not read: Windows | Rhea | working · no heartbeat on record |  | Windows 11 Pro | no heartbeat | 1 | no reading | no reading | no history yet | No heartbeat
+list row, 2 not read: Android | Echo | offline · via Atlas |  | Android 16 |  | 0 |  | no reading | no history yet | Offline: not connected to the debug bridge on Atlas
 filter os android: Echo, saved and read back android; cpu order FG RH AT IR SE NY EC
 battery gauge: 95 % plain, 30 % plain, 29 % yellow, 0 % yellow, no reading plain
 offline line in 72 characters: seen 2 min ago · Offline: a reason that is too long · CPU 23% · Disk 30%
@@ -578,7 +579,7 @@ PC 6, card: No data | no heartbeat | Score –; extended view: No data | no hear
 PC 7, card: Offline | Score 35; extended view: Offline | seen 2 min ago | Score 35
 PC 8, card: Offline | no heartbeat | Score 52; extended view: Offline | no heartbeat on record | Score 52
 header: 2 working, 2 idle, 2 no data, 2 offline, 2 jobs running
-tooltip of a narrow row: sign-in needed | no heartbeat | PC 4 in the meeting room upstairs; of a wide row: none
+tooltip of a narrow row: PC 4 in the meeting room upstairs; of a wide row: none
 plan feed, none is set up: idle
 plan feed, its file is missing: no data
 plan feed, the machine is not in it: no data
@@ -589,3 +590,25 @@ plan feed, 1 of 2 accounts signed out: idle
 plan feed, every account signed out: idle · sign-in needed
 plan feed, no account: idle · no AI account
 plan feed, a job runs: working
+## every fact in words
+7 machines at 100%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
+7 machines at 150%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
+2 of 7 not read at 100%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
+2 of 7 not read at 150%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
+grouped at 100%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
+grouped at 150%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
+long names at 100%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
+long names at 150%, fits yes, not in words: heartbeat none, reason none, limit and task of a working one none, last seen in the details none, gauges none, the words that open the score none
+state, plan data: Atlas working, Iris idle, Selene offline, Nyx not checked yet
+state, no plan data: Atlas no data, Iris no data, Selene offline, Nyx not checked yet
+state, old plan data: Atlas no data, Iris no data, Selene offline, Nyx not checked yet
+state, a machine that is not in it: Atlas working, Iris idle, Build box no data
+state, a phone that is not in it: Atlas working, Iris idle, Selene offline, Nyx not checked yet, Forge working, Rhea working, Echo idle, Lyra no data
+state, first run: Atlas not checked yet, Iris not checked yet, Selene not checked yet, Nyx not checked yet
+first run, score: Score –, Score –, Score –, Score –
+list, score: Atlas 89, Iris 40, Selene –, Nyx –
+line in 70 characters: Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% · okeanos@ seat
+line in 50 characters: Windows 11 Pro · CPU 23% · RAM 50% · Disk 93% …
+line in 40 characters: … CPU 23% · RAM 50% · Disk 93% …
+line in 31 characters: … CPU 23% · RAM 50% · Disk 93%
+line in 28 characters: CPU 23% · RAM 50% · Disk 93%

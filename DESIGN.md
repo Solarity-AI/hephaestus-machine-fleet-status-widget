@@ -82,9 +82,13 @@ capsule on the taskbar or the shared widget strip, and a card that opens on a cl
   Docker, CI or sign-in rows, not even empty ones. Its state names the computer it is reached through ("idle · via Atlas").
 - **Heartbeat badge:** a stale or missing Olympus heartbeat is 1 small chip in the tile's head ("heartbeat 9 min old",
   "no heartbeat"), not a problem line.
-- **A row's head, what gives way:** the state chip and the score ("Score 86", "Score –") are always whole. The rest goes in this
-  order: the reason beside the state ("no job waiting"), the heartbeat badge's words (a clock stays), the end of the name ("…").
-  The tooltip of the row holds every text that is cut or left out. In the extended view the score is first in the "Today:" line.
+- **A row's head, what gives way:** the state chip and the score ("Score 86", "Score –") are always whole. The rest leaves the head
+  in this order: the reason beside the state ("no job waiting"), the heartbeat's words, the end of the name ("…"). The reason and the
+  heartbeat then stand whole in the line below, or in 1 of their own. "…" stands where a part is missing; the tooltip of the row has it.
+- **A short working tile** keeps its 5-hour limit and its task as 1 line of text, so green has its reason beside it.
+- **1 state, 1 word:** "no data" (the plan feed does not know the machine), "no plan feed" (none is set up), "not checked yet"
+  (grey, never "offline"). The words are the same on the card, in the extended view and in Show all machines.
+- **Where the score stands:** in the head of the card, first in the "Today:" line of the extended view, a column of its own in Show all machines.
 - **Names:** every shown name, ssh alias, seat, former name and runner prefix comes from the owner's `config.json`;
   the repo is public and names no real machine. Samples, tests and screenshots use a made-up fleet (Atlas, Iris,
   Selene, Nyx, with Forge, Rhea and the tablet Echo in the tests).

@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Every machine shows its score in the hover card and in Show more details at every width and text size ("Score –" when there is none): the heartbeat badge shrinks to a clock and the name ends in "…" before the score goes.
+- Every machine shows its score in the hover card and in Show more details at every width and text size ("Score –" when there is none), and Show all machines has a Score column. Nothing gives way to it without a sign: the heartbeat and the reason move into the line below, and "…" stands where a text is missing.
+- A working machine on a short card keeps its 5-hour limit and its task as 1 line, and the details of a small screen say the reason, "seen …" and every reading in words.
+- 1 state has 1 word in every view: "no data" when the plan feed does not know a machine, "no plan feed" when none is set up, and "not checked yet" in grey, no longer "offline", until the first check.
 - A machine that answers but that the plan feed says nothing current about says "no data" instead of "idle", also in the totals and as a State filter of Show all machines.
 - An idle machine says why it runs no job when the plan feed tells: "no job waiting", "sign-in needed" or "no AI account".
 - Point at a row that cuts or leaves out a text (the heartbeat, a long name, the reason, "seen …") to read all of it.

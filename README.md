@@ -111,10 +111,12 @@ fill the window; with an odd number of machines the last card takes its whole ro
   thinking mode, ETA and result ("3 of 5 checks", "passed 14:02", "failed: late, still running"). Jobs that do not fit
   stand behind a "+N more" row; a click on it opens the whole plan, and the view then scrolls
 
-The accounts, counts and jobs come from the [plan feed](#plan-feed); without one these parts say "No plan data", and
+The accounts, counts and jobs come from the [plan feed](#plan-feed); without one these parts say "no plan feed", with one that
+does not know the machine "no data", and
 with one older than 15 min running jobs turn grey and active accounts are only outlined. The view is drawn up to 1.5
 times larger while every job still fits. On a low card (5 machines on a small screen) the bars move into the head and
-the line of facts is left out, so more jobs show.
+the line of facts is left out, so more jobs show. What the head has no room for (the reason, "seen …", a reading) stands at
+the end of the line of the accounts or of the last 24 hours, or in a line of its own; it never goes without a sign.
 
 The 5-hour limit comes from each machine's own `claude -p "/usage" --no-session-persistence` (a command of
 Claude Code itself), re-read every 5 min per machine with a 40 s timeout, all the time (also while the view is closed, so
@@ -136,7 +138,7 @@ unknown, not offline, and a day with less than 15 min on record shows grey.
 
 ## Show all machines
 
-**Show all machines** (right-click menu) opens a resizable list window with one row per machine: name, state, OS,
+**Show all machines** (right-click menu) opens a resizable list window with one row per machine: name, state (whole), score, OS,
 last seen, running jobs, CPU, disk, 15-day uptime and problems. Search matches the name, code, OS, state,
 problems, running jobs and busy runners; the State filter keeps working, idle, no data or offline machines, the OS filter Windows, Linux, macOS or Android; a column
 title sorts by it (names A to Z; numbers largest first, missing ones last). It says how many match ("3 of 5
@@ -260,8 +262,8 @@ A path may start with `~` (the home folder) and, on Windows, hold `%NAME%` varia
   last 24 hours.
 - Times are ISO 8601 with an offset; a time without one counts as UTC. Unknown fields are ignored; a missing field shows as "unknown", never as 0.
 
-Without the key, with a file that cannot be read or is not a version 1 feed, or for a machine the feed does not list, the
-widget says "no plan data" and everything else works as before. A feed older than 15 minutes keeps its last rows, says
+Without the key the widget says "no plan feed"; with a file that cannot be read or is not a version 1 feed, or for a machine
+the feed does not list, it says "no data". Everything else works as before. A feed older than 15 minutes keeps its last rows, says
 "plan data is N min old" and no longer makes a machine count as working. While the feed's machine does not answer, the
 last feed stays and grows old.
 
@@ -380,7 +382,7 @@ hovered) and the card, dark and light, at the laptop (`laptop-`, 125 %) and moni
 `--render-details <folder>` collects once with the work check on (waiting up to 45 s for the usage checks) and writes `status.json` and the extended view
 (`details-laptop-dark.png`, `details-monitor-light.png`).
 `MachinesWidget.exe --render-sample <folder>` writes the same as `--render` from fixed sample data that shows every
-state (working, idle with problems, offline after a failed ssh, offline not checked yet, Olympus not answering), plus
+state (working, idle with problems, offline after a failed ssh, not checked yet, Olympus not answering), plus
 the first-run pill and card, a card squeezed by a short screen, the compact pill, the card while alerts are snoozed,
 the right-click menu, the all-machines window (all and filtered) and the pill and card from a 3-machine config.json.
 
