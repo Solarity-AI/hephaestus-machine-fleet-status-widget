@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-Solarity-AI-Use
 // Machines widget: a narrow capsule above the Windows taskbar that shows the computers listed in config.json in the
 // data folder (live-reloaded; with none, this PC alone) as cells, each the machine's full name over a state bar (and its
-// score for today when set up), at the System Stats widget's size, with exactly 3 states: green = working (reachable, and the plan
-// feed, a JSON file config.json names, has a job running there now); yellow = idle (reachable, no running job known);
+// score for today when set up), at the System Stats widget's size, with exactly 3 states: green = working (reachable, and a job
+// (the plan feed, a JSON file config.json names, or a claude -p run without one) or a check runs there, or the feed has a plan draft
+// of the last 15 min); yellow = idle (reachable, none of the 3 known, with the reason);
 // red = offline (ssh fails, the check did not answer in time, or it has not been checked yet; this PC is never red).
 // Problems (signed out, old heartbeat, full disk) are listed in the card but do not change the colour.
 // A left click shows a card (the next click on the pill, or a click outside, closes it; hover never opens it) with each machine's state, hardware, running jobs with
@@ -745,6 +746,8 @@ namespace MachinesWidget
         public List<FeedJob> Jobs;                             // null = not in the feed; sorted (FeedJob.Compare)
         public int? Succeeded, Failed, Running, Waiting;       // "day": the jobs whose ETA is today
         public int? DaySucceeded, DayFailed;                   // "last24h": the finished jobs whose ETA fell in the last 24 hours
+        public DateTimeOffset? LastDraft, NextCheck;           // "lastDraftAt": its last plan draft; "nextCheckAt": when a cooling machine is looked at again
+        public bool DraftUnread, Cooling;                      // a "lastDraftAt" that is no time; "cooling": no new work until it is cool
 
         public List<FeedJob> Now { get { return Jobs == null ? new List<FeedJob>() : Jobs.FindAll(delegate(FeedJob j) { return j.RunsNow; }); } }
     }
@@ -784,6 +787,8 @@ namespace MachinesWidget
                 object day = J.Get(o, "day"), last = J.Get(o, "last24h");
                 m.Succeeded = Int(day, "succeeded"); m.Failed = Int(day, "failed"); m.Running = Int(day, "running"); m.Waiting = Int(day, "waiting");
                 m.DaySucceeded = Int(last, "succeeded"); m.DayFailed = Int(last, "failed");
+                m.LastDraft = Time(o, "lastDraftAt"); m.DraftUnread = J.Get(o, "lastDraftAt") != null && !m.LastDraft.HasValue;
+                m.Cooling = J.Bool(J.Get(o, "cooling")) == true; m.NextCheck = Time(o, "nextCheckAt");
                 f.Machines.Add(m);
             }
             return f;
@@ -804,14 +809,18 @@ namespace MachinesWidget
         // The feed's entry for a machine; null when it has none.
         public FeedMachine For(Machine m) { return Machines.Find(delegate(FeedMachine f) { return m.InFeed(f.Id); }); }
 
-        // Gives each machine its part of the feed (null: no plan data). The jobs running now count only while it is fresh.
+        // Gives each machine its part of the feed (null: no plan data). The jobs running now, the last draft and the cooling
+        // count only while it is fresh.
         public static void Apply(List<Machine> ms, PlanFeed feed, DateTimeOffset now)
         {
             foreach (Machine m in ms)
             {
                 m.Day = feed == null ? null : feed.For(m);
                 m.DayWarning = m.Day == null ? "" : feed.Warning(now);
-                m.RunningJobs = m.Day != null && m.Day.Jobs != null && m.DayWarning.Length == 0 ? (int?)m.Day.Now.Count : null;
+                bool fresh = m.Day != null && m.DayWarning.Length == 0;
+                m.RunningJobs = fresh && m.Day.Jobs != null ? (int?)m.Day.Now.Count : null;
+                m.LastDraft = fresh ? m.Day.LastDraft : null; m.DraftUnread = fresh && m.Day.DraftUnread;
+                m.Cooling = fresh && m.Day.Cooling; m.NextCheck = fresh ? m.Day.NextCheck : null;
             }
         }
 
@@ -854,6 +863,8 @@ namespace MachinesWidget
         public FeedMachine Day;
         public string DayWarning = "";
         public int? RunningJobs;   // jobs running here now; null = unknown (no fresh plan feed)
+        public DateTimeOffset? LastDraft, NextCheck;   // from a fresh plan feed only, like the 2 below; null = not in it
+        public bool DraftUnread, Cooling;
         public string PlanText;    // the feed's file as this machine's probe read it; null = not read there
         public List<FeedJob> JobsNow { get { return RunningJobs.HasValue && Day != null && Day.Now != null ? Day.Now : new List<FeedJob>(); } }
         // The number of running jobs, or why there is none to show.
@@ -881,11 +892,13 @@ namespace MachinesWidget
         public bool CiKnown;
         // Set when the runner list is an older one, kept while this PC's GitHub reads pause.
         public DateTime? CiAt;
+        public bool CiPart;   // a runner list did not answer or is longer than 1 page: a busy runner may be missing
         public int CiTotal, CiOnline, CiBusy;
         public List<string> CiBusyNames = new List<string>();
         // result
         // Level is "green" (working), "yellow" (idle) or "red" (offline); nothing else.
         public string Level = "red", State = "offline · not checked yet";
+        public string Reason = "";   // why an idle machine is not working (Rules.WhyIdle), "" = not idle
         public List<string> Problems = new List<string>();
         public DateTimeOffset? HighCpuSince;   // when consecutive >= 90 % CPU readings began (null when normal or unknown)
         public bool HighCpu;                   // true when sustained high CPU is currently flagged as a problem
@@ -1890,13 +1903,51 @@ namespace MachinesWidget
     {
         // The collectors send a heartbeat every 5 minutes (cron */5), so a heartbeat up to 5 min old is normal; the extra
         // minute keeps a beat that is a few seconds late from being listed as a problem.
-        public const double StaleMinutes = 6, OfflineMinutes = 15, FullPercent = 90, LowBattery = 30, HighCpuMinutes = 5, HighCpuGapMinutes = 15, LateJobMinutes = 120;
+        public const double StaleMinutes = 6, OfflineMinutes = 15, FullPercent = 90, LowBattery = 30, HighCpuMinutes = 5, HighCpuGapMinutes = 15, LateJobMinutes = 120, DraftMinutes = 15;
         // The state in plain words, for the card, the tooltip and screen readers.
         public static string Word(Machine m) { return Word(m.Level); }
         public static string Word(string level) { return level == "green" ? "working" : level == "yellow" ? "idle" : "offline"; }
 
-        // Working: the plan feed has at least 1 job running there now. Without a fresh feed that is unknown: idle.
-        public static bool Working(Machine m) { return m.RunningJobs > 0; }
+        // Working: a job or a check runs there now, or it wrote a plan draft in the last DraftMinutes. What is not known is
+        // never work and never "no work": WhyIdle names it.
+        public static bool Working(Machine m, DateTimeOffset now) { return JobRuns(m) == true || CheckRuns(m) == true || Drafted(m, now) == true; }
+
+        // The 3 facts: true, false, or null when their source was not read. A fresh plan feed decides about jobs; without
+        // one the claude -p runs of the machine's own check count.
+        static bool? JobRuns(Machine m) { return m.RunningJobs.HasValue ? m.RunningJobs.Value > 0 : m.Headless > 0 ? true : (bool?)null; }
+        // A runner list kept from an older reading says nothing about now; one read in part can only show a check that runs.
+        static bool? CheckRuns(Machine m) { return !m.CiKnown || m.CiAt.HasValue ? null : m.CiBusy > 0 ? true : m.CiPart ? (bool?)null : false; }
+        // A clock may be 1 minute ahead; a later draft time is not believed.
+        static bool? Drafted(Machine m, DateTimeOffset now)
+        {
+            if (!m.LastDraft.HasValue) return null;
+            double age = (now - m.LastDraft.Value).TotalMinutes;
+            return age < -1 ? (bool?)null : age <= DraftMinutes;
+        }
+
+        // Why a machine that answers is not working: it cools down, or which of the 3 facts are "no"; then what is unknown.
+        // A feed without draft times says nothing about drafts.
+        static string WhyIdle(Machine m, DateTimeOffset now)
+        {
+            bool? job = JobRuns(m), check = CheckRuns(m), draft = Drafted(m, now); bool runners = m.Runners != null && m.Runners.Length > 0;
+            List<string> no = new List<string>(), say = new List<string>();
+            if (job == false) no.Add("running job");
+            if (runners && check == false) no.Add(job == false ? "check" : "running check");
+            if (draft == false) no.Add("new plan draft");
+            if (m.Cooling) say.Add("cooling" + (m.NextCheck > now ? ", next check at " + FeedJob.Clock(m.NextCheck) : ""));
+            else if (no.Count > 0) say.Add("no " + (no.Count > 1 ? string.Join(", ", no.GetRange(0, no.Count - 1).ToArray()) + " or " : "") + no[no.Count - 1]);
+            if (!job.HasValue) say.Add(m.JobsText == "unknown" ? "running jobs unknown" : m.JobsText);
+            if (runners && !check.HasValue) say.Add("checks unknown");
+            if (m.DraftUnread || m.LastDraft.HasValue && !draft.HasValue) say.Add("plan drafts unknown");
+            return string.Join(", ", say.ToArray());
+        }
+
+        // The state with the reason behind its word: "idle · no running job · seen 2 min ago".
+        public static string StateLine(Machine m)
+        {
+            string s = m.State ?? ""; int dot = s.IndexOf(" · ", StringComparison.Ordinal);
+            return string.IsNullOrEmpty(m.Reason) ? s : dot < 0 ? s + " · " + m.Reason : s.Substring(0, dot) + " · " + m.Reason + s.Substring(dot);
+        }
 
         public static string Ago(double minutes)
         {
@@ -1979,7 +2030,7 @@ namespace MachinesWidget
         public static void Classify(Machine m, DateTimeOffset now)
         {
             m.Problems = new List<string>();
-            m.HighCpu = false;
+            m.HighCpu = false; m.Reason = "";
             bool local = m.Kind == "local", tablet = m.IsAndroid;
             double? hbAge = null;   // minutes since the last heartbeat; infinity when Olympus answered without this machine
             if (m.HbKnown) hbAge = m.LastSeen.HasValue ? Math.Max(0, (now - m.LastSeen.Value).TotalMinutes) : double.PositiveInfinity;
@@ -2024,7 +2075,8 @@ namespace MachinesWidget
 
             // The rules above compare the rounded value the card shows (Pct), so "90 %" is always full and "30 %" never low.
             // Problems are shown in the card but no longer change the colour: reachable is green or yellow only.
-            m.Level = Working(m) ? "green" : "yellow";
+            m.Level = Working(m, now) ? "green" : "yellow";
+            if (m.Level == "yellow") m.Reason = WhyIdle(m, now);
             m.State = Word(m) + " · " + seen;
         }
 
@@ -3095,7 +3147,7 @@ if (Test-Path -LiteralPath $p) {
             snap.OlympusOk = hb != null; snap.OlympusError = hbErr;
             if (hb != null) MergeHeartbeats(snap.Machines, hb);
             snap.CiOk = runners != null;
-            if (runners != null) MergeRunners(snap.Machines, runners, runnersKeptAt);
+            if (runners != null) MergeRunners(snap.Machines, runners, runnersKeptAt, runnersPart);
             snap.At = DateTimeOffset.Now;
             ApplyFeed(snap, cfg, plan);
             DateTimeOffset? prevAt = prev == null ? (DateTimeOffset?)null : prev.At;
@@ -3264,45 +3316,49 @@ if (Test-Path -LiteralPath $p) {
         {
             string gh = Gh;
             if (gh == null) return null;
-            List<object> all = new List<object>();
-            HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            bool any = false;
-            object gate = new object();
-            List<Task> calls = new List<Task>();
             // The runner lists config.json names ("runnerSources"); none = the CI line stays unknown.
             if (sources == null || sources.Length == 0) return null;
-            runnersKeptAt = null;
+            runnersKeptAt = null; runnersPart = false;
             if (GitHubPaused(PauseText(), DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
             {
                 if (lastRunners != null) runnersKeptAt = lastRunnersAt;
                 return lastRunners;
             }
+            object[] read = ReadRunners(sources, delegate(string a) { return Proc.Run(gh, "api \"" + a + "\"", null, 20000); }, out runnersPart);
+            if (read != null) { lastRunners = read; lastRunnersAt = DateTime.Now; }
+            return read;
+        }
+
+        // The runners of every source, each once; null when no source answered. part: a source gave no whole list.
+        internal static object[] ReadRunners(string[] sources, Func<string, ProcResult> ask, out bool part)
+        {
+            List<object> all = new List<object>();
+            HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool any = false; int whole = 0;
+            object gate = new object();
+            List<Task> calls = new List<Task>();
             foreach (string src in sources)
             {
                 string a = src + "/actions/runners?per_page=100";
                 calls.Add(Proc.Spawn(delegate
                 {
-                    ProcResult r = Proc.Run(gh, "api \"" + a + "\"", null, 20000);
+                    ProcResult r = ask(a);
                     if (r.TimedOut || r.Exit != 0) return;
-                    object[] list = J.Arr(J.Get(J.Parse(r.Out), "runners"));
+                    object root = J.Parse(r.Out), runners = J.Get(root, "runners"); object[] list = J.Arr(runners);
                     lock (gate)
                     {
                         any = true;
+                        if (runners != null && !(J.Num(J.Get(root, "total_count")) > list.Length)) whole++;
                         foreach (object o in list) { string nm = J.Str(J.Get(o, "name")) ?? ""; if (nm.Length > 0 && names.Add(nm)) all.Add(o); }
                     }
                 }));
             }
             try { Task.WaitAll(calls.ToArray(), 30000); } catch { }
-            lock (gate)
-            {
-                if (!any) return null;
-                lastRunners = all.ToArray(); lastRunnersAt = DateTime.Now;
-                return lastRunners;
-            }
+            lock (gate) { part = whole < sources.Length; return any ? all.ToArray() : null; }
         }
 
         // The last runner list read, shown with its time while GitHub is not asked.
-        static object[] lastRunners; static DateTime lastRunnersAt; static DateTime? runnersKeptAt;
+        static object[] lastRunners; static DateTime lastRunnersAt; static DateTime? runnersKeptAt; static bool runnersPart;
         internal const int PauseUnder = 1000;
 
         // The pause file every program of this PC shares: { remaining, realRemaining, reset (Unix seconds) }. A missing
@@ -3322,9 +3378,9 @@ if (Test-Path -LiteralPath $p) {
             catch { return null; }
         }
 
-        internal static void MergeRunners(List<Machine> ms, object[] runners, DateTime? keptAt = null)
+        internal static void MergeRunners(List<Machine> ms, object[] runners, DateTime? keptAt = null, bool part = false)
         {
-            foreach (Machine m in ms) { m.CiKnown = true; m.CiAt = keptAt; }
+            foreach (Machine m in ms) { m.CiKnown = true; m.CiAt = keptAt; m.CiPart = part; }
             foreach (object o in runners)
             {
                 string name = J.Str(J.Get(o, "name")) ?? "";
@@ -3730,7 +3786,7 @@ if (Test-Path -LiteralPath $p) {
                         work = w;
                     }
                     Dictionary<string, object> o = new Dictionary<string, object>();
-                    o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["status"] = Rules.Word(m); o["state"] = m.State;
+                    o["name"] = m.Name; o["code"] = m.Code; o["os"] = m.Os; o["level"] = m.Level; o["status"] = Rules.Word(m); o["state"] = m.State; o["idleReason"] = string.IsNullOrEmpty(m.Reason) ? null : m.Reason;
                     if (s.Register != null) { string dk = s.Register.KindOf(m); o["deviceKind"] = dk.Length > 0 ? (object)dk : null; }
                     o["problems"] = m.Problems;
                     o["lastSeenAt"] = m.LastSeen.HasValue ? m.LastSeen.Value.ToString("o", CultureInfo.InvariantCulture) : null;
@@ -4686,10 +4742,17 @@ if (Test-Path -LiteralPath $p) {
                 Row o = PartsRow(why, why.Count, bare ? 2 : 4); o.Shorten = reason; o.M = m; rows.Add(o);
                 return;
             }
-            rows.Add(SubLine(m, seen, false));
+            rows.Add(SubLine(m, seen, false)); ReasonRow(rows, m);
             foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = "yellow"; rows.Add(w); }
             Row sum = Summary(m);
             if (!bare && sum.Cells.Count > 0) rows.Add(sum);
+        }
+
+        // Why an idle machine is not working, on its own line: the line above may be cut and leaves "seen" out beside a badge.
+        static void ReasonRow(List<Row> rows, Machine m)
+        {
+            if (string.IsNullOrEmpty(m.Reason)) return;
+            Row r = new Row("text", char.ToUpperInvariant(m.Reason[0]) + m.Reason.Substring(1), ""); r.Muted = true; r.Wrap = 2; rows.Add(r);
         }
 
         // What the machine is: its system, its readings (an open tile, whose gauges have the others: power and uptime), its
@@ -4737,6 +4800,7 @@ if (Test-Path -LiteralPath $p) {
                 Row head = new Row("head", m.Name, word); head.Level = m.Level; head.M = m; rows.Add(head);
                 bool full = bare == null || mi >= bare.Length || !bare[mi];
                 rows.Add(SubLine(m, seen, full));   // without its gauges the line has the readings
+                ReasonRow(rows, m);
                 // Problems next: they are what needs acting on.
                 foreach (string p in m.Problems) { Row w = new Row("warn", p, ""); w.Level = off ? "red" : "yellow"; rows.Add(w); }
                 if (full) rows.Add(Gauges(m, off));
@@ -6898,16 +6962,16 @@ if (Test-Path -LiteralPath $p) {
         }
 
         // The machine's state in words; what a low card's head has left for the gauges beside its name and state.
-        static string StateText(Machine m)
+        static string StateText(Machine m, bool reason)
         {
-            string st = m.State ?? "";
+            string st = reason ? Rules.StateLine(m) : m.State ?? "";
             if (!Unseen(m)) return st.Length == 0 ? "" : char.ToUpperInvariant(st[0]) + st.Substring(1);
             if (st.EndsWith("not checked yet", StringComparison.Ordinal)) return "Not checked yet";
             int sep = st.IndexOf(" · ", StringComparison.Ordinal);
             return "Not checked yet" + (sep >= 0 ? st.Substring(sep) : "");
         }
         static string Word(string state) { int tail = state.IndexOf(" · ", StringComparison.Ordinal); return tail > 0 ? state.Substring(0, tail) : state; }
-        float HeadRoom(Machine m) { return room - 83 * u - Wide(m.Name, name) - Wide(StateText(m), bold); }
+        float HeadRoom(Machine m) { return room - 83 * u - Wide(m.Name, name) - Wide(StateText(m, false), bold); }
 
         // ---------------------------------------------------------------- the pieces of a card
         float Wide(string t, Font f) { return g.MeasureString(Percent(t), f, PointF.Empty, one).Width; }
@@ -7000,9 +7064,10 @@ if (Test-Path -LiteralPath $p) {
             RectangleF spot = new RectangleF(hx + 2 * u, y + (HeadH * u - dot) / 2, dot, dot);
             if (paint && (off || unseen)) Painter.Outline(g, mark, RectangleF.Inflate(spot, -0.7f * u, -0.7f * u), dot / 2, 1.4f * u);
             else if (paint) Painter.Mark(g, m.Level, spot, u);
-            // On a low card "seen ..." goes before a gauge does.
-            string state = StateText(m);
-            if (tight && hx + 37 * u + Wide(state, bold) + SlotsW(Meters(m, true)) > right) state = Word(state);
+            // On a low card "seen ..." goes before the reason and the reason before a gauge does.
+            string state = StateText(m, true); Func<string, bool> over = t => tight && hx + 37 * u + Wide(t, bold) + SlotsW(Meters(m, true)) > right;
+            if (over(state) && !string.IsNullOrEmpty(m.Reason)) state = Word(state) + " · " + m.Reason;
+            if (over(state)) state = Word(state);
             hx = Say(state, bold, unseen ? muted : Palette.DayInk(m.Level, dark), hx + 23 * u, right, y, HeadH * u) + 14 * u;
             if (tight) Gauges(m, hx, right, y, off, true);
             else
@@ -7472,7 +7537,7 @@ if (Test-Path -LiteralPath $p) {
                 if (level.Length > 0 && m.Level != level) continue;
                 if (!string.IsNullOrEmpty(os) && !string.Equals(OsFamily(m), os, StringComparison.OrdinalIgnoreCase)) continue;
                 StringBuilder hay = new StringBuilder();
-                hay.Append(m.Name + " " + m.Code + " " + m.Os + " " + OsFamily(m) + " " + m.State + " " + Rules.Word(m) + " " + m.ProbeError
+                hay.Append(m.Name + " " + m.Code + " " + m.Os + " " + OsFamily(m) + " " + Rules.StateLine(m) + " " + Rules.Word(m) + " " + m.ProbeError
                     + " " + (m.Problems != null ? string.Join(" ", m.Problems.ToArray()) : "")
                     + " " + (m.CiBusyNames != null ? string.Join(" ", m.CiBusyNames.ToArray()) : ""));
                 foreach (FeedJob x in m.JobsNow) hay.Append(" " + x.Title + " " + x.Repo + " " + x.Who);
@@ -7517,7 +7582,7 @@ if (Test-Path -LiteralPath $p) {
         {
             double? disk = Disk(m);
             return new string[] {
-                m.Name + (m.Kind == "local" ? " (this PC)" : ""), m.State, m.Os,
+                m.Name + (m.Kind == "local" ? " (this PC)" : ""), Rules.StateLine(m), m.Os,
                 Seen(m).HasValue ? Rules.Ago((now - Seen(m).Value).TotalMinutes) : m.IsAndroid ? "" : "no heartbeat",
                 m.RunningJobs.HasValue ? m.RunningJobs.Value.ToString(CultureInfo.InvariantCulture) : "unknown",
                 m.Cpu.HasValue ? Rules.Pct(m.Cpu.Value) : m.IsAndroid ? "" : Painter.NoReading, disk.HasValue ? Rules.Pct(disk.Value) : Painter.NoReading,
@@ -8670,7 +8735,9 @@ if (Test-Path -LiteralPath $p) {
 
         // --test-levels: one case per line, "name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|late|-; gh 0|1|-1|-;
         // claude true|false|-; disk %; mem %; macfree %|-; battery %|-; onAc true|false|-; running jobs (-: no fresh
-        // plan feed); busy runners; claude -p runs|- => expected". Writes "name => level" per case.
+        // plan feed); busy runners (- list not read, 1~ kept from an older reading, 1? read in part); claude -p runs|-; last plan
+        // draft: minutes ago|bad|-; cooling: yes|minutes to the next check|- => expected". The last 2 may be left out. Writes
+        // "name => level" per case, and "name => level | reason" where the case expects a reason.
         static int TestLevels(string casesPath, string outPath)
         {
             StringBuilder sb = new StringBuilder();
@@ -8696,10 +8763,16 @@ if (Test-Path -LiteralPath $p) {
                 if (f[10] != "-") m.Battery = double.Parse(f[10], CultureInfo.InvariantCulture);
                 if (f[11] != "-") m.OnAc = f[11] == "true";
                 if (f[12] != "-") m.RunningJobs = int.Parse(f[12], CultureInfo.InvariantCulture);
-                m.CiBusy = int.Parse(f[13], CultureInfo.InvariantCulture);
+                if (!m.IsAndroid) m.Runners = new string[] { "runner-" };
+                m.CiKnown = f[13] != "-"; m.CiPart = f[13].EndsWith("?", StringComparison.Ordinal);
+                if (f[13].EndsWith("~", StringComparison.Ordinal)) m.CiAt = now.AddMinutes(-40).DateTime;
+                if (m.CiKnown) m.CiBusy = int.Parse(f[13].TrimEnd('~', '?'), CultureInfo.InvariantCulture);
                 if (f.Length > 14 && f[14] != "-") m.Headless = int.Parse(f[14], CultureInfo.InvariantCulture);
+                if (f.Length > 15 && f[15] == "bad") m.DraftUnread = true;
+                else if (f.Length > 15 && f[15] != "-") m.LastDraft = now.AddMinutes(-double.Parse(f[15], CultureInfo.InvariantCulture));
+                if (f.Length > 16 && f[16] != "-") { m.Cooling = true; if (f[16] != "yes") m.NextCheck = now.AddMinutes(double.Parse(f[16], CultureInfo.InvariantCulture)); }
                 Rules.Classify(m, now);
-                sb.Append(m.Name + " => " + m.Level + "\n");
+                sb.Append(m.Name + " => " + m.Level + (lr[1].IndexOf('|') >= 0 ? " | " + m.Reason : "") + "\n");
             }
             File.WriteAllText(outPath, sb.ToString(), new UTF8Encoding(false));
             return 0;
@@ -10018,6 +10091,53 @@ if (Test-Path -LiteralPath $p) {
                 k.CiTotal = k.CiOnline = k.CiBusy = 0; k.CiBusyNames.Clear();
                 Collector.MergeRunners(l, rs);
                 return old && Painter.Totals(ks).Exists(c => c[1] == "1/1 runners online");
+            });
+            check("a runner list that did not answer or is longer than 1 page leaves the checks unknown, a busy runner still counts", delegate
+            {
+                Func<string, string> list = names => "{\"total_count\":" + (names == "long" ? 101 : 1) + ",\"runners\":[{\"name\":\"" + names + "-1\",\"status\":\"online\",\"busy\":" + (names == "busy" ? "true" : "false") + "}]}";
+                Func<string, string, string> row = delegate(string one, string two)
+                {
+                    bool part; Machine a = new Machine { Name = "Atlas", Kind = "unix", ProbeOk = true, RunningJobs = 0, Runners = new string[] { "idle-", "busy-", "long-" } };
+                    object[] rs = Collector.ReadRunners(new string[] { "one", "two" }, delegate(string call)
+                    {
+                        string say = call.StartsWith("one/", StringComparison.Ordinal) ? one : two;
+                        return say == "fails" ? new ProcResult { Exit = 1 } : new ProcResult { Exit = 0, Out = say == "odd" ? "{\"message\":\"moved\"}" : list(say) };
+                    }, out part);
+                    if (rs != null) Collector.MergeRunners(new List<Machine> { a }, rs, null, part);
+                    Rules.Classify(a, now);
+                    return Rules.Word(a) + ": " + a.Reason;
+                };
+                string none = "idle: no running job or check", unknown = "idle: no running job, checks unknown";
+                return row("idle", "idle") == none && row("idle", "fails") == unknown && row("odd", "idle") == unknown && row("long", "idle") == unknown
+                    && row("fails", "fails") == unknown && row("fails", "busy") == "working: ";
+            });
+            check("plan feed: a draft and a cooling machine are read from a fresh feed only, and a missing one says nothing", delegate
+            {
+                Func<string, double, string> row = delegate(string more, double age)
+                {
+                    Machine a = new Machine { Name = "Atlas", Kind = "android", Via = "Forge", ProbeOk = true };
+                    PlanFeed.Apply(new List<Machine> { a }, PlanFeed.Parse("{\"schema\":1,\"generatedAt\":\"" + now.AddMinutes(-age).ToString("o") + "\",\"machines\":[{\"id\":\"atlas\",\"jobs\":[]" + more + "}]}"), now);
+                    Rules.Classify(a, now);
+                    return Rules.Word(a) + ": " + a.Reason;
+                };
+                string none = "idle: no running job";
+                return row("", 1) == none && row(",\"lastDraftAt\":null,\"cooling\":false", 1) == none
+                    && row(",\"lastDraftAt\":\"2026-11-22T05:50:00-06:00\"", 1) == "working: "
+                    && row(",\"lastDraftAt\":\"2026-11-22T05:44:00-06:00\"", 1) == "idle: no running job or new plan draft"
+                    && row(",\"lastDraftAt\":\"yesterday\"", 1) == "idle: no running job, plan drafts unknown"
+                    && row(",\"cooling\":true,\"nextCheckAt\":\"2026-11-22T06:20:00-06:00\"", 1) == "idle: cooling, next check at 06:20"
+                    && row(",\"cooling\":true", 1) == "idle: cooling"
+                    && row(",\"lastDraftAt\":\"2026-11-22T05:50:00-06:00\",\"cooling\":true", 20) == "idle: plan data is 20 min old";
+            });
+            check("an idle machine's reason is on its open and closed tile, in the extended view, the list and its search; no other state has one", delegate
+            {
+                Snapshot x = Sample(); Machine iris = Named(x.Machines, "Iris"); string why = iris.Reason, big = why.Length == 0 ? "?" : char.ToUpperInvariant(why[0]) + why.Substring(1);
+                bool tiles = true;
+                foreach (bool open in new bool[] { true, false })
+                    tiles &= Painter.CardRows(x, new int[] { 9, 9, 9, 9 }, false, null, x.Machines.ConvertAll(m => open).ToArray(), false, -1, false, x.At, "").FindAll(r => r.Kind == "text" && r.Left == big).Count == 1;
+                return why.Length > 0 && tiles && Cards(x, 1f, 1400, 900).Said[x.Machines.IndexOf(iris)].Contains("Idle · " + why + " · seen 9 min ago")
+                    && MachineFilter.Cells(iris, x.At)[1] == "idle · " + why + " · seen 9 min ago" && MachineFilter.Apply(x.Machines, why, "", "", "name").Count == 1
+                    && x.Machines.TrueForAll(m => (m.Level == "yellow") == (m.Reason.Length > 0));
             });
             check("header totals: 1 working, 1 idle, 2 offline, 4/4 runners online, 3 jobs running", delegate
             {

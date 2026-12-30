@@ -1,13 +1,13 @@
-# name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|late|-; gh; claude; disk %; mem %; macfree %|-; battery %|-; onAc; running jobs (-: no fresh plan feed); busy runners; claude -p runs|- => expected
-# green = working (reachable + at least 1 job running there in a fresh plan feed), yellow = idle (reachable, no running job or no fresh feed; a claude -p run alone changes nothing), red = offline (not reachable)
+# name; kind; os; hbAgeMinutes|none|unknown; probe ok|fail|late|-; gh; claude; disk %; mem %; macfree %|-; battery %|-; onAc; running jobs (-: no fresh plan feed); busy runners (-: list not read, 1~: kept from an older reading, 1?: read in part); claude -p runs|-; last plan draft: minutes ago|bad|- ; cooling: yes|minutes to the next check|- => expected, or expected | reason (the last 2 columns may be left out)
+# green = working (reachable, and a job, a check or a plan draft of the last 15 min runs there; claude -p runs count as jobs only without a fresh plan feed), yellow = idle (reachable, none of the 3 known; the reason says why), red = offline (not reachable)
 idle;            unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0 => yellow
 busy-jobs;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     2;   0; 0 => green
 headless-only;   win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 1 => yellow
 headless-unix;   unix;  macOS (M4);      1;       ok;   0;  true;  50; 99; 75; -;  -;     0;   0; 2 => yellow
 no-feed;         unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   0; 0 => yellow
-no-feed-run;     win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   0; 1 => yellow
+no-feed-run;     win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   0; 1 => green
 headless-unknown; win;  Windows 10 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; - => yellow
-busy-runner;     win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1; 0 => yellow
+busy-runner;     win;   Windows 11 Pro;  1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1; 0 => green
 gh-out;          win;   Windows 11 Pro;  1;       ok;   1;  true;  50; 40; -;  -;  -;     0;   0; 0 => yellow
 gh-out-busy;     win;   Windows 11 Pro;  1;       ok;   1;  true;  50; 40; -;  -;  -;     3;   0; 0 => green
 claude-out;      unix;  Ubuntu 22.04;    1;       ok;   0;  false; 50; 40; -;  -;  -;     0;   0; 0 => yellow
@@ -31,3 +31,27 @@ late-remote;     unix;  Ubuntu 22.04;    1;       late; 0;  true;  50; 40; -;  -
 late-old-hb;     win;   Windows 10 Pro;  20;      late; -;  -;     50; 40; -;  -;  -;     0;   0; - => red
 late-local;      local; Windows 11 Home; 1;       late; 0;  true;  50; 40; -;  -;  -;     0;   0; - => yellow
 late-local-run;  local; Windows 11 Home; 1;       late; 0;  true;  50; 40; -;  -;  -;     1;   0; 1 => green
+# the 3 facts, each alone, and none of them
+fact-job;        unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     1;   0; 0; 60; - => green
+fact-check;      unix;  macOS (M4);      1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1; 0; 60; - => green
+fact-draft;      android; Android 16;    unknown; ok;   0;  true;  50; 40; -;  -;  -;     0;   0; -; 15; - => green
+fact-none;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0; 16; - => yellow | no running job, check or new plan draft
+draft-16-min;    android; Android 16;    unknown; ok;   0;  true;  50; 40; -;  -;  -;     0;   0; -; 16; - => yellow | no running job or new plan draft
+draft-in-future; android; Android 16;    unknown; ok;   0;  true;  50; 40; -;  -;  -;     0;   0; -; -5; - => yellow | no running job, plan drafts unknown
+offline-draft;   android; Android 16;    unknown; fail; -;  -;     50; 40; -;  -;  -;     0;   0; -; 1; - => red
+offline-check;   unix;  Ubuntu 22.04;    1;       fail; 0;  true;  50; 40; -;  -;  -;     0;   1; -; -; - => red
+# a source that cannot be read gives no green and is not "no work"
+no-feed-reason;  unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   0; 0; -; - => yellow | no running check, no plan data
+no-source;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     -;   -; -; -; - => yellow | no plan data, checks unknown
+list-not-read;   unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   -; 0; -; - => yellow | no running job, checks unknown
+list-kept;       unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1~; 0; -; - => yellow | no running job, checks unknown
+list-in-part;    unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0?; 0; -; - => yellow | no running job, checks unknown
+part-and-busy;   unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1?; 0; -; - => green
+draft-unread;    android; Android 16;    unknown; ok;   0;  true;  50; 40; -;  -;  -;     0;   0; -; bad; - => yellow | no running job, plan drafts unknown
+# new work paused to cool down (now is 06:00 in the test zone)
+cooling;         unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0; -; yes => yellow | cooling
+cooling-time;    unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0; -; 40 => yellow | cooling, next check at 06:40
+cooling-past;    unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   0; 0; -; -3 => yellow | cooling
+cooling-unread;  unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   -; 0; -; 40 => yellow | cooling, next check at 06:40, checks unknown
+cooling-check;   unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     0;   1; 0; -; 40 => green
+cooling-job;     unix;  Ubuntu 22.04;    1;       ok;   0;  true;  50; 40; -;  -;  -;     1;   0; 0; -; yes => green
