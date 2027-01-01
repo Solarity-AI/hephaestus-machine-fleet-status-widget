@@ -640,3 +640,9 @@ full tiles, 48 tiles: parts without a sign none; tasks cut inside a word none
 working rule, 42 tiles: parts without a sign none; tasks cut inside a word none
 long tasks, 42 tiles: parts without a sign none; tasks cut inside a word none
 first run, 24 tiles: parts without a sign none; tasks cut inside a word none
+## this PC has no network
+no network, all remotes failed: remote history rows 0, offline clocks 0, alerts sent 0
+no network, card: verdict This PC has no network (yellow), alert This PC has no network: other machines are not recorded as offline and alerts are held
+no network, extended view title: Machines · all work · updated hh:mm · This PC has no network: other machines are not recorded as offline and alerts are held
+1 remote failed, others answer: Forge history 1 (level 0), offline clock True, alerts sent 1, verdict Forge offline (red), alert none
+all remotes refused: remote history rows 4, offline clocks 4, verdict Forge, Iris, Selene and Nyx offline (red)

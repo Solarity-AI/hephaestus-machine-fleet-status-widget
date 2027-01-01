@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When this PC has no network, or every remote check fails in the same round with a network error, the card and Show more details say that this PC has no network, no remote downtime is added to the 15-day uptime history and offline alerts are held.
+
 ## 1.14.1 (2026-12-30)
 
 - The last good runner list and its time are now saved in `runners.json` in the widget's state folder, so each machine row keeps its CI runners, with the time of the list, after a restart while GitHub's hourly calls are short and after a failed read. A list over 60 minutes old is dropped; the row then says "CI checks unknown".
