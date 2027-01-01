@@ -44,6 +44,7 @@ using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -1659,8 +1660,10 @@ namespace MachinesWidget
         public string Path2 = Path.Combine(Log.Dir, "history.json");
 
         public static int LevelCode(Machine m) { return m.Level == "green" ? 2 : m.Level == "yellow" ? 1 : 0; }
-        // This PC is always known (it is running); another machine only after a check that answered.
+        // This PC is always known (it is running); another machine only after a check that answered, and never a remote
+        // machine during a round where this PC itself has no network.
         public static bool Known(Machine m) { return m.Kind == "local" || (m.ProbeOk.HasValue && !m.Late); }
+        public static bool Known(Machine m, List<Machine> ms, bool noNetwork) { return (!noNetwork || !Rules.UsesNetwork(m, ms)) && Known(m); }
 
         // Live config.json renames (former -> new name): merge rows under a former key into the current name so history stays intact without restart.
         // Caller must hold lock (gate).
@@ -1693,15 +1696,18 @@ namespace MachinesWidget
             Dirty = true;
         }
 
-        public bool Add(List<Machine> ms, long now)
+        public bool Add(List<Machine> ms, long now) { return Add(ms, now, false); }
+
+        public bool Add(List<Machine> ms, long now, bool noNetwork)
         {
             bool added = false;
+            bool lost = noNetwork || Rules.RoundNoNetwork(ms, true);
             lock (gate)
             {
                 Reindex();
                 foreach (Machine m in ms)
                 {
-                    if (!Known(m)) continue;
+                    if (!Known(m, ms, lost)) continue;
                     List<long[]> l;
                     if (!Rows.TryGetValue(m.Name, out l)) { l = new List<long[]>(); Rows[m.Name] = l; }
                     // Rows dated after this round come from a clock that ran ahead; left in place they would block new ones.
@@ -1933,6 +1939,49 @@ namespace MachinesWidget
         // While GitHub's hourly calls are short, gh's sign-in check can fail with a good sign-in, so its "no" is not believed: the
         // answer before it stays (none = "not checked yet"), until a check after the calls are back.
         internal static void SignInWhileShort(Machine m, Machine old) { if (m.GhExit > 0) m.GhExit = old == null ? null : old.GhExit; }
+
+        // Network errors from ssh or a timed-out remote check when this PC has no network, Wi-Fi or VPN; Connection refused,
+        // Permission denied, host-key failures and debug-bridge refusals prove this PC reached the far host and do not match.
+        static readonly Regex NetErr = new Regex(
+            @"(timed?\s*out|no answer in \d+ s|could not resolve|no such host|name or service not known|temporary failure in name resolution|nodename nor servname|getaddrinfo|network is unreachable|network is down|network dropped|network error|no route\b|host is unreachable|host is down|unreachable (network|host)|connection reset|connection abort|broken pipe|connection lost|no buffer space)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static bool IsNetworkError(string error) { return !string.IsNullOrEmpty(error) && NetErr.IsMatch(error); }
+
+        // True when a machine's check goes over the network (ssh, or a tablet whose debug bridge lives on a remote host).
+        // This PC and a tablet plugged into this PC's own debug bridge do not use the network.
+        public static bool UsesNetwork(Machine m, List<Machine> all)
+        {
+            if (m == null || m.Kind == "local") return false;
+            if (!m.IsAndroid) return true;
+            if (string.IsNullOrEmpty(m.Via) || all == null) return false;
+            Machine via = all.Find(delegate(Machine x) { return x != null && x.Is(m.Via); });
+            return via != null && via.Kind != "local";
+        }
+
+        // True when this PC has no network for this round: either the OS reports no active network interface (and no
+        // remote check answered), or at least 2 distinct remote hosts are checked and every remote check failed in this
+        // round with a network error (covers VPN/Wi-Fi loss with a local adapter still up, and the 1st round after sleep).
+        public static bool RoundNoNetwork(List<Machine> ms, bool localNetworkUp)
+        {
+            if (ms == null) return false;
+            int remote = 0, failedNet = 0; bool anyOk = false;
+            HashSet<string> hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Machine m in ms)
+            {
+                if (!UsesNetwork(m, ms)) continue;
+                remote++;
+                Machine via = m.IsAndroid && !string.IsNullOrEmpty(m.Via) ? ms.Find(delegate(Machine x) { return x != null && x.Is(m.Via); }) : null;
+                string host = via != null ? via.Name : !string.IsNullOrEmpty(m.Name) ? m.Name : !string.IsNullOrEmpty(m.Alias) ? m.Alias : "#" + remote.ToString(CultureInfo.InvariantCulture);
+                hosts.Add(host);
+                if (m.ProbeOk == true) anyOk = true;
+                else if (m.ProbeOk == false && IsNetworkError(m.ProbeError)) failedNet++;
+            }
+            if (remote == 0 || anyOk) return false;
+            return !localNetworkUp || (hosts.Count >= 2 && failedNet == remote);
+        }
+
+        public static bool HasNoNetwork(Snapshot s) { return s != null && (s.NoNetwork || RoundNoNetwork(s.Machines, true)); }
 
         // The 3 facts: true, false, or null when their source was not read. A fresh plan feed decides about jobs; without
         // one the claude -p runs of the machine's own check count.
@@ -2762,7 +2811,7 @@ if (Test-Path -LiteralPath $p) {
         public List<Machine> Machines = new List<Machine>();
         public DateTimeOffset At;
         public double Seconds;
-        public bool OlympusOk, CiOk;
+        public bool OlympusOk, CiOk, NoNetwork;
         public string OlympusError = "";
         public string ConfigError = "";   // why config.json could not be used ("" = fine)
         public DateTimeOffset? CallsShortUntil;   // when GitHub's hourly calls are back, while they are short; else null
@@ -2892,6 +2941,19 @@ if (Test-Path -LiteralPath $p) {
         static string Ssh { get { return Proc.Find("ssh.exe", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32\\OpenSSH\\ssh.exe"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Sysnative\\OpenSSH\\ssh.exe")); } }
         static string Gh { get { return Proc.Find("gh.exe", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "GitHub CLI\\gh.exe")); } }
         static string Claude { get { return Proc.Find("claude.exe", Path.Combine(Home, ".local\\bin\\claude.exe")); } }
+
+        // Whether this PC has any active non-loopback network interface; overridable in tests.
+        internal static Func<bool> CheckLocalNetwork = DefaultLocalNetworkUp;
+        static bool DefaultLocalNetworkUp()
+        {
+            try { return NetworkInterface.GetIsNetworkAvailable(); }
+            catch { return true; }
+        }
+        internal static bool LocalNetworkUp()
+        {
+            try { Func<bool> f = CheckLocalNetwork; return f == null || f(); }
+            catch { return true; }
+        }
 
         public void Start()
         {
@@ -3209,7 +3271,7 @@ if (Test-Path -LiteralPath $p) {
                     if (h != null)
                     {
                         long t = s.At.ToUnixTimeSeconds();
-                        h.Add(s.Machines, t); h.Apply(s.Machines, t, UsageInfo.ClockZone); h.SaveSoon(t);
+                        h.Add(s.Machines, t, s.NoNetwork); h.Apply(s.Machines, t, UsageInfo.ClockZone); h.SaveSoon(t);
                     }
                     latest = s; Save(s, StatusPath);
                     Action<Snapshot> after = AfterRound;
@@ -3233,6 +3295,7 @@ if (Test-Path -LiteralPath $p) {
         {
             Stopwatch sw = Stopwatch.StartNew();
             DateTimeOffset now = DateTimeOffset.Now;
+            bool netBefore = LocalNetworkUp();
             bool force = authNow; authNow = false;
             bool withWork = WantWork;
             Snapshot snap = new Snapshot();
@@ -3311,20 +3374,22 @@ if (Test-Path -LiteralPath $p) {
             snap.CallsShortUntil = runnerLists.ShortUntil;
             snap.At = DateTimeOffset.Now;
             ApplyFeed(snap, cfg, plan);
+            bool netAfter = LocalNetworkUp();
+            snap.NoNetwork = Rules.RoundNoNetwork(snap.Machines, netBefore && netAfter);
             DateTimeOffset? prevAt = prev == null ? (DateTimeOffset?)null : prev.At;
             foreach (Machine m in snap.Machines)
             {
                 Rules.PickHardware(m, snap.At);
                 Machine old = prev == null ? null : prev.Machines.Find(delegate(Machine x) { return m.Is(x.Name); });
                 Rules.TrackHighCpu(m, old, prevAt, snap.At);
-                if (snap.CallsShortUntil.HasValue) Rules.SignInWhileShort(m, old);
+                if (snap.CallsShortUntil.HasValue || snap.NoNetwork) Rules.SignInWhileShort(m, old);
                 Rules.Classify(m, snap.At);
             }
             snap.Seconds = sw.Elapsed.TotalSeconds;
 
             StringBuilder sb = new StringBuilder();
             foreach (Machine m in snap.Machines) sb.Append(" · " + m.Code + " " + m.Level + (m.Problems.Count > 0 ? " (" + string.Join("; ", m.Problems.ToArray()) + ")" : ""));
-            string summary = sb.ToString() + (snap.OlympusOk ? "" : " · Olympus: " + hbErr) + (snap.CiOk ? "" : " · runner list unavailable") + (cfg.PlanPath.Length > 0 && feed == null ? " · plan feed not read" : "");
+            string summary = sb.ToString() + (snap.NoNetwork ? " · this PC has no network" : "") + (snap.OlympusOk ? "" : " · Olympus: " + hbErr) + (snap.CiOk ? "" : " · runner list unavailable") + (cfg.PlanPath.Length > 0 && feed == null ? " · plan feed not read" : "");
             Log.Write("refresh " + snap.Seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s" + (summary == lastSummary ? " · unchanged" : summary));
             lastSummary = summary;
             string starts = Proc.TakeSlowStarts();
@@ -3988,7 +4053,7 @@ if (Test-Path -LiteralPath $p) {
                 }
                 Dictionary<string, object> root = new Dictionary<string, object>();
                 root["generatedAt"] = s.At.ToString("o", CultureInfo.InvariantCulture); root["seconds"] = Math.Round(s.Seconds, 1);
-                root["olympusOk"] = s.OlympusOk; root["olympusError"] = s.OlympusError; root["runnerListOk"] = s.CiOk; root["configError"] = s.ConfigError;
+                root["olympusOk"] = s.OlympusOk; root["olympusError"] = s.OlympusError; root["runnerListOk"] = s.CiOk; root["configError"] = s.ConfigError; root["noNetwork"] = Rules.HasNoNetwork(s);
                 root["machines"] = ms;
                 Log.WriteAtomic(path, J.Write(root));
             }
@@ -4401,10 +4466,14 @@ if (Test-Path -LiteralPath $p) {
                 g.FillPath(br, p);
         }
 
+        // Shown on the card and in the extended view's title when this PC has no network in the current round.
+        public const string NoNetworkAlert = "This PC has no network: other machines are not recorded as offline and alerts are held";
+
         // The hover card's verdict line: which machines are offline and which need a look; all reachable when none.
         // Returns { text, level }.
         public static string[] Verdict(Snapshot s)
         {
+            if (Rules.HasNoNetwork(s)) return new string[] { "This PC has no network", "yellow" };
             List<string> off = new List<string>(), wait = new List<string>(), look = new List<string>();
             foreach (Machine m in s.Machines)
             {
@@ -5042,7 +5111,8 @@ if (Test-Path -LiteralPath $p) {
                 if (isRich) RichRows(rows, m, off);
                 rows.Add(new Row("tend", "", ""));
             }
-            if (!s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (!string.IsNullOrEmpty(s.OlympusError) ? s.OlympusError : "no answer") + "): readings come from the widget's own check", ""); a.Level = "yellow"; rows.Add(a); }
+            bool noNet = Rules.HasNoNetwork(s);
+            if (!noNet && !s.OlympusOk) { Row a = new Row("alert", "Olympus not reached (" + (!string.IsNullOrEmpty(s.OlympusError) ? s.OlympusError : "no answer") + "): readings come from the widget's own check", ""); a.Level = "yellow"; rows.Add(a); }
             if (!string.IsNullOrEmpty(s.ConfigError)) { Row a = new Row("alert", s.ConfigError, ""); a.Level = "yellow"; rows.Add(a); }
             if (!string.IsNullOrEmpty(notice)) { Row nr = new Row("text", notice, ""); nr.Muted = true; rows.Add(nr); }
             rows.Add(new Row("button", DetailsLabel, "all work on every machine"));
@@ -5051,7 +5121,8 @@ if (Test-Path -LiteralPath $p) {
                 + (age >= StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "") + " · " + Collector.EveryText(Collector.IntervalSec) + " · sign-in every 10 min"
                 + (focus >= 0 ? " · point at a machine" : "") + " · click the pill again to close · right-click for the menu";
             // The warning stands in the foot's line: a line of its own would take room from the machines.
-            if (s.CallsShortUntil.HasValue) { Row a = new Row("alert", CallsShort(s), foot); a.Level = "yellow"; rows.Add(a); }
+            string footAlert = noNet ? NoNetworkAlert : s.CallsShortUntil.HasValue ? CallsShort(s) : "";
+            if (footAlert.Length > 0) { Row a = new Row("alert", footAlert, foot); a.Level = "yellow"; rows.Add(a); }
             else rows.Add(new Row("foot", foot, ""));
             return rows;
         }
@@ -6049,8 +6120,11 @@ if (Test-Path -LiteralPath $p) {
             fit.GroupHeadings.Clear();
             foreach (Tile t in tiles) { int ti = s.Machines.IndexOf(t.M); if (ti >= 0) fit.TileRects[ti] = Rectangle.Round(t.Rect); }
             string accentLevel = "yellow";
-            foreach (Machine m in s.Machines) if (m.Level == "green") accentLevel = "green";
-            foreach (Machine m in s.Machines) if (m.Level == "red") accentLevel = "red";
+            if (!Rules.HasNoNetwork(s))
+            {
+                foreach (Machine m in s.Machines) if (m.Level == "green") accentLevel = "green";
+                foreach (Machine m in s.Machines) if (m.Level == "red") accentLevel = "red";
+            }
             Color accent = Palette.Dot(accentLevel);
             float pad = gr.Pad, span = w - 2 * pad, badge = 26 * scale;
             Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
@@ -6673,12 +6747,20 @@ if (Test-Path -LiteralPath $p) {
         }
 
         // Records the round: an outage starts at the first failed check and ends at the first good one.
-        public void Observe(List<Machine> ms, long now)
+        // During a round where this PC has no network, remote machines start no offline clock and SeenAt waits so a long
+        // local outage resets stale clocks when the network returns.
+        public void Observe(List<Machine> ms, long now) { Observe(ms, now, false); }
+
+        public void Observe(List<Machine> ms, long now, bool noNetwork)
         {
+            bool lost = noNetwork || Rules.RoundNoNetwork(ms, true);
             lock (gate)
             {
-                if (SeenAt > 0 && now - SeenAt > StaleSeconds) { List<string> keys = new List<string>(OfflineSince.Keys); foreach (string k in keys) OfflineSince[k] = now; }
-                SeenAt = now;
+                if (!lost)
+                {
+                    if (SeenAt > 0 && now - SeenAt > StaleSeconds) { List<string> keys = new List<string>(OfflineSince.Keys); foreach (string k in keys) OfflineSince[k] = now; }
+                    SeenAt = now;
+                }
                 // Live config.json renames (former -> new name): keep the earliest outage start and sent marker.
                 foreach (string k in new List<string>(OfflineSince.Keys))
                 {
@@ -6701,7 +6783,7 @@ if (Test-Path -LiteralPath $p) {
                 Sent.RemoveAll(delegate(string k) { return !ms.Exists(delegate(Machine x) { return x.Name == k; }); });
                 foreach (Machine m in ms)
                 {
-                    if (m.Kind == "local") continue;
+                    if (m.Kind == "local" || (lost && Rules.UsesNetwork(m, ms))) continue;
                     if (m.ProbeOk == false) { if (!OfflineSince.ContainsKey(m.Name)) OfflineSince[m.Name] = now; }
                     else if (m.ProbeOk == true) { OfflineSince.Remove(m.Name); Sent.Remove(m.Name); }
                 }
@@ -6747,9 +6829,12 @@ if (Test-Path -LiteralPath $p) {
 
         // After a round: records it, then shows the notification when one is due, alerts are on and not snoozed.
         // send returns whether Windows accepted it; a refusal is tried again 15 min later. Returns the title shown, or "".
-        public string Round(List<Machine> ms, Settings s, long now, Func<string, string, bool> send)
+        public string Round(List<Machine> ms, Settings s, long now, Func<string, string, bool> send) { return Round(ms, s, now, send, false); }
+
+        public string Round(List<Machine> ms, Settings s, long now, Func<string, string, bool> send, bool noNetwork)
         {
-            Observe(ms, now);
+            bool lost = noNetwork || Rules.RoundNoNetwork(ms, true);
+            Observe(ms, now, lost);
             // If alerts.json was locked at startup, merge its Sent/OfflineSince before checking Due so unlocking at the
             // threshold round never sends a duplicate alert for an outage already alerted before restart.
             TryMerge();
@@ -6757,6 +6842,7 @@ if (Test-Path -LiteralPath $p) {
             if (s.Alerts && s.SnoozeUntil <= now && RetryAt <= now)
             {
                 List<Machine> due = Due(ms, s.AlertAfterMin, now);
+                if (lost) due.RemoveAll(delegate(Machine m) { return Rules.UsesNetwork(m, ms); });
                 if (due.Count > 0)
                 {
                     string[] msg = Message(due, this, now);
@@ -7880,11 +7966,13 @@ if (Test-Path -LiteralPath $p) {
         internal static string Caption(Snapshot s, bool checking, DateTimeOffset now)
         {
             double age = (now - s.At).TotalMinutes;
+            bool noNet = Rules.HasNoNetwork(s);
             return "Machines · all work · " + (checking ? "checking now, last update " : "updated ") + UsageInfo.Clock(s.At).ToString("HH:mm", CultureInfo.InvariantCulture)
                 + (age >= Painter.StaleFootMinutes ? " (" + Rules.Ago(age) + ")" : "")
-                + (s.OlympusOk ? "" : " · Olympus not reached (" + (!string.IsNullOrEmpty(s.OlympusError) ? s.OlympusError : "no answer") + "): readings come from the widget's own check")
+                + (noNet ? " · " + Painter.NoNetworkAlert
+                    : s.OlympusOk ? "" : " · Olympus not reached (" + (!string.IsNullOrEmpty(s.OlympusError) ? s.OlympusError : "no answer") + "): readings come from the widget's own check")
                 + (!string.IsNullOrEmpty(s.ConfigError) ? " · " + s.ConfigError : "")
-                + (s.CallsShortUntil.HasValue ? " · " + Painter.CallsShort(s) : "");
+                + (!noNet && s.CallsShortUntil.HasValue ? " · " + Painter.CallsShort(s) : "");
         }
 
         public void Display(Snapshot s, bool dark, float scale, bool checking)
@@ -8304,7 +8392,7 @@ if (Test-Path -LiteralPath $p) {
             alerts = OfflineAlerts.Load();
             collector.AfterRound = delegate(Snapshot s)
             {
-                alerts.Round(s.Machines, cfg, s.At.ToUnixTimeSeconds(), delegate(string title, string text) { return Toast.Send(title, text, OlympusMachines); });
+                alerts.Round(s.Machines, cfg, s.At.ToUnixTimeSeconds(), delegate(string title, string text) { return Toast.Send(title, text, OlympusMachines); }, s.NoNetwork);
             };
             pill.MouseDown += PillMouseDown; pill.MouseMove += PillMouseMove; pill.MouseUp += PillMouseUp;
             card.MouseUp += CardMouseUp; card.MouseMove += delegate(object o, MouseEventArgs e) { Painter.ShowTip(cardTip, card, Painter.TipAt(cardParts, e.Location)); };
@@ -9943,9 +10031,78 @@ if (Test-Path -LiteralPath $p) {
             SevenTests(sb);
             RowTests(sb);
             FactTests(sb); SignTests(sb, 0);
+            NoNetworkTests(sb, now);
             // The footer's clock time depends on this PC's time zone.
             File.WriteAllText(outPath, Regex.Replace(sb.ToString(), "\\b\\d\\d:\\d\\d\\b", "hh:mm"), new UTF8Encoding(false));
             return 0;
+        }
+
+        // Issue 424: when every remote check fails in the same round with a network error, this PC has no network: no
+        // history row for a remote machine, no offline alert clock started, and the card says so. When 1 remote machine
+        // fails while another answers, the failed one is still recorded as offline and still starts its alert clock.
+        static void NoNetworkTests(StringBuilder sb, DateTimeOffset now)
+        {
+            sb.Append("## this PC has no network\n");
+            long t0 = now.ToUnixTimeSeconds();
+            // Case 1: every remote machine fails with a network error.
+            List<Machine> lost = TestFleet();
+            lost[0].ProbeOk = true;
+            string[] netErrs = {
+                "ssh: connect to host forge port 22: Connection timed out",
+                "ssh: connect to host iris port 22: Network is unreachable",
+                "ssh: Could not resolve hostname selene: No such host is known.",
+                "no answer in 10 s"
+            };
+            for (int i = 1; i < lost.Count; i++) { lost[i].ProbeOk = false; lost[i].ProbeError = netErrs[i - 1]; }
+            foreach (Machine m in lost) Rules.Classify(m, now);
+            UptimeHistory h1 = new UptimeHistory();
+            h1.Add(lost, t0);
+            int remoteRows1 = 0;
+            foreach (Machine m in lost) if (m.Kind != "local" && h1.Rows.ContainsKey(m.Name)) remoteRows1 += h1.Rows[m.Name].Count;
+            OfflineAlerts a1 = new OfflineAlerts(); int sent1 = 0;
+            Func<string, string, bool> send1 = delegate(string x, string y) { sent1++; return true; };
+            a1.Round(lost, new Settings(), t0, send1);
+            a1.Round(lost, new Settings(), t0 + 11 * 60, send1);
+            Snapshot s1 = new Snapshot { Machines = lost, At = now, OlympusOk = false, OlympusError = "NameResolutionFailure" };
+            string[] v1 = Painter.Verdict(s1);
+            List<string> al1 = Painter.CardRows(s1, 0, false, -1, false, now).FindAll(delegate(Row r) { return r.Kind == "alert"; }).ConvertAll(delegate(Row r) { return r.Left; });
+            sb.Append("no network, all remotes failed: remote history rows " + remoteRows1 + ", offline clocks " + a1.OfflineSince.Count + ", alerts sent " + sent1 + "\n");
+            sb.Append("no network, card: verdict " + v1[0] + " (" + v1[1] + "), alert " + (al1.Count == 0 ? "none" : string.Join(" | ", al1.ToArray())) + "\n");
+            sb.Append("no network, extended view title: " + DetailsForm.Caption(s1, false, now) + "\n");
+
+            // Case 2: 1 remote machine fails with a network error while another remote answers.
+            List<Machine> one = TestFleet();
+            for (int i = 0; i < one.Count; i++) one[i].ProbeOk = true;
+            one[1].ProbeOk = false; one[1].ProbeError = "ssh: connect to host forge port 22: Connection timed out";
+            foreach (Machine m in one) Rules.Classify(m, now);
+            UptimeHistory h2 = new UptimeHistory();
+            h2.Add(one, t0);
+            int forgeRows = h2.Rows.ContainsKey("Forge") ? h2.Rows["Forge"].Count : 0;
+            long forgeLevel = forgeRows > 0 ? h2.Rows["Forge"][0][1] : -1;
+            OfflineAlerts a2 = new OfflineAlerts(); int sent2 = 0;
+            Func<string, string, bool> send2 = delegate(string x, string y) { sent2++; return true; };
+            a2.Round(one, new Settings(), t0, send2);
+            a2.Round(one, new Settings(), t0 + 10 * 60, send2);
+            Snapshot s2 = new Snapshot { Machines = one, At = now, OlympusOk = true };
+            string[] v2 = Painter.Verdict(s2);
+            List<string> al2 = Painter.CardRows(s2, 0, false, -1, false, now).FindAll(delegate(Row r) { return r.Kind == "alert"; }).ConvertAll(delegate(Row r) { return r.Left; });
+            sb.Append("1 remote failed, others answer: Forge history " + forgeRows + " (level " + forgeLevel + "), offline clock " + (a2.Since("Forge") == t0) + ", alerts sent " + sent2
+                + ", verdict " + v2[0] + " (" + v2[1] + "), alert " + (al2.Count == 0 ? "none" : string.Join(" | ", al2.ToArray())) + "\n");
+
+            // Case 3: every remote machine fails with a non-network error (Connection refused -> network is up).
+            List<Machine> refd = TestFleet();
+            refd[0].ProbeOk = true;
+            for (int i = 1; i < refd.Count; i++) { refd[i].ProbeOk = false; refd[i].ProbeError = "ssh: connect to host box port 22: Connection refused"; }
+            foreach (Machine m in refd) Rules.Classify(m, now);
+            UptimeHistory h3 = new UptimeHistory();
+            h3.Add(refd, t0);
+            int remoteRows3 = 0;
+            foreach (Machine m in refd) if (m.Kind != "local" && h3.Rows.ContainsKey(m.Name)) remoteRows3 += h3.Rows[m.Name].Count;
+            OfflineAlerts a3 = new OfflineAlerts();
+            a3.Observe(refd, t0);
+            Snapshot s3 = new Snapshot { Machines = refd, At = now, OlympusOk = true };
+            string[] v3 = Painter.Verdict(s3);
+            sb.Append("all remotes refused: remote history rows " + remoteRows3 + ", offline clocks " + a3.OfflineSince.Count + ", verdict " + v3[0] + " (" + v3[1] + ")\n");
         }
 
         // The plan feed: read or refused, too old, matched to the machines, what a missing field says, and the 3 cases of
@@ -11872,6 +12029,90 @@ if (Test-Path -LiteralPath $p) {
                 bool cliOk = Program.IsWidgetStartArgs(new string[0]) && Program.IsWidgetStartArgs(new string[] { "--replace" })
                     && !Program.IsWidgetStartArgs(new string[] { "--unknown" }) && !Program.IsWidgetStartArgs(new string[] { "--replace", "extra" });
                 return toastOk && taskOk && setOk && cliOk;
+            });
+            check("local network loss adds no remote history, holds offline alerts and says this PC has no network", delegate
+            {
+                long t0 = now.ToUnixTimeSeconds();
+                // Network error classification: transport/DNS/timeout errors match; refused/auth/bridge errors do not.
+                bool errOk = Rules.IsNetworkError("ssh: connect to host box port 22: Connection timed out")
+                    && Rules.IsNetworkError("ssh: connect to host box port 22: Network is unreachable")
+                    && Rules.IsNetworkError("ssh: Could not resolve hostname box: No such host is known.")
+                    && Rules.IsNetworkError("no answer in 45 s")
+                    && Rules.IsNetworkError("ssh to Forge failed (ssh: no route)")
+                    && !Rules.IsNetworkError("ssh: connect to host box port 22: Connection refused")
+                    && !Rules.IsNetworkError("Permission denied (publickey).")
+                    && !Rules.IsNetworkError("ssh.exe not found")
+                    && !Rules.IsNetworkError("the debug bridge on Atlas did not answer")
+                    && !Rules.IsNetworkError("") && !Rules.IsNetworkError(null);
+                // Single remote PC: OS offline triggers no-network, while OS online treats a single timeout as a real outage.
+                List<Machine> solo = new List<Machine> {
+                    new Machine { Name = "Atlas", Kind = "local", ProbeOk = true },
+                    new Machine { Name = "Forge", Kind = "unix", ProbeOk = false, ProbeError = "Connection timed out" } };
+                bool soloOk = Rules.RoundNoNetwork(solo, false) && !Rules.RoundNoNetwork(solo, true);
+                // Single remote PC + tablet through that same remote PC is only 1 independent remote host.
+                List<Machine> soloWithTab = new List<Machine>(solo);
+                soloWithTab.Add(new Machine { Name = "Echo", Kind = "android", Via = "Forge", ProbeOk = false, ProbeError = "no answer in 10 s" });
+                bool oneHostOk = !Rules.RoundNoNetwork(soloWithTab, true) && Rules.RoundNoNetwork(soloWithTab, false);
+                // Local USB tablet answering does not hide a local network outage when all remote PCs fail with network errors.
+                List<Machine> withUsb = new List<Machine> {
+                    new Machine { Name = "Atlas", Kind = "local", ProbeOk = true },
+                    new Machine { Name = "Echo", Kind = "android", Via = "Atlas", ProbeOk = true },
+                    new Machine { Name = "Forge", Kind = "unix", ProbeOk = false, ProbeError = "Connection timed out" },
+                    new Machine { Name = "Iris", Kind = "win", ProbeOk = false, ProbeError = "no answer in 45 s", Late = true } };
+                bool usbOk = !Rules.UsesNetwork(withUsb[1], withUsb) && Rules.RoundNoNetwork(withUsb, true);
+                // If any remote host actually answers, even an OS false report never marks the round no-network.
+                List<Machine> oneUp = TestFleet();
+                oneUp[0].ProbeOk = true; oneUp[1].ProbeOk = false; oneUp[1].ProbeError = "Connection timed out";
+                oneUp[2].ProbeOk = true; oneUp[3].ProbeOk = false; oneUp[3].ProbeError = "Network is unreachable"; oneUp[4].ProbeOk = false; oneUp[4].ProbeError = "no answer in 10 s";
+                bool anyUpOk = !Rules.RoundNoNetwork(oneUp, false) && !Rules.RoundNoNetwork(oneUp, true);
+                // Explicit noNetwork=true skips remote history even on a 1-remote fleet, while keeping this PC's row.
+                foreach (Machine m in solo) Rules.Classify(m, now);
+                UptimeHistory hSolo = new UptimeHistory(); hSolo.Add(solo, t0, true);
+                bool soloHistOk = hSolo.Rows.ContainsKey("Atlas") && !hSolo.Rows.ContainsKey("Forge");
+                // Pre-existing offline clock is held during a local network outage and cleared if the machine answers when network returns.
+                List<Machine> held = TestFleet();
+                for (int i = 0; i < held.Count; i++) held[i].ProbeOk = true;
+                held[1].ProbeOk = false; held[1].ProbeError = "Connection timed out";
+                OfflineAlerts oa = new OfflineAlerts(); int sent = 0; Settings on = new Settings();
+                Func<string, string, bool> send = delegate(string x, string y) { sent++; return true; };
+                oa.Round(held, on, t0, send);
+                for (int i = 1; i < held.Count; i++) { held[i].ProbeOk = false; held[i].ProbeError = "Network is unreachable"; }
+                oa.Round(held, on, t0 + 5 * 60, send);
+                oa.Round(held, on, t0 + 11 * 60, send);
+                bool heldMid = sent == 0 && oa.Since("Forge") == t0 && oa.Since("Iris") == 0 && oa.OfflineSince.Count == 1;
+                for (int i = 1; i < held.Count; i++) { held[i].ProbeOk = true; held[i].ProbeError = ""; }
+                oa.Round(held, on, t0 + 12 * 60, send);
+                bool heldBack = sent == 0 && oa.OfflineSince.Count == 0;
+                // Long local network outage (> StaleSeconds): SeenAt waits so a still-offline machine restarts its clock instead of alerting immediately.
+                for (int i = 1; i < held.Count; i++) held[i].ProbeOk = true;
+                held[1].ProbeOk = false; held[1].ProbeError = "Connection timed out";
+                OfflineAlerts oaLong = new OfflineAlerts(); int sentLong = 0;
+                Func<string, string, bool> sendLong = delegate(string x, string y) { sentLong++; return true; };
+                oaLong.Round(held, on, t0, sendLong);
+                for (int i = 1; i < held.Count; i++) { held[i].ProbeOk = false; held[i].ProbeError = "Network is unreachable"; }
+                oaLong.Round(held, on, t0 + 12 * 60, sendLong);
+                oaLong.Round(held, on, t0 + 18 * 60, sendLong);
+                for (int i = 2; i < held.Count; i++) { held[i].ProbeOk = true; held[i].ProbeError = ""; }
+                oaLong.Round(held, on, t0 + 20 * 60, sendLong);
+                bool longOk = sentLong == 0 && oaLong.Since("Forge") == t0 + 20 * 60;
+                // status.json writes noNetwork and the card draws without overflow with the warning visible.
+                Snapshot sn = new Snapshot { Machines = solo, At = now, OlympusOk = false, OlympusError = "NameResolutionFailure", NoNetwork = true };
+                string stPath = Path.Combine(Path.GetTempPath(), "mw-nonet-" + Guid.NewGuid().ToString("N") + ".json");
+                bool statusOk = false, cardOk = false;
+                try
+                {
+                    Collector.Save(sn, stPath);
+                    object sj = J.Parse(File.ReadAllText(stPath));
+                    statusOk = J.Bool(J.Get(sj, "noNetwork")) == true;
+                    Rectangle btn; Painter.CardFit fit;
+                    using (Bitmap bmp = Painter.Card(sn, false, true, Painter.CardZoom, 1920, 992, -1, false, now, "", new bool[solo.Count], out btn, out fit))
+                    {
+                        Painter.Part alertPart = fit.Parts.Find(delegate(Painter.Part p) { return p.Kind == "alert"; });
+                        cardOk = fit.Height <= 992 && alertPart != null && alertPart.Text == Painter.NoNetworkAlert && !alertPart.Cut;
+                    }
+                }
+                finally { try { if (File.Exists(stPath)) File.Delete(stPath); } catch { } }
+                return errOk && soloOk && oneHostOk && usbOk && anyUpOk && soloHistOk && heldMid && heldBack && longOk && statusOk && cardOk;
             });
             sb.Append(pass.ToString(CultureInfo.InvariantCulture) + " passed, " + fail.ToString(CultureInfo.InvariantCulture) + " failed\r\n");
             try { File.WriteAllText(report, sb.ToString(), new UTF8Encoding(false)); } catch { return 2; }
