@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.15.0 (2027-01-01)
+
 - When this PC has no network, or every remote check fails in the same round with a network error, the card and Show more details say that this PC has no network, no remote downtime is added to the 15-day uptime history and offline alerts are held.
 
 ## 1.14.1 (2026-12-30)
